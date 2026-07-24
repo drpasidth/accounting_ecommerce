@@ -1,0 +1,241 @@
+{% extends 'accounting/base.html' %}
+{% load accounting_extras %}
+
+{% block extra_head %}
+<link href="https://cdn.jsdelivr.net/npm/tom-select@2.3.1/dist/css/tom-select.bootstrap5.min.css" rel="stylesheet">
+<style>
+    .job-search-select + .ts-wrapper { width: 100%; }
+    .ts-dropdown { z-index: 2000; }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+    <div>
+        <h1 class="mb-0">🏭 ใบสั่งงาน (Job Orders)</h1>
+        <small class="text-muted">ติดตามต้นทุนการผลิตแต่ละงาน</small>
+    </div>
+    <button class="btn btn-warning" data-bs-toggle="modal" data-bs-target="#createJobModal">+ สร้างใบสั่งงาน</button>
+</div>
+
+{% if messages %}{% for msg in messages %}<div class="alert alert-{{ msg.tags|default:'info' }}">{{ msg }}</div>{% endfor %}{% endif %}
+
+<div class="card panel p-0">
+    <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0">
+            <thead class="table-dark">
+                <tr>
+                    <th>เลขที่งาน</th>
+                    <th>ลูกค้า</th>
+                    <th>สินค้า/รายละเอียด</th>
+                    <th>พนักงาน</th>
+                    <th class="text-end">จำนวน</th>
+                    <th>วันเริ่ม</th>
+                    <th>กำหนดส่ง</th>
+                    <th class="text-center">สถานะ</th>
+                    <th class="text-end">ต้นทุนรวม</th>
+                    <th class="text-end">รายได้</th>
+                    <th class="text-end">กำไร</th>
+                    <th></th>
+                </tr>
+            </thead>
+            <tbody>
+            {% for job in jobs %}
+                <tr>
+                    <td><span class="badge bg-primary">{{ job.job_no }}</span></td>
+                    <td>{{ job.customer.name|default:'—' }}</td>
+                    <td>{{ job.product.name|default:job.description|default:'—' }}</td>
+                    <td>
+                        {% for row in job.employee_assignments.all %}
+                            <span class="badge bg-light text-dark me-1">{{ row.employee.name }}</span>
+                        {% empty %}—{% endfor %}
+                    </td>
+                    <td class="text-end">{{ job.qty_ordered|floatformat:2 }}</td>
+                    <td>{{ job.start_date|date:'d/m/Y' }}</td>
+                    <td>{{ job.due_date|date:'d/m/Y'|default:'—' }}</td>
+                    <td class="text-center">
+                        {% if job.status == 'completed' %}<span class="badge bg-success">เสร็จสิ้น</span>
+                        {% elif job.status == 'in_progress' %}<span class="badge bg-info text-dark">กำลังผลิต</span>
+                        {% elif job.status == 'cancelled' %}<span class="badge bg-secondary">ยกเลิก</span>
+                        {% else %}<span class="badge bg-warning text-dark">เปิด</span>{% endif %}
+                    </td>
+                    <td class="text-end">{{ job.total_cost|currency }}</td>
+                    <td class="text-end">{{ job.revenue|currency }}</td>
+                    <td class="text-end {% if job.gross_profit >= 0 %}text-success{% else %}text-danger{% endif %}">{{ job.gross_profit|currency }}</td>
+                    <td>
+                        <div class="d-flex gap-1 justify-content-end">
+                            <a href="{% tenant_url 'accounting:job_order_detail' job.id %}" class="btn btn-sm btn-outline-primary">รายละเอียด</a>
+                            <a href="{% tenant_url 'accounting:job_order_print' job.id %}" target="_blank" rel="noopener" class="btn btn-sm btn-outline-secondary" title="พิมพ์รายงาน">🖨️</a>
+                            <button type="button" class="btn btn-sm btn-outline-danger"
+                                data-bs-toggle="modal" data-bs-target="#deleteJobModal"
+                                data-no="{{ job.job_no }}"
+                                data-url="{% tenant_url 'accounting:delete_job_order' job.id %}">
+                                🗑️
+                            </button>
+                        </div>
+                    </td>
+                </tr>
+            {% empty %}
+                <tr><td colspan="12" class="text-center text-muted py-4">ยังไม่มีใบสั่งงาน</td></tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<div class="modal fade" id="createJobModal" tabindex="-1">
+    <div class="modal-dialog modal-lg">
+        <form method="post" class="modal-content">
+            {% csrf_token %}
+            <input type="hidden" name="action" value="create_job">
+            <div class="modal-header">
+                <h5 class="modal-title">สร้างใบสั่งงาน</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <div class="row g-3">
+                    <div class="col-md-6">
+                        <label class="form-label">ลูกค้า</label>
+                        <select name="customer_id" id="createJobCustomerSelect" class="form-select job-search-select">
+                            <option value="">— ไม่ระบุ —</option>
+                            {% for c in customers %}<option value="{{ c.id }}">{{ c.code }} — {{ c.name }}</option>{% endfor %}
+                        </select>
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label">สินค้าที่ผลิต</label>
+                        <select name="product_id" id="createJobProductSelect" class="form-select job-search-select">
+                            <option value="">— ไม่ระบุ —</option>
+                            {% for p in products %}<option value="{{ p.id }}">{{ p.code }} — {{ p.name }}</option>{% endfor %}
+                        </select>
+                    </div>
+                    <div class="col-12">
+                        <label class="form-label">รายละเอียดงาน</label>
+                        <input type="text" name="description" class="form-control" placeholder="เช่น ผลิตชิ้นงานตามแบบลูกค้า A">
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label">จำนวนที่สั่งผลิต</label>
+                        <input type="number" step="0.01" name="qty_ordered" class="form-control" value="1">
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label">วันเริ่มงาน</label>
+                        <input type="date" name="start_date" class="form-control" value="{{ today|date:'Y-m-d' }}">
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label">กำหนดส่งมอบ</label>
+                        <input type="date" name="due_date" class="form-control">
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label">งบประมาณ</label>
+                        <input type="number" step="0.01" name="budget_amount" class="form-control" value="0">
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label">สถานะ</label>
+                        <select name="status" class="form-select">
+                            <option value="open">เปิด</option>
+                            <option value="in_progress">กำลังผลิต</option>
+                        </select>
+                    </div>
+                    <div class="col-12">
+                        <label class="form-label">หมายเหตุ</label>
+                        <textarea name="note" class="form-control" rows="2"></textarea>
+                    </div>
+                    <div class="col-12">
+                        <label class="form-label fw-semibold">พนักงานในงาน (สำหรับคำนวณค่าแรงตรง)</label>
+                        <div class="table-responsive">
+                            <table class="table table-sm table-bordered align-middle mb-0">
+                                <thead class="table-light">
+                                    <tr>
+                                        <th style="width:40px;">เลือก</th>
+                                        <th>พนักงาน</th>
+                                        <th style="width:120px;">ชม.แผน</th>
+                                        <th style="width:140px;">อัตรา/ชม.</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                {% for emp in employees %}
+                                    <tr>
+                                        <td class="text-center"><input type="checkbox" name="employee_ids" value="{{ emp.id }}" class="form-check-input"></td>
+                                        <td>{{ emp.emp_no }} — {{ emp.name }} <small class="text-muted">({{ emp.get_employment_type_display }})</small></td>
+                                        <td><input type="number" step="0.01" min="0" name="planned_hours_{{ emp.id }}" class="form-control form-control-sm" value="0"></td>
+                                        <td><input type="number" step="0.01" min="0" name="labor_rate_{{ emp.id }}" class="form-control form-control-sm" value="{{ employee_rate_map|dict_get:emp.id }}"></td>
+                                    </tr>
+                                {% empty %}
+                                    <tr><td colspan="4" class="text-muted text-center">ยังไม่มีพนักงาน — เพิ่มที่เมนูค่าจ้างก่อน</td></tr>
+                                {% endfor %}
+                                </tbody>
+                            </table>
+                        </div>
+                        <small class="text-muted">อัตรา/ชม. คำนวณจากเงินเดือน: รายเดือน ÷ 176 ชม., รายวัน ÷ 8 ชม.</small>
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">ยกเลิก</button>
+                <button type="submit" class="btn btn-warning">บันทึก</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<div class="modal fade" id="deleteJobModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title text-danger">🗑️ ยืนยันการลบ</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <p>ต้องการลบใบสั่งงาน <strong id="deleteJobNo"></strong> ใช่หรือไม่?</p>
+                <p class="text-muted small">การลบจะย้อนกลับสต็อกวัตถุดิบที่เบิกแล้ว ลบรายการต้นทุน และลบรายการบัญชีที่เกี่ยวข้อง</p>
+                <p class="text-muted small mb-0">หากมีใบกำกับขายหรือใบสั่งซื้อเชื่อมอยู่ ระบบจะไม่อนุญาตให้ลบ</p>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">ยกเลิก</button>
+                <form id="deleteJobForm" method="post">
+                    {% csrf_token %}
+                    <button type="submit" class="btn btn-danger">ยืนยันลบ</button>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+document.getElementById('deleteJobModal').addEventListener('show.bs.modal', function (e) {
+    const btn = e.relatedTarget;
+    document.getElementById('deleteJobNo').textContent = btn.dataset.no;
+    document.getElementById('deleteJobForm').action = btn.dataset.url;
+});
+</script>
+{% endblock %}
+
+{% block extra_scripts %}
+<script src="https://cdn.jsdelivr.net/npm/tom-select@2.3.1/dist/js/tom-select.complete.min.js"></script>
+<script>
+function initJobSearchSelect(selectEl, placeholder) {
+    if (!selectEl || typeof TomSelect === 'undefined' || selectEl.tomselect) {
+        return selectEl && selectEl.tomselect ? selectEl.tomselect : null;
+    }
+    return new TomSelect(selectEl, {
+        create: false,
+        maxItems: 1,
+        maxOptions: 80,
+        allowEmptyOption: true,
+        searchField: ['text'],
+        sortField: { field: 'text', direction: 'asc' },
+        placeholder: placeholder,
+        dropdownParent: 'body',
+        render: {
+            no_results: function () {
+                return '<div class="no-results px-2 py-1">ไม่พบรายการที่ตรงกับคำค้น</div>';
+            },
+        },
+    });
+}
+
+document.getElementById('createJobModal')?.addEventListener('shown.bs.modal', function () {
+    initJobSearchSelect(document.getElementById('createJobCustomerSelect'), 'ค้นหาลูกค้า...');
+    initJobSearchSelect(document.getElementById('createJobProductSelect'), 'ค้นหาสินค้า...');
+});
+</script>
+{% endblock %}

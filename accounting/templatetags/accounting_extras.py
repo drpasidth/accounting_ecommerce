@@ -1,0 +1,118 @@
+from decimal import Decimal
+
+from django import template
+from django.urls import reverse
+
+from accounting.amount_words import amount_to_english_words
+from accounting.permissions import user_has_feature_permission, NAV_FEATURE_MAP
+from accounting.ui_i18n import get_current_language, translate
+
+register = template.Library()
+
+
+@register.simple_tag(takes_context=True)
+def ui(context, key, default=''):
+    lang = context.get('ui_language', get_current_language())
+    return translate(key, lang, default or key)
+
+
+@register.simple_tag(takes_context=True)
+def can_feature(context, feature_key, action='view'):
+    request = context.get('request')
+    tenant = context.get('current_tenant')
+    user = getattr(request, 'user', None) if request else None
+    return user_has_feature_permission(user, tenant, feature_key, action)
+
+
+@register.simple_tag(takes_context=True)
+def can_nav(context, nav_key):
+    feature_key = NAV_FEATURE_MAP.get(nav_key, nav_key)
+    request = context.get('request')
+    tenant = context.get('current_tenant')
+    user = getattr(request, 'user', None) if request else None
+    return user_has_feature_permission(user, tenant, feature_key, 'view')
+
+
+@register.simple_tag(takes_context=True)
+def tenant_url(context, url_name, *args, **kwargs):
+    """Generate a URL with tenant slug prefix from current_tenant in context."""
+    tenant = context.get('current_tenant')
+    base_url = reverse(url_name, args=args, kwargs=kwargs)
+    if tenant:
+        return f'/{tenant.slug}{base_url}'
+    return base_url
+
+
+@register.filter
+def dict_get(mapping, key):
+    if not mapping:
+        return None
+    if key in mapping:
+        return mapping[key]
+    key_str = str(key)
+    if key_str in mapping:
+        return mapping[key_str]
+    return None
+
+
+@register.filter
+def currency(value):
+    amount = Decimal(str(value or '0.00'))
+    unit = translate('unit.baht', get_current_language())
+    return f'{amount:,.2f} {unit}'
+
+
+THAI_DIGITS = ['ศูนย์', 'หนึ่ง', 'สอง', 'สาม', 'สี่', 'ห้า', 'หก', 'เจ็ด', 'แปด', 'เก้า']
+THAI_POSITIONS = ['', 'สิบ', 'ร้อย', 'พัน', 'หมื่น', 'แสน', 'ล้าน']
+
+
+def _read_thai_number(number_text):
+    if not number_text or int(number_text) == 0:
+        return 'ศูนย์'
+    if len(number_text) > 6:
+        prefix = number_text[:-6]
+        suffix = number_text[-6:]
+        prefix_text = _read_thai_number(prefix)
+        suffix_text = _read_thai_number(suffix) if int(suffix) else ''
+        return f'{prefix_text}ล้าน{suffix_text}'
+    result = []
+    digits = [int(char) for char in number_text]
+    total_digits = len(digits)
+    for index, digit in enumerate(digits):
+        if digit == 0:
+            continue
+        position = total_digits - index - 1
+        if position == 0:
+            if total_digits > 1 and digit == 1:
+                result.append('เอ็ด')
+            else:
+                result.append(THAI_DIGITS[digit])
+        elif position == 1:
+            if digit == 1:
+                result.append('สิบ')
+            elif digit == 2:
+                result.append('ยี่สิบ')
+            else:
+                result.append(f'{THAI_DIGITS[digit]}สิบ')
+        else:
+            result.append(f'{THAI_DIGITS[digit]}{THAI_POSITIONS[position]}')
+    return ''.join(result)
+
+
+@register.filter
+def bahttext(value):
+    amount = Decimal(value or '0.00').quantize(Decimal('0.01'))
+    sign = 'ลบ' if amount < 0 else ''
+    amount = abs(amount)
+    integer_part, decimal_part = f'{amount:.2f}'.split('.')
+    baht_text = _read_thai_number(integer_part)
+    satang_value = int(decimal_part)
+    if satang_value == 0:
+        return f'{sign}{baht_text}บาทถ้วน'
+    satang_text = _read_thai_number(str(satang_value))
+    return f'{sign}{baht_text}บาท{satang_text}สตางค์'
+
+
+@register.filter
+def amounttext_en(value):
+    return amount_to_english_words(value)

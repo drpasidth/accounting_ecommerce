@@ -1,0 +1,221 @@
+{% load accounting_extras %}
+<div class="document document-copy card border-0 shadow-sm{% if page_break %} page-break{% endif %}">
+    <div class="card-body p-4 p-lg-5">
+        <div class="doc-header mb-3">
+            <div class="doc-header-left">
+                <div class="fw-bold fs-5">
+                    <div class="lang-th">{{ company_print.name_th }}</div>
+                    <div class="lang-en">{{ company_print.name_en }}</div>
+                </div>
+                <div class="small mt-2" style="white-space: pre-line;">
+                    <div class="lang-th">{{ company_print.address_th }}</div>
+                    <div class="lang-en">{{ company_print.address_en }}</div>
+                </div>
+                <div class="small">
+                    <span class="lang-th">เลขประจำตัวผู้เสียภาษี</span><span class="lang-en">Tax ID</span><span class="lang-both-only">เลขประจำตัวผู้เสียภาษี / Tax ID</span>
+                    {{ company_settings.tax_id|default:'-' }}
+                </div>
+                <div class="small">
+                    <span class="lang-th">โทรศัพท์</span><span class="lang-en">Phone</span><span class="lang-both-only">โทรศัพท์ / Phone</span>
+                    {{ company_settings.phone|default:'-' }}
+                </div>
+                <div class="section-divider"></div>
+                <div class="small-label fw-semibold mt-2">
+                    <span class="lang-th">ลูกค้า</span><span class="lang-en">Customer</span><span class="lang-both-only">ลูกค้า / Customer</span>
+                </div>
+                <div class="fw-bold">{{ invoice.customer.name }}</div>
+                <div class="small" style="white-space: pre-line;">{{ invoice.customer.address|default:'-' }}</div>
+                <div class="small">
+                    <span class="lang-th">เลขประจำตัวผู้เสียภาษี</span><span class="lang-en">Tax ID</span><span class="lang-both-only">เลขประจำตัวผู้เสียภาษี / Tax ID</span>
+                    {{ invoice.customer.tax_id|default:'-' }}
+                </div>
+            </div>
+            <div class="doc-header-right">
+                <div class="text-lg-end">
+                    <div class="h2 mb-0 title-primary">
+                        <span class="lang-th">{{ doc_title_th }}</span>
+                        <span class="lang-en">{{ doc_title_en }}</span>
+                        <span class="lang-both-only">{{ doc_title_th }} / {{ doc_title_en }}</span>
+                    </div>
+                    <div class="text-primary-soft fw-semibold">
+                        {% if copy_kind == 'original' %}
+                        <span class="lang-th">ต้นฉบับ</span><span class="lang-en">Original</span><span class="lang-both-only">ต้นฉบับ / Original</span>
+                        {% else %}
+                        <span class="lang-th">สำเนา</span><span class="lang-en">Copy</span><span class="lang-both-only">สำเนา / Copy</span>
+                        {% endif %}
+                    </div>
+                </div>
+                <div class="section-divider"></div>
+                <div class="row g-2 small">
+                    <div class="col-5 small-label">
+                        <span class="lang-th">เลขที่เอกสาร</span><span class="lang-en">Document No.</span><span class="lang-both-only">เลขที่เอกสาร / Document No.</span>
+                    </div>
+                    <div class="col-7 small-value">{{ invoice.inv_no }}</div>
+                    <div class="col-5 small-label">
+                        <span class="lang-th">วันที่</span><span class="lang-en">Date</span><span class="lang-both-only">วันที่ / Date</span>
+                    </div>
+                    <div class="col-7 small-value">{{ invoice.idate|date:'d/m/Y' }}</div>
+                    <div class="col-5 small-label">
+                        <span class="lang-th">วันครบกำหนด</span><span class="lang-en">Due Date</span><span class="lang-both-only">วันครบกำหนด / Due Date</span>
+                    </div>
+                    <div class="col-7 small-value">{{ invoice.due_date|date:'d/m/Y' }}</div>
+                    <div class="col-5 small-label">
+                        <span class="lang-th">ผู้ขาย</span><span class="lang-en">Seller</span><span class="lang-both-only">ผู้ขาย / Seller</span>
+                    </div>
+                    <div class="col-7 small-value">
+                        <span class="lang-th">{{ company_print.name_th }}</span>
+                        <span class="lang-en">{{ company_print.name_en }}</span>
+                    </div>
+                    <div class="col-5 small-label">
+                        <span class="lang-th">อ้างอิง</span><span class="lang-en">Reference</span><span class="lang-both-only">อ้างอิง / Reference</span>
+                    </div>
+                    <div class="col-7 small-value">{{ invoice.note|default:'-' }}</div>
+                </div>
+            </div>
+        </div>
+
+        <div class="table-responsive">
+            <table class="table doc-table mb-4">
+                <thead>
+                    <tr>
+                        <th style="width: 60px;">#</th>
+                        <th>
+                            <span class="lang-th">รายละเอียด</span><span class="lang-en">Description</span><span class="lang-both-only">รายละเอียด / Description</span>
+                        </th>
+                        <th class="text-end" style="width: 100px;">
+                            <span class="lang-th">จำนวน</span><span class="lang-en">Qty</span><span class="lang-both-only">จำนวน / Qty</span>
+                        </th>
+                        <th style="width: 90px;">
+                            <span class="lang-th">หน่วย</span><span class="lang-en">Unit</span><span class="lang-both-only">หน่วย / Unit</span>
+                        </th>
+                        {% if show_pricing %}
+                        <th class="text-end" style="width: 140px;">
+                            <span class="lang-th">ราคาต่อหน่วย</span><span class="lang-en">Unit Price</span><span class="lang-both-only">ราคาต่อหน่วย / Unit Price</span>
+                        </th>
+                        <th class="text-end" style="width: 120px;">
+                            <span class="lang-th">ส่วนลด</span><span class="lang-en">Discount</span><span class="lang-both-only">ส่วนลด / Discount</span>
+                        </th>
+                        <th class="text-end" style="width: 140px;">
+                            <span class="lang-th">จำนวนเงิน</span><span class="lang-en">Amount</span><span class="lang-both-only">จำนวนเงิน / Amount</span>
+                        </th>
+                        {% endif %}
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for item in items %}
+                    <tr>
+                        <td>{{ forloop.counter }}</td>
+                        <td>{{ item.description }}</td>
+                        <td class="text-end">{{ item.qty|floatformat:2 }}</td>
+                        <td>
+                            <span class="lang-th">{{ item.product.unit|default:'งาน' }}</span>
+                            <span class="lang-en">{{ item.product.unit|default:'Unit' }}</span>
+                        </td>
+                        {% if show_pricing %}
+                        <td class="text-end">{{ item.price|currency }}</td>
+                        <td class="text-end">{% if forloop.first %}{{ invoice.discount|currency }}{% else %}<span class="lang-th">0.00 บาท</span><span class="lang-en">0.00 THB</span>{% endif %}</td>
+                        <td class="text-end">{{ item.amount|currency }}</td>
+                        {% endif %}
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+
+        {% if show_pricing %}
+        <div class="row align-items-start mb-5">
+            <div class="col-lg-6 mb-3 mb-lg-0">
+                <div class="amount-words">
+                    <span class="lang-th">({{ invoice.total|bahttext }})</span>
+                    <span class="lang-en">({{ invoice.total|amounttext_en }})</span>
+                    <span class="lang-both-only">({{ invoice.total|bahttext }} / {{ invoice.total|amounttext_en }})</span>
+                </div>
+            </div>
+            <div class="col-lg-6">
+                <table class="w-100 totals-table">
+                    <tr>
+                        <td class="text-primary-soft text-end pe-3">
+                            <span class="lang-th">รวมเป็นเงิน</span><span class="lang-en">Subtotal</span><span class="lang-both-only">รวมเป็นเงิน / Subtotal</span>
+                        </td>
+                        <td class="text-end fw-semibold">{{ invoice.total|currency }}</td>
+                    </tr>
+                    <tr>
+                        <td class="text-primary-soft text-end pe-3">
+                            <span class="lang-th">ภาษีมูลค่าเพิ่ม {{ company_settings.vat_rate|default:'7.00' }}%</span>
+                            <span class="lang-en">VAT {{ company_settings.vat_rate|default:'7.00' }}%</span>
+                            <span class="lang-both-only">ภาษีมูลค่าเพิ่ม / VAT {{ company_settings.vat_rate|default:'7.00' }}%</span>
+                        </td>
+                        <td class="text-end fw-semibold">{{ invoice.vat|currency }}</td>
+                    </tr>
+                    <tr>
+                        <td class="text-primary-soft text-end pe-3">
+                            <span class="lang-th">ราคาไม่รวมภาษีมูลค่าเพิ่ม</span><span class="lang-en">Amount Excl. VAT</span><span class="lang-both-only">ราคาไม่รวมภาษีมูลค่าเพิ่ม / Amount Excl. VAT</span>
+                        </td>
+                        <td class="text-end fw-semibold">{{ invoice.subtotal|currency }}</td>
+                    </tr>
+                    <tr>
+                        <td class="text-primary-soft text-end pe-3">
+                            <span class="lang-th">ยอดรวมสุทธิ</span><span class="lang-en">Grand Total</span><span class="lang-both-only">ยอดรวมสุทธิ / Grand Total</span>
+                        </td>
+                        <td class="text-end fw-bold fs-6">{{ invoice.total|currency }}</td>
+                    </tr>
+                    {% if invoice.withholding_tax %}
+                    <tr>
+                        <td class="text-primary-soft text-end pe-3">
+                            <span class="lang-th">หักภาษี ณ ที่จ่าย</span><span class="lang-en">Withholding Tax</span><span class="lang-both-only">หักภาษี ณ ที่จ่าย / Withholding Tax</span>
+                        </td>
+                        <td class="text-end fw-semibold">{{ invoice.withholding_tax|currency }}</td>
+                    </tr>
+                    {% endif %}
+                    {% if invoice.other_fees %}
+                    <tr>
+                        <td class="text-primary-soft text-end pe-3">
+                            <span class="lang-th">ค่าธรรมเนียมอื่นๆ</span><span class="lang-en">Other Fees</span><span class="lang-both-only">ค่าธรรมเนียมอื่นๆ / Other Fees</span>
+                        </td>
+                        <td class="text-end fw-semibold">{{ invoice.other_fees|currency }}</td>
+                    </tr>
+                    {% endif %}
+                    {% if invoice.withholding_tax or invoice.other_fees %}
+                    <tr>
+                        <td class="text-primary-soft text-end pe-3">
+                            <span class="lang-th">ยอดรับสุทธิ</span><span class="lang-en">Net Receivable</span><span class="lang-both-only">ยอดรับสุทธิ / Net Receivable</span>
+                        </td>
+                        <td class="text-end fw-bold fs-6">{{ invoice.net_receivable|currency }}</td>
+                    </tr>
+                    {% endif %}
+                </table>
+            </div>
+        </div>
+        {% endif %}
+
+        <div class="row pt-5 mt-5">
+            <div class="col-6 text-center">
+                <div class="mb-5">{{ invoice.customer.name }}</div>
+                <br />
+                <div class="d-flex justify-content-center gap-4">
+                    <div class="signature-line">
+                        <span class="lang-th">ผู้รับสินค้า</span><span class="lang-en">Received By</span><span class="lang-both-only">ผู้รับสินค้า / Received By</span>
+                    </div>
+                    <div class="signature-line">
+                        <span class="lang-th">วันที่</span><span class="lang-en">Date</span><span class="lang-both-only">วันที่ / Date</span>
+                    </div>
+                </div>
+            </div>
+            <div class="col-6 text-center">
+                <div class="mb-5">
+                    <span class="lang-th">{{ company_print.name_th }}</span>
+                    <span class="lang-en">{{ company_print.name_en }}</span>
+                </div>
+                <br />
+                <div class="d-flex justify-content-center gap-4">
+                    <div class="signature-line">
+                        <span class="lang-th">ผู้อนุมัติ</span><span class="lang-en">Approved By</span><span class="lang-both-only">ผู้อนุมัติ / Approved By</span>
+                    </div>
+                    <div class="signature-line">
+                        <span class="lang-th">วันที่</span><span class="lang-en">Date</span><span class="lang-both-only">วันที่ / Date</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>

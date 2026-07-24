@@ -1,0 +1,545 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Managerial Accounting — ภาพรวมระบบบัญชี</title>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800;900&family=Sarabun:wght@400;600;700;800&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --navy: #17385d;
+            --blue: #2563eb;
+            --gold: #ffc107;
+            --teal: #0d9488;
+            --green: #16a34a;
+            --orange: #ea580c;
+            --purple: #7c3aed;
+            --pink: #db2777;
+            --bg: #f4f7fb;
+            --card: #ffffff;
+            --border: #cbd5e1;
+            --text: #1e293b;
+            --muted: #64748b;
+        }
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body {
+            font-family: 'Sarabun', 'Inter', sans-serif;
+            background: #0f172a;
+            padding: 12px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 10px;
+        }
+        .toolbar { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
+        .toolbar button {
+            font-family: inherit; font-size: 13px; font-weight: 700;
+            padding: 8px 16px; border: none; border-radius: 8px; cursor: pointer; color: #fff;
+            display: flex; align-items: center; gap: 6px;
+        }
+        .toolbar button:disabled { opacity: .5; }
+        .btn-png { background: #059669; }
+        .btn-pdf { background: #dc2626; }
+        .btn-print { background: var(--navy); }
+        #status { color: #94a3b8; font-size: 12px; }
+
+        .poster {
+            width: 100%; max-width: 1400px;
+            background: var(--card);
+            box-shadow: 0 20px 60px rgba(0,0,0,.4);
+            display: grid;
+            grid-template-columns: repeat(12, 1fr);
+        }
+        .sec { border: 1px solid var(--border); padding: 10px 12px; overflow: hidden; }
+        .sec-num {
+            display: inline-flex; align-items: center; justify-content: center;
+            width: 22px; height: 22px; background: var(--navy); color: #fff;
+            font-size: 11px; font-weight: 800; border-radius: 4px; margin-right: 6px;
+        }
+        .sec-title {
+            font-size: 11px; font-weight: 800; color: var(--navy);
+            text-transform: uppercase; letter-spacing: .03em;
+            display: flex; align-items: center; margin-bottom: 8px;
+        }
+        .sec-title .en { font-weight: 500; color: var(--muted); font-size: 9px; margin-left: 5px; text-transform: none; }
+
+        /* Hero */
+        .sec-hero {
+            grid-column: 1 / -1;
+            display: grid; grid-template-columns: 1fr 1.2fr 1fr;
+            gap: 12px; padding: 0;
+            background: linear-gradient(135deg, #eff6ff 0%, #fff 45%, #fffbeb 100%);
+        }
+        .hero-left { padding: 16px 14px; display: flex; flex-direction: column; justify-content: center; }
+        .hero-left h1 { font-size: 20px; font-weight: 900; color: var(--navy); line-height: 1.2; margin-bottom: 4px; }
+        .hero-left .tag { font-size: 11px; font-weight: 700; color: var(--gold); background: var(--navy); display: inline-block; padding: 2px 8px; border-radius: 4px; margin-bottom: 8px; width: fit-content; }
+        .hero-left p { font-size: 9px; color: var(--muted); line-height: 1.5; margin-bottom: 8px; }
+        .hero-benefits { list-style: none; }
+        .hero-benefits li { font-size: 8.5px; font-weight: 600; display: flex; align-items: center; gap: 6px; margin-bottom: 3px; color: var(--text); }
+        .hero-benefits li i { color: var(--green); font-size: 10px; }
+
+        .hero-center {
+            position: relative;
+            background: url('https://images.unsplash.com/photo-1554224155-6726b3ff858f?w=900&q=80') center/cover;
+            display: flex; align-items: center; justify-content: center; min-height: 175px;
+        }
+        .hero-center::before {
+            content: ''; position: absolute; inset: 0;
+            background: linear-gradient(90deg, rgba(255,255,255,.9) 0%, rgba(255,255,255,.4) 50%, rgba(23,56,93,.15) 100%);
+        }
+        .dash-mock {
+            position: relative; z-index: 1;
+            background: #fff; border-radius: 10px; padding: 10px;
+            box-shadow: 0 10px 30px rgba(23,56,93,.25);
+            width: 220px; border: 1px solid var(--border);
+        }
+        .dash-mock h5 { font-size: 8px; color: var(--navy); font-weight: 800; margin-bottom: 6px; }
+        .kpi-row { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; margin-bottom: 6px; }
+        .kpi { background: var(--bg); border-radius: 5px; padding: 4px; text-align: center; }
+        .kpi .v { font-size: 10px; font-weight: 800; color: var(--navy); }
+        .kpi .l { font-size: 5.5px; color: var(--muted); }
+        .chart-bar { height: 5px; background: #e2e8f0; border-radius: 3px; margin-top: 4px; }
+        .chart-bar span { display: block; height: 100%; border-radius: 3px; background: var(--navy); }
+
+        .hero-right { padding: 12px; display: flex; flex-direction: column; justify-content: center; }
+        .cap-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
+        .cap { background: #fff; border: 1px solid var(--border); border-radius: 6px; padding: 6px; text-align: center; }
+        .cap i { font-size: 14px; color: var(--navy); display: block; margin-bottom: 2px; }
+        .cap span { font-size: 7px; font-weight: 700; color: var(--text); line-height: 1.2; display: block; }
+
+        .hero-bar {
+            grid-column: 1 / -1; background: var(--navy); color: #fff;
+            display: flex; justify-content: space-around; align-items: center;
+            padding: 6px 12px; flex-wrap: wrap; gap: 4px;
+        }
+        .hero-bar span { font-size: 7px; font-weight: 600; display: flex; align-items: center; gap: 4px; }
+        .hero-bar i { font-size: 9px; color: var(--gold); }
+
+        .sec-arch { grid-column: span 4; }
+        .sec-gl   { grid-column: span 4; }
+        .sec-sales{ grid-column: span 4; }
+        .sec-pur  { grid-column: span 4; }
+        .sec-inv  { grid-column: span 4; }
+        .sec-pay  { grid-column: span 4; }
+        .sec-rpt  { grid-column: span 5; }
+        .sec-flow { grid-column: span 7; }
+        .sec-footer { grid-column: 1 / -1; padding: 0; border: none; }
+
+        .feat-list { list-style: none; margin-bottom: 5px; }
+        .feat-list li { font-size: 7.5px; display: flex; align-items: center; gap: 5px; margin-bottom: 2px; font-weight: 500; color: var(--text); }
+        .feat-list li i { font-size: 9px; width: 12px; text-align: center; }
+        .diagram svg { width: 100%; height: auto; display: block; margin: 4px 0; }
+
+        .proc-flow { display: flex; align-items: center; gap: 2px; flex-wrap: wrap; margin: 4px 0; }
+        .proc-step { background: #f1f5f9; border: 1px solid var(--border); border-radius: 4px; padding: 3px 5px; font-size: 6.5px; font-weight: 600; white-space: nowrap; }
+        .proc-arrow { color: var(--navy); font-size: 8px; font-weight: 700; }
+
+        .photo-panel { border-radius: 6px; overflow: hidden; margin: 4px 0; position: relative; }
+        .photo-panel img { width: 100%; height: 65px; object-fit: cover; display: block; }
+        .photo-overlay { position: absolute; bottom: 0; left: 0; right: 0; background: linear-gradient(transparent, rgba(23,56,93,.8)); color: #fff; padding: 4px 8px; font-size: 7px; font-weight: 600; }
+
+        .stat-box { background: #eff6ff; border: 1px solid #93c5fd; border-radius: 6px; padding: 6px; margin: 4px 0; }
+        .stat-box .row { display: flex; justify-content: space-between; font-size: 7px; margin-bottom: 2px; }
+        .stat-box strong { color: var(--navy); }
+
+        .doc-mock { background: #fff; border: 1px solid var(--border); border-radius: 4px; padding: 6px; font-size: 6px; margin-top: 4px; }
+        .doc-mock h4 { font-size: 8px; color: var(--navy); border-bottom: 1px solid var(--border); padding-bottom: 3px; margin-bottom: 4px; }
+        .doc-mock table { width: 100%; border-collapse: collapse; }
+        .doc-mock td { padding: 2px; border-bottom: 1px solid #f1f5f9; }
+
+        .ai-badge {
+            display: inline-flex; align-items: center; gap: 4px;
+            background: linear-gradient(135deg, var(--navy), #2563eb);
+            color: var(--gold); font-size: 7px; font-weight: 700;
+            padding: 4px 8px; border-radius: 999px; margin-top: 4px;
+        }
+
+        .footer-grid {
+            display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 12px;
+            background: linear-gradient(180deg, #f8fafc, #eff6ff);
+            padding: 10px 14px;
+        }
+        .footer-block h4 { font-size: 9px; font-weight: 800; color: var(--navy); text-transform: uppercase; margin-bottom: 6px; border-bottom: 2px solid var(--gold); padding-bottom: 3px; }
+        .footer-icons { display: flex; flex-wrap: wrap; gap: 8px; }
+        .footer-ico { text-align: center; width: 52px; }
+        .footer-ico i { width: 28px; height: 28px; background: #dbeafe; color: var(--navy); border-radius: 50%; display: flex; align-items: center; justify-content: center; margin: 0 auto 3px; font-size: 12px; }
+        .footer-ico span { font-size: 6.5px; font-weight: 600; color: var(--text); line-height: 1.2; display: block; }
+        .report-list { font-size: 7px; list-style: none; }
+        .report-list li { margin-bottom: 2px; display: flex; align-items: center; gap: 4px; }
+        .report-list li i { color: var(--green); font-size: 8px; }
+
+        @media print { body { background: #fff; padding: 0; } .toolbar { display: none !important; } .poster { box-shadow: none; max-width: none; } }
+    </style>
+</head>
+<body>
+
+<div class="toolbar no-export">
+    <button class="btn-png" id="btnPng" onclick="exportPng()"><i class="bi bi-image"></i> ดาวน์โหลด PNG</button>
+    <button class="btn-pdf" id="btnPdf" onclick="exportPdf()"><i class="bi bi-file-pdf"></i> ดาวน์โหลด PDF</button>
+    <button class="btn-print" onclick="window.print()"><i class="bi bi-printer"></i> พิมพ์</button>
+    <span id="status"></span>
+</div>
+
+<div class="poster" id="poster">
+
+    <!-- ① HERO -->
+    <section class="sec sec-hero">
+        <div class="hero-left">
+            <div class="sec-title"><span class="sec-num">1</span> ระบบบัญชี Managerial Accounting</div>
+            <span class="tag">Smart · Thai Tax Ready · Double-Entry</span>
+            <p>ระบบบัญชีครบวงจรสำหรับ SME ไทย — บันทึกรายการ ลูกหนี้ เจ้าหนี้ สต็อก เงินเดือน ภาษีมูลค่าเพิ่ม และงบการเงิน ในที่เดียว</p>
+            <ul class="hero-benefits">
+                <li><i class="bi bi-check-circle-fill"></i> บัญชีแยกประเภท Double-Entry อัตโนมัติ</li>
+                <li><i class="bi bi-check-circle-fill"></i> ภาษี VAT 7% · หัก ณ ที่จ่าย · ประกันสังคม</li>
+                <li><i class="bi bi-check-circle-fill"></i> งบทดลอง · งบกำไรขาดทุน · งบดุล · กระแสเงินสด</li>
+                <li><i class="bi bi-check-circle-fill"></i> รายงาน ภ.พ.30 PDF ตามแบบฟอร์มกรมสรรพากร</li>
+                <li><i class="bi bi-check-circle-fill"></i> AI ที่ปรึกษาบัญชี + บันทึกรายการอัตโนมัติ</li>
+            </ul>
+        </div>
+        <div class="hero-center">
+            <div class="dash-mock">
+                <h5><i class="bi bi-speedometer2"></i> Dashboard ภาพรวม</h5>
+                <div class="kpi-row">
+                    <div class="kpi"><div class="v">฿2.4M</div><div class="l">เงินสด</div></div>
+                    <div class="kpi"><div class="v">฿850K</div><div class="l">ลูกหนี้ AR</div></div>
+                    <div class="kpi"><div class="v">฿320K</div><div class="l">เจ้าหนี้ AP</div></div>
+                    <div class="kpi"><div class="v">฿1.1M</div><div class="l">รายได้เดือนนี้</div></div>
+                </div>
+                <div class="chart-bar"><span style="width:68%"></span></div>
+                <div style="font-size:5.5px;color:var(--muted);margin-top:3px">กำไรสุทธิ · สต็อก · ค่าใช้จ่าย</div>
+            </div>
+        </div>
+        <div class="hero-right">
+            <div class="cap-grid">
+                <div class="cap"><i class="bi bi-building"></i><span>Multi-Tenant<br>หลายบริษัท</span></div>
+                <div class="cap"><i class="bi bi-journal-text"></i><span>บันทึกบัญชี<br>อัตโนมัติ</span></div>
+                <div class="cap"><i class="bi bi-receipt"></i><span>ใบกำกับภาษี<br>ใบเสร็จ</span></div>
+                <div class="cap"><i class="bi bi-people"></i><span>เงินเดือน<br>ภาษีไทย</span></div>
+                <div class="cap"><i class="bi bi-robot"></i><span>AI Advisor<br>n8n</span></div>
+                <div class="cap"><i class="bi bi-file-earmark-excel"></i><span>Export<br>Excel/PDF</span></div>
+            </div>
+        </div>
+        <div class="hero-bar">
+            <span><i class="bi bi-database"></i> PostgreSQL</span>
+            <span><i class="bi bi-calendar3"></i> ปีบัญชี Fiscal Year</span>
+            <span><i class="bi bi-palette"></i> ธีมสีกำหนดเอง</span>
+            <span><i class="bi bi-translate"></i> ภาษาไทย</span>
+            <span><i class="bi bi-shield-check"></i> Django 5</span>
+        </div>
+    </section>
+
+    <!-- ② ARCHITECTURE -->
+    <section class="sec sec-arch">
+        <div class="sec-title"><span class="sec-num">2</span> สถาปัตยกรรม <span class="en">System Architecture</span></div>
+        <div class="diagram">
+            <svg viewBox="0 0 320 165" xmlns="http://www.w3.org/2000/svg">
+                <rect x="100" y="2" width="120" height="26" rx="6" fill="#dbeafe" stroke="#17385d" stroke-width="1.5"/>
+                <text x="160" y="18" text-anchor="middle" font-size="8" font-weight="700" fill="#17385d" font-family="Sarabun">☁ Managerial Accounting</text>
+                <line x1="50" y1="40" x2="130" y2="28" stroke="#94a3b8"/><line x1="160" y1="40" x2="160" y2="28" stroke="#94a3b8"/><line x1="270" y1="40" x2="190" y2="28" stroke="#94a3b8"/>
+                <rect x="10" y="40" width="70" height="28" rx="4" fill="#f1f5f9" stroke="#cbd5e1"/>
+                <text x="45" y="52" text-anchor="middle" font-size="6" font-weight="600" fill="#475569" font-family="Sarabun">🖥 Web</text>
+                <text x="45" y="62" text-anchor="middle" font-size="5" fill="#94a3b8">Bootstrap 5</text>
+                <rect x="125" y="40" width="70" height="28" rx="4" fill="#f1f5f9" stroke="#cbd5e1"/>
+                <text x="160" y="52" text-anchor="middle" font-size="6" font-weight="600" fill="#475569" font-family="Sarabun">🔐 Login</text>
+                <text x="160" y="62" text-anchor="middle" font-size="5" fill="#94a3b8">/login/</text>
+                <rect x="240" y="40" width="70" height="28" rx="4" fill="#fef3c7" stroke="#ffc107"/>
+                <text x="275" y="52" text-anchor="middle" font-size="6" font-weight="600" fill="#92400e" font-family="Sarabun">🏢 Tenants</text>
+                <text x="275" y="62" text-anchor="middle" font-size="5" fill="#94a3b8">/tenants/</text>
+                <line x1="160" y1="68" x2="160" y2="78" stroke="#17385d" stroke-width="1.5" marker-end="url(#a)"/>
+                <rect x="40" y="80" width="240" height="30" rx="6" fill="#d1fae5" stroke="#059669" stroke-width="1.5"/>
+                <text x="160" y="94" text-anchor="middle" font-size="7" font-weight="600" fill="#047857" font-family="Sarabun">PostgreSQL — แยกข้อมูลตาม Tenant (slug)</text>
+                <text x="160" y="106" text-anchor="middle" font-size="6" fill="#64748b">URL: /&lt;tenant_slug&gt;/dashboard/</text>
+                <rect x="15" y="118" width="58" height="20" rx="3" fill="#eff6ff" stroke="#17385d"/><text x="44" y="131" text-anchor="middle" font-size="5.5" fill="#17385d" font-family="Sarabun">บัญชี</text>
+                <rect x="78" y="118" width="50" height="20" rx="3" fill="#eff6ff" stroke="#17385d"/><text x="103" y="131" text-anchor="middle" font-size="5.5" fill="#17385d" font-family="Sarabun">ขาย</text>
+                <rect x="133" y="118" width="50" height="20" rx="3" fill="#eff6ff" stroke="#17385d"/><text x="158" y="131" text-anchor="middle" font-size="5.5" fill="#17385d" font-family="Sarabun">ซื้อ</text>
+                <rect x="188" y="118" width="50" height="20" rx="3" fill="#eff6ff" stroke="#17385d"/><text x="213" y="131" text-anchor="middle" font-size="5.5" fill="#17385d" font-family="Sarabun">เงินเดือน</text>
+                <rect x="243" y="118" width="62" height="20" rx="3" fill="#eff6ff" stroke="#17385d"/><text x="274" y="131" text-anchor="middle" font-size="5.5" fill="#17385d" font-family="Sarabun">รายงาน</text>
+                <text x="160" y="155" text-anchor="middle" font-size="6" fill="#64748b" font-family="Sarabun">TenantMiddleware · ปีบัญชีใน Session</text>
+                <defs><marker id="a" markerWidth="5" markerHeight="5" refX="4" refY="2.5" orient="auto"><path d="M0,0 L5,2.5 L0,5 Z" fill="#17385d"/></marker></defs>
+            </svg>
+        </div>
+        <ul class="feat-list">
+            <li><i class="bi bi-building" style="color:#17385d"></i> สร้าง/ลบ Tenant · กำหนดผู้ใช้</li>
+            <li><i class="bi bi-calendar-range" style="color:#17385d"></i> ปีบัญชี · เปิด/ปิดงวด</li>
+            <li><i class="bi bi-palette" style="color:#17385d"></i> ธีมสี · โลโก้บริษัท</li>
+        </ul>
+    </section>
+
+    <!-- ③ GENERAL LEDGER -->
+    <section class="sec sec-gl">
+        <div class="sec-title"><span class="sec-num">3</span> บัญชีแยกประเภท <span class="en">General Ledger</span></div>
+        <div class="diagram">
+            <svg viewBox="0 0 320 75" xmlns="http://www.w3.org/2000/svg">
+                <text x="160" y="10" text-anchor="middle" font-size="7" font-weight="700" fill="#64748b" font-family="Sarabun">DOUBLE-ENTRY (เดบิต = เครดิต)</text>
+                <rect x="20" y="16" width="120" height="24" rx="4" fill="#fee2e2" stroke="#dc2626"/>
+                <text x="80" y="28" text-anchor="middle" font-size="7" font-weight="700" fill="#dc2626" font-family="Sarabun">เดบิต Debit</text>
+                <text x="80" y="36" text-anchor="middle" font-size="6" fill="#64748b">สินทรัพย์ · ค่าใช้จ่าย</text>
+                <text x="160" y="32" font-size="12" fill="#17385d">=</text>
+                <rect x="180" y="16" width="120" height="24" rx="4" fill="#d1fae5" stroke="#059669"/>
+                <text x="240" y="28" text-anchor="middle" font-size="7" font-weight="700" fill="#047857" font-family="Sarabun">เครดิต Credit</text>
+                <text x="240" y="36" text-anchor="middle" font-size="6" fill="#64748b">หนี้สิน · ทุน · รายได้</text>
+                <rect x="40" y="48" width="240" height="22" rx="4" fill="#eff6ff" stroke="#17385d"/>
+                <text x="160" y="62" text-anchor="middle" font-size="7" font-weight="600" fill="#17385d" font-family="Sarabun">Journal JV00001 → JournalLine (หลายบัญชี)</text>
+            </svg>
+        </div>
+        <ul class="feat-list">
+            <li><i class="bi bi-list-columns" style="color:#17385d"></i> ผังบัญชี COA · นำเข้า/ส่งออก Excel</li>
+            <li><i class="bi bi-journal-plus" style="color:#17385d"></i> บันทึกรายการ · ย้อนกลับ Reverse</li>
+            <li><i class="bi bi-lightning" style="color:#17385d"></i> บันทึกด่วน เงินสด/ธนาคาร</li>
+            <li><i class="bi bi-piggy-bank" style="color:#17385d"></i> งบประมาณ Budget vs Actual</li>
+            <li><i class="bi bi-book" style="color:#17385d"></i> สมุดบัญชี · ยอดยกมา</li>
+        </ul>
+        <div class="ai-badge"><i class="bi bi-robot"></i> AI ช่วยร่างรายการบัญชี</div>
+    </section>
+
+    <!-- ④ SALES & AR -->
+    <section class="sec sec-sales">
+        <div class="sec-title"><span class="sec-num">4</span> ขาย &amp; ลูกหนี้ <span class="en">Sales &amp; AR</span></div>
+        <div class="proc-flow">
+            <span class="proc-step">ใบเสนอราคา</span><span class="proc-arrow">→</span>
+            <span class="proc-step">ใบกำกับภาษี</span><span class="proc-arrow">→</span>
+            <span class="proc-step">ใบเสร็จ</span><span class="proc-arrow">→</span>
+            <span class="proc-step">หัก ณ ที่จ่าย</span>
+        </div>
+        <div class="diagram">
+            <svg viewBox="0 0 320 50" xmlns="http://www.w3.org/2000/svg">
+                <rect x="5" y="5" width="70" height="38" rx="4" fill="#ffedd5" stroke="#ea580c"/>
+                <text x="40" y="20" text-anchor="middle" font-size="7" font-weight="700" fill="#c2410c" font-family="Sarabun">ใบวางบิล</text>
+                <text x="40" y="32" text-anchor="middle" font-size="5" fill="#64748b">Billing Note</text>
+                <text x="82" y="26" font-size="10" fill="#94a3b8">→</text>
+                <rect x="88" y="5" width="70" height="38" rx="4" fill="#dbeafe" stroke="#17385d"/>
+                <text x="123" y="20" text-anchor="middle" font-size="7" font-weight="700" fill="#17385d" font-family="Sarabun">ใบกำกับภาษี</text>
+                <text x="123" y="32" text-anchor="middle" font-size="5" fill="#64748b">Tax Invoice</text>
+                <text x="165" y="26" font-size="10" fill="#94a3b8">→</text>
+                <rect x="171" y="5" width="70" height="38" rx="4" fill="#d1fae5" stroke="#059669"/>
+                <text x="206" y="20" text-anchor="middle" font-size="7" font-weight="700" fill="#047857" font-family="Sarabun">ใบเสร็จ</text>
+                <text x="206" y="32" text-anchor="middle" font-size="5" fill="#64748b">Receipt</text>
+                <text x="248" y="26" font-size="10" fill="#94a3b8">→</text>
+                <rect x="254" y="5" width="60" height="38" rx="4" fill="#fce7f3" stroke="#db2777"/>
+                <text x="284" y="24" text-anchor="middle" font-size="6" font-weight="700" fill="#9d174d" font-family="Sarabun">ภงด.3/53</text>
+            </svg>
+        </div>
+        <ul class="feat-list">
+            <li><i class="bi bi-file-earmark-text" style="color:#ea580c"></i> ใบเสนอราคา → แปลงเป็นใบกำกับ</li>
+            <li><i class="bi bi-truck" style="color:#ea580c"></i> ใบส่งของ · พิมพ์เอกสาร</li>
+            <li><i class="bi bi-arrow-repeat" style="color:#ea580c"></i> ใบลดหนี้/เพิ่มหนี้ CN/DN</li>
+            <li><i class="bi bi-journal-check" style="color:#ea580c"></i> บันทึกบัญชี + COGS อัตโนมัติ</li>
+        </ul>
+    </section>
+
+    <!-- ⑤ PURCHASES & AP -->
+    <section class="sec sec-pur">
+        <div class="sec-title"><span class="sec-num">5</span> ซื้อ &amp; เจ้าหนี้ <span class="en">Purchases &amp; AP</span></div>
+        <div class="photo-panel">
+            <img src="https://images.unsplash.com/photo-1454165804603-c3d57bc86b40?w=600&q=80" alt="Purchasing">
+            <div class="photo-overlay">ใบสั่งซื้อ · รับสินค้า · จ่ายเงินเจ้าหนี้</div>
+        </div>
+        <div class="proc-flow">
+            <span class="proc-step">ซื้อเชื่อ/สด</span><span class="proc-arrow">→</span>
+            <span class="proc-step">VAT 7%</span><span class="proc-arrow">→</span>
+            <span class="proc-step">จ่ายเงิน</span><span class="proc-arrow">→</span>
+            <span class="proc-step">หัก ณ ที่จ่าย</span>
+        </div>
+        <ul class="feat-list">
+            <li><i class="bi bi-cart" style="color:#2563eb"></i> บันทึกซื้อ · รวม/ไม่รวม VAT</li>
+            <li><i class="bi bi-box-arrow-in-down" style="color:#2563eb"></i> รับสินค้าเข้าสต็อกอัตโนมัติ</li>
+            <li><i class="bi bi-credit-card" style="color:#2563eb"></i> จ่ายเจ้าหนี้ · โอน/เงินสด</li>
+            <li><i class="bi bi-file-pdf" style="color:#2563eb"></i> พิมพ์ใบสั่งซื้อ PDF</li>
+        </ul>
+    </section>
+
+    <!-- ⑥ INVENTORY & CONTACTS -->
+    <section class="sec sec-inv">
+        <div class="sec-title"><span class="sec-num">6</span> สต็อก &amp; ผู้ติดต่อ <span class="en">Inventory</span></div>
+        <div class="photo-panel">
+            <img src="https://images.unsplash.com/photo-1586528116311-ad8dd3c8310d?w=600&q=80" alt="Warehouse">
+            <div class="photo-overlay">สินค้า · บาร์โค้ด · รับ-จ่าย-ปรับยอด</div>
+        </div>
+        <div class="stat-box">
+            <div class="row"><span>สินค้าทั้งหมด</span><strong>1,248 รายการ</strong></div>
+            <div class="row"><span>มูลค่าสต็อก</span><strong>฿3.2M</strong></div>
+            <div class="row"><span>ใกล้หมด (Min Qty)</span><strong style="color:#dc2626">8 รายการ</strong></div>
+        </div>
+        <ul class="feat-list">
+            <li><i class="bi bi-upc-scan" style="color:#0d9488"></i> บาร์โค้ด · รูปสินค้า</li>
+            <li><i class="bi bi-arrow-down-up" style="color:#0d9488"></i> รับเข้า · จ่ายออก · ปรับยอด</li>
+            <li><i class="bi bi-people" style="color:#0d9488"></i> ลูกค้า · ผู้จำหน่าย · Import Excel</li>
+        </ul>
+    </section>
+
+    <!-- ⑦ PAYROLL & TAX -->
+    <section class="sec sec-pay">
+        <div class="sec-title"><span class="sec-num">7</span> เงินเดือน &amp; ภาษี <span class="en">Payroll &amp; Tax</span></div>
+        <div class="diagram">
+            <svg viewBox="0 0 320 90" xmlns="http://www.w3.org/2000/svg">
+                <text x="160" y="10" text-anchor="middle" font-size="7" font-weight="700" fill="#64748b" font-family="Sarabun">คำนวณเงินเดือนรายเดือน</text>
+                <rect x="10" y="16" width="70" height="22" rx="3" fill="#eff6ff" stroke="#17385d"/>
+                <text x="45" y="30" text-anchor="middle" font-size="6" fill="#17385d" font-family="Sarabun">เงินเดือน</text>
+                <text x="87" y="28" font-size="9" fill="#94a3b8">−</text>
+                <rect x="93" y="16" width="70" height="22" rx="3" fill="#fef3c7" stroke="#d97706"/>
+                <text x="128" y="30" text-anchor="middle" font-size="6" fill="#92400e" font-family="Sarabun">ภาษีหัก ณ ที่จ่าย</text>
+                <text x="170" y="28" font-size="9" fill="#94a3b8">−</text>
+                <rect x="176" y="16" width="70" height="22" rx="3" fill="#fce7f3" stroke="#db2777"/>
+                <text x="211" y="30" text-anchor="middle" font-size="6" fill="#9d174d" font-family="Sarabun">ประกันสังคม</text>
+                <text x="253" y="28" font-size="9" fill="#94a3b8">=</text>
+                <rect x="259" y="16" width="50" height="22" rx="3" fill="#d1fae5" stroke="#059669"/>
+                <text x="284" y="30" text-anchor="middle" font-size="6" fill="#047857" font-family="Sarabun">สุทธิ</text>
+                <rect x="30" y="48" width="260" height="18" rx="3" fill="#f8fafc" stroke="#e2e8f0"/>
+                <text x="160" y="60" text-anchor="middle" font-size="6" fill="#64748b" font-family="Sarabun">อัตราภาษีแบบขั้นบันได · มาตรา 40 · ภงด.3 / ภงด.53</text>
+                <rect x="30" y="72" width="120" height="16" rx="3" fill="#ffedd5" stroke="#ea580c"/>
+                <text x="90" y="83" text-anchor="middle" font-size="6" fill="#c2410c" font-family="Sarabun">สินทรัพย์ถาวร · ค่าเสื่อมราคา</text>
+                <rect x="160" y="72" width="130" height="16" rx="3" fill="#e0e7ff" stroke="#4f46e5"/>
+                <text x="225" y="83" text-anchor="middle" font-size="6" fill="#3730a3" font-family="Sarabun">ค่าไฟฟ้า · บันทึกบัญชีอัตโนมัติ</text>
+            </svg>
+        </div>
+        <ul class="feat-list">
+            <li><i class="bi bi-person-badge" style="color:#7c3aed"></i> ข้อมูลพนักงาน · เงินเดือน/ค่าจ้างรายวัน</li>
+            <li><i class="bi bi-receipt-cutoff" style="color:#7c3aed"></i> สลิปเงินเดือน · จ่ายเงินเดือน</li>
+            <li><i class="bi bi-building" style="color:#7c3aed"></i> สินทรัพย์ถาวร · เส้นตรง Straight-line</li>
+            <li><i class="bi bi-lightning-charge" style="color:#7c3aed"></i> ค่าไฟฟ้า · kWh · VAT</li>
+        </ul>
+    </section>
+
+    <!-- ⑧ REPORTS & VAT -->
+    <section class="sec sec-rpt">
+        <div class="sec-title"><span class="sec-num">8</span> รายงาน &amp; ภาษี <span class="en">Reports &amp; VAT</span></div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px">
+            <ul class="feat-list">
+                <li><i class="bi bi-table" style="color:#17385d"></i> งบทดลอง Trial Balance</li>
+                <li><i class="bi bi-graph-up" style="color:#17385d"></i> งบกำไรขาดทุน P&amp;L</li>
+                <li><i class="bi bi-pie-chart" style="color:#17385d"></i> งบดุล Balance Sheet</li>
+                <li><i class="bi bi-cash-stack" style="color:#17385d"></i> งบกระแสเงินสด</li>
+                <li><i class="bi bi-file-earmark-pdf" style="color:#17385d"></i> ภ.พ.30 ขาย/ซื้อ PDF</li>
+            </ul>
+            <div class="doc-mock">
+                <h4>ภ.พ.30 ภาษีมูลค่าเพิ่ม</h4>
+                <table>
+                    <tr style="background:#f1f5f9;font-weight:700"><td>รายการ</td><td>จำนวน</td></tr>
+                    <tr><td>ยอดขาย (ภาษีขาย)</td><td>฿535,000</td></tr>
+                    <tr><td>ยอดซื้อ (ภาษีซื้อ)</td><td>฿214,000</td></tr>
+                    <tr style="font-weight:800;color:#17385d"><td>ภาษีสุทธิ</td><td>฿22,470</td></tr>
+                </table>
+            </div>
+        </div>
+        <div class="diagram">
+            <svg viewBox="0 0 280 40" xmlns="http://www.w3.org/2000/svg">
+                <text x="140" y="10" text-anchor="middle" font-size="6" font-weight="700" fill="#64748b" font-family="Sarabun">EXPORT</text>
+                <rect x="10" y="16" width="60" height="18" rx="3" fill="#d1fae5" stroke="#059669"/><text x="40" y="28" text-anchor="middle" font-size="6" fill="#047857">Excel</text>
+                <rect x="80" y="16" width="60" height="18" rx="3" fill="#fee2e2" stroke="#dc2626"/><text x="110" y="28" text-anchor="middle" font-size="6" fill="#dc2626">PDF</text>
+                <rect x="150" y="16" width="60" height="18" rx="3" fill="#dbeafe" stroke="#17385d"/><text x="180" y="28" text-anchor="middle" font-size="6" fill="#17385d" font-family="Sarabun">ภ.พ.30</text>
+                <rect x="220" y="16" width="50" height="18" rx="3" fill="#fef3c7" stroke="#d97706"/><text x="245" y="28" text-anchor="middle" font-size="6" fill="#92400e" font-family="Sarabun">สมุดบัญชี</text>
+            </svg>
+        </div>
+    </section>
+
+    <!-- ⑨ WORKFLOW -->
+    <section class="sec sec-flow">
+        <div class="sec-title"><span class="sec-num">9</span> กระบวนการบัญชีครบวงจร <span class="en">End-to-End Workflow</span></div>
+        <div class="diagram">
+            <svg viewBox="0 0 560 75" xmlns="http://www.w3.org/2000/svg">
+                <defs><marker id="arr" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto"><path d="M0,0 L6,3 L0,6 Z" fill="#17385d"/></marker></defs>
+                <g font-size="5.5" font-weight="600" fill="#1e293b" font-family="Sarabun">
+                    <rect x="2" y="18" width="48" height="26" rx="3" fill="#dbeafe" stroke="#17385d"/><text x="26" y="30" text-anchor="middle">ขาย/</text><text x="26" y="38" text-anchor="middle">ซื้อ</text>
+                    <line x1="50" y1="31" x2="56" y2="31" stroke="#17385d" marker-end="url(#arr)"/>
+                    <rect x="58" y="18" width="48" height="26" rx="3" fill="#dbeafe" stroke="#17385d"/><text x="82" y="30" text-anchor="middle">บันทึก</text><text x="82" y="38" text-anchor="middle">บัญชี</text>
+                    <line x1="106" y1="31" x2="112" y2="31" stroke="#17385d" marker-end="url(#arr)"/>
+                    <rect x="114" y="18" width="48" height="26" rx="3" fill="#d1fae5" stroke="#059669"/><text x="138" y="30" text-anchor="middle">ลูกหนี้</text><text x="138" y="38" text-anchor="middle">เจ้าหนี้</text>
+                    <line x1="162" y1="31" x2="168" y2="31" stroke="#17385d" marker-end="url(#arr)"/>
+                    <rect x="170" y="18" width="48" height="26" rx="3" fill="#fef3c7" stroke="#d97706"/><text x="194" y="30" text-anchor="middle">รับ/</text><text x="194" y="38" text-anchor="middle">จ่ายเงิน</text>
+                    <line x1="218" y1="31" x2="224" y2="31" stroke="#17385d" marker-end="url(#arr)"/>
+                    <rect x="226" y="18" width="48" height="26" rx="3" fill="#fce7f3" stroke="#db2777"/><text x="250" y="30" text-anchor="middle">ภาษี</text><text x="250" y="38" text-anchor="middle">WHT/VAT</text>
+                    <line x1="274" y1="31" x2="280" y2="31" stroke="#17385d" marker-end="url(#arr)"/>
+                    <rect x="282" y="18" width="48" height="26" rx="3" fill="#e0e7ff" stroke="#4f46e5"/><text x="306" y="30" text-anchor="middle">เงิน</text><text x="306" y="38" text-anchor="middle">เดือน</text>
+                    <line x1="330" y1="31" x2="336" y2="31" stroke="#17385d" marker-end="url(#arr)"/>
+                    <rect x="338" y="18" width="48" height="26" rx="3" fill="#ffedd5" stroke="#ea580c"/><text x="362" y="30" text-anchor="middle">งบ</text><text x="362" y="38" text-anchor="middle">การเงิน</text>
+                    <line x1="386" y1="31" x2="392" y2="31" stroke="#17385d" marker-end="url(#arr)"/>
+                    <rect x="394" y="18" width="48" height="26" rx="3" fill="#dbeafe" stroke="#17385d"/><text x="418" y="30" text-anchor="middle">ภ.พ.30</text><text x="418" y="38" text-anchor="middle">รายเดือน</text>
+                    <line x1="442" y1="31" x2="448" y2="31" stroke="#17385d" marker-end="url(#arr)"/>
+                    <rect x="450" y="18" width="48" height="26" rx="3" fill="#d1fae5" stroke="#059669"/><text x="474" y="34" text-anchor="middle">Dashboard</text>
+                </g>
+                <rect x="60" y="52" width="90" height="12" rx="2" fill="#f0fdf4" stroke="#86efac"/><text x="105" y="61" text-anchor="middle" font-size="5.5" fill="#166534" font-family="Sarabun">บันทึกอัตโนมัติทุกรายการ</text>
+                <rect x="170" y="52" width="90" height="12" rx="2" fill="#f0fdf4" stroke="#86efac"/><text x="215" y="61" text-anchor="middle" font-size="5.5" fill="#166534" font-family="Sarabun">ถูกต้องตามหลักบัญชี</text>
+                <rect x="280" y="52" width="90" height="12" rx="2" fill="#f0fdf4" stroke="#86efac"/><text x="325" y="61" text-anchor="middle" font-size="5.5" fill="#166534" font-family="Sarabun">พร้อมยื่นภาษีไทย</text>
+                <rect x="390" y="52" width="90" height="12" rx="2" fill="#f0fdf4" stroke="#86efac"/><text x="435" y="61" text-anchor="middle" font-size="5.5" fill="#166534" font-family="Sarabun">ตัดสินใจจากข้อมูล</text>
+            </svg>
+        </div>
+        <div class="ai-badge" style="margin-top:6px"><i class="bi bi-robot"></i> AI Chat — ถามบัญชี · ร่างรายการ · ยืนยันแล้วบันทึก (n8n webhook)</div>
+    </section>
+
+    <!-- FOOTER -->
+    <section class="sec sec-footer">
+        <div class="footer-grid">
+            <div class="footer-block">
+                <h4>ประโยชน์ · Benefits</h4>
+                <div class="footer-icons">
+                    <div class="footer-ico"><i class="bi bi-speedometer2"></i><span>ภาพรวมทันที</span></div>
+                    <div class="footer-ico"><i class="bi bi-piggy-bank"></i><span>ลดต้นทุน</span></div>
+                    <div class="footer-ico"><i class="bi bi-bullseye"></i><span>แม่นยำ</span></div>
+                    <div class="footer-ico"><i class="bi bi-shield-check"></i><span>ปลอดภัย</span></div>
+                    <div class="footer-ico"><i class="bi bi-graph-up"></i><span>ข้อมูลเชิงลึก</span></div>
+                </div>
+            </div>
+            <div class="footer-block">
+                <h4>ผู้ใช้งาน · Roles</h4>
+                <div class="footer-icons">
+                    <div class="footer-ico"><i class="bi bi-star"></i><span>Super Admin</span></div>
+                    <div class="footer-ico"><i class="bi bi-person-gear"></i><span>ผู้ดูแล Tenant</span></div>
+                    <div class="footer-ico"><i class="bi bi-calculator"></i><span>นักบัญชี</span></div>
+                    <div class="footer-ico"><i class="bi bi-bag"></i><span>ขาย/จัดซื้อ</span></div>
+                    <div class="footer-ico"><i class="bi bi-people"></i><span>HR เงินเดือน</span></div>
+                </div>
+            </div>
+            <div class="footer-block">
+                <h4>รายงาน · Reports</h4>
+                <ul class="report-list">
+                    <li><i class="bi bi-check-lg"></i> งบทดลอง · P&amp;L · งบดุล · กระแสเงินสด</li>
+                    <li><i class="bi bi-check-lg"></i> ภาษีมูลค่าเพิ่มรายเดือน ภ.พ.30</li>
+                    <li><i class="bi bi-check-lg"></i> หนังสือรับรองหัก ณ ที่จ่าย</li>
+                    <li><i class="bi bi-check-lg"></i> สมุดบัญชี · ผังบัญชี · สต็อก</li>
+                    <li><i class="bi bi-check-lg"></i> Export Excel / PDF ทุกรายงาน</li>
+                </ul>
+            </div>
+        </div>
+    </section>
+
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js"></script>
+<script>
+    const poster = document.getElementById('poster');
+    const status = document.getElementById('status');
+    async function capture() {
+        return html2canvas(poster, { scale: 2, useCORS: true, allowTaint: true, logging: false,
+            onclone: d => d.querySelectorAll('.no-export').forEach(e => e.style.display = 'none') });
+    }
+    async function exportPng() {
+        document.getElementById('btnPng').disabled = true;
+        status.textContent = 'กำลังสร้าง PNG...';
+        try {
+            const c = await capture();
+            const a = document.createElement('a');
+            a.download = 'Managerial-Accounting-infographic.png';
+            a.href = c.toDataURL('image/png');
+            a.click();
+            status.textContent = 'ดาวน์โหลด PNG สำเร็จ ✓';
+        } catch(e) { status.textContent = e.message; }
+        document.getElementById('btnPng').disabled = false;
+    }
+    async function exportPdf() {
+        document.getElementById('btnPdf').disabled = true;
+        status.textContent = 'กำลังสร้าง PDF...';
+        try {
+            const c = await capture();
+            const { jsPDF } = window.jspdf;
+            const pdf = new jsPDF({ orientation: 'portrait', unit: 'px', format: [c.width, c.height] });
+            pdf.addImage(c.toDataURL('image/jpeg', .95), 'JPEG', 0, 0, c.width, c.height);
+            pdf.save('Managerial-Accounting-infographic.pdf');
+            status.textContent = 'ดาวน์โหลด PDF สำเร็จ ✓';
+        } catch(e) { status.textContent = e.message; }
+        document.getElementById('btnPdf').disabled = false;
+    }
+</script>
+</body>
+</html>

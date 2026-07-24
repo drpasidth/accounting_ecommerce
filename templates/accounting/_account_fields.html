@@ -1,0 +1,63 @@
+{% if account_fields_collapsible %}
+<div class="mb-3">
+    <button class="btn btn-sm btn-outline-secondary w-100 text-start d-flex align-items-center justify-content-between"
+            type="button" data-bs-toggle="collapse" data-bs-target="#accountFieldsCollapse" aria-expanded="false">
+        <span>
+            <strong>📒 บัญชีสำหรับบันทึกรายการ</strong>
+            <span class="text-muted small ms-1">(คลิกเพื่อเลือก/แก้ไข — มีค่าเริ่มต้นแล้ว)</span>
+        </span>
+        <span class="small text-muted">▼</span>
+    </button>
+    <div class="collapse mt-2" id="accountFieldsCollapse">
+        <div class="card border-secondary mb-0">
+            <div class="card-body py-3">
+                <div class="row g-3">
+                    {% for field in account_fields %}
+                    <div class="col-md-6{% if field.role %} account-field-role account-field-role-{{ field.role }}{% endif %}">
+                        <label class="form-label">{{ field.label }}{% if field.required %} <span class="text-danger">*</span>{% endif %}</label>
+                        <select name="{{ field.field_name }}" class="form-select account-field-select" data-role="{{ field.role }}" {% if field.required %}required{% endif %}>
+                            <option value="">-- เลือกบัญชี --</option>
+                            {% for acc in field.accounts %}
+                            <option value="{{ acc.code }}" {% if field.suggested_code == acc.code %}selected{% endif %}>
+                                {{ acc.code }} — {{ acc.name }}
+                            </option>
+                            {% endfor %}
+                        </select>
+                        {% if not field.accounts %}
+                        <div class="form-text text-danger">ไม่มีบัญชีประเภทนี้ — กรุณาเพิ่มในผังบัญชี</div>
+                        {% endif %}
+                    </div>
+                    {% endfor %}
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% else %}
+<div class="card border-secondary mb-3">
+    <div class="card-header py-2 bg-light">
+        <strong>📒 บัญชีสำหรับบันทึกรายการ</strong>
+        <span class="text-muted small ms-1">เลือกจากผังบัญชี (ค่าเริ่มต้นจากระบบ)</span>
+    </div>
+    <div class="card-body py-3">
+        <div class="row g-3">
+            {% for field in account_fields %}
+            <div class="col-md-6{% if field.role %} account-field-role account-field-role-{{ field.role }}{% endif %}">
+                <label class="form-label">{{ field.label }}{% if field.required %} <span class="text-danger">*</span>{% endif %}</label>
+                <select name="{{ field.field_name }}" class="form-select account-field-select" data-role="{{ field.role }}" {% if field.required %}required{% endif %}>
+                    <option value="">-- เลือกบัญชี --</option>
+                    {% for acc in field.accounts %}
+                    <option value="{{ acc.code }}" {% if field.suggested_code == acc.code %}selected{% endif %}>
+                        {{ acc.code }} — {{ acc.name }}
+                    </option>
+                    {% endfor %}
+                </select>
+                {% if not field.accounts %}
+                <div class="form-text text-danger">ไม่มีบัญชีประเภทนี้ — กรุณาเพิ่มในผังบัญชี</div>
+                {% endif %}
+            </div>
+            {% endfor %}
+        </div>
+    </div>
+</div>
+{% endif %}

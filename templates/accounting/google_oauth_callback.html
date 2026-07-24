@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>กำลังเข้าสู่ระบบด้วย Google…</title>
+    <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@400;600&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: Prompt, sans-serif;
+            margin: 0;
+            min-height: 100vh;
+            display: grid;
+            place-items: center;
+            background: #f0fdfa;
+            color: #0f1f2e;
+        }
+        .card {
+            background: #fff;
+            border-radius: 1rem;
+            padding: 2rem;
+            width: min(420px, calc(100% - 2rem));
+            box-shadow: 0 16px 40px rgba(15, 94, 89, .12);
+            text-align: center;
+        }
+        .msg { margin: 0 0 1rem; line-height: 1.5; }
+        .err { color: #b91c1c; }
+        a {
+            display: inline-block;
+            margin: .35rem;
+            padding: .7rem 1.1rem;
+            border-radius: .55rem;
+            text-decoration: none;
+            font-weight: 600;
+            background: #0d9488;
+            color: #fff;
+        }
+    </style>
+</head>
+<body>
+<div class="card">
+    <p class="msg" id="status">กำลังยืนยันบัญชี Google…</p>
+    <div id="actions" style="display:none;">
+        <a href="/#signup">กลับไปสมัครใช้งาน</a>
+    </div>
+</div>
+<script>
+(async function () {
+    const status = document.getElementById('status');
+    const actions = document.getElementById('actions');
+    function fail(msg) {
+        status.className = 'msg err';
+        status.textContent = msg;
+        actions.style.display = 'block';
+    }
+    try {
+        const hash = new URLSearchParams((location.hash || '').replace(/^#/, ''));
+        const query = new URLSearchParams(location.search || '');
+        if (query.get('error')) {
+            fail('Google ปฏิเสธ: ' + (query.get('error_description') || query.get('error')));
+            return;
+        }
+        const idToken = hash.get('id_token') || query.get('id_token');
+        const accessToken = hash.get('access_token') || query.get('access_token');
+        if (!idToken && !accessToken) {
+            fail('ไม่พบโทเค็นจาก Google — ตรวจ Authorized redirect URIs ใน Google Cloud Console ให้ตรงกับ: {{ google_redirect_uri }}');
+            return;
+        }
+        const body = new FormData();
+        if (idToken) body.append('credential', idToken);
+        if (accessToken) body.append('access_token', accessToken);
+        const res = await fetch('{% url "register_google" %}', {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'X-Requested-With': 'XMLHttpRequest' },
+            body,
+        });
+        const text = await res.text();
+        let data;
+        try { data = JSON.parse(text); }
+        catch (e) {
+            fail('เซิร์ฟเวอร์ตอบกลับผิดพลาด (HTTP ' + res.status + ')');
+            return;
+        }
+        if (!res.ok || !data.ok) {
+            fail(data.error || 'สมัครด้วย Google ไม่สำเร็จ');
+            return;
+        }
+        status.textContent = data.message || 'สำเร็จ กำลังเข้าสู่ระบบ…';
+        window.location.replace(data.redirect || '/');
+    } catch (err) {
+        fail(err.message || String(err));
+    }
+})();
+</script>
+</body>
+</html>

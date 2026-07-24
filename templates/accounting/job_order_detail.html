@@ -1,0 +1,465 @@
+{% extends 'accounting/base.html' %}
+{% load accounting_extras %}
+
+{% block extra_head %}
+<link href="https://cdn.jsdelivr.net/npm/tom-select@2.3.1/dist/css/tom-select.bootstrap5.min.css" rel="stylesheet">
+<style>
+    .job-search-select + .ts-wrapper { width: 100%; }
+    .ts-dropdown { z-index: 2000; }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+    <div>
+        <h1 class="mb-0">🏭 {{ job.job_no }}</h1>
+        <small class="text-muted">{{ job.description|default:job.product.name|default:'งานผลิต' }}</small>
+    </div>
+    <div class="d-flex gap-2">
+        <a href="{% tenant_url 'accounting:job_orders' %}" class="btn btn-outline-secondary">← กลับ</a>
+        <a href="{% tenant_url 'accounting:job_order_print' job.id %}" target="_blank" rel="noopener" class="btn btn-outline-primary">🖨️ พิมพ์รายงาน</a>
+        <button type="button" class="btn btn-outline-danger"
+            data-bs-toggle="modal" data-bs-target="#deleteJobModal"
+            data-no="{{ job.job_no }}"
+            data-url="{% tenant_url 'accounting:delete_job_order' job.id %}">
+            🗑️ ลบ
+        </button>
+    </div>
+</div>
+
+{% if messages %}{% for msg in messages %}<div class="alert alert-{{ msg.tags|default:'info' }}">{{ msg }}</div>{% endfor %}{% endif %}
+
+<div class="row g-3 mb-4">
+    <div class="col-md-3"><div class="card panel p-3"><div class="text-muted small">วัตถุดิบ</div><div class="fs-5 fw-bold">{{ job.material_cost|currency }}</div></div></div>
+    <div class="col-md-3"><div class="card panel p-3"><div class="text-muted small">ค่าแรงจริง</div><div class="fs-5 fw-bold">{{ job.labor_cost|currency }}</div>{% if job.planned_labor_cost > 0 %}<div class="small text-muted">แผน {{ job.planned_labor_cost|currency }}</div>{% endif %}</div></div>
+    <div class="col-md-3"><div class="card panel p-3"><div class="text-muted small">ค่าโสหุ้ย</div><div class="fs-5 fw-bold">{{ job.overhead_cost|currency }}</div></div></div>
+    <div class="col-md-3"><div class="card panel p-3"><div class="text-muted small">ต้นทุนรวม / กำไร</div><div class="fs-5 fw-bold">{{ job.total_cost|currency }} / <span class="{% if job.gross_profit >= 0 %}text-success{% else %}text-danger{% endif %}">{{ job.gross_profit|currency }}</span></div></div></div>
+</div>
+
+<div class="row g-3">
+    <div class="col-lg-4">
+        <div class="card panel p-3 mb-3">
+            <h5>ข้อมูลงาน</h5>
+            <form method="post">
+                {% csrf_token %}
+                <input type="hidden" name="action" value="update_job">
+                <div class="mb-2"><label class="form-label">รายละเอียด</label><input type="text" name="description" class="form-control" value="{{ job.description }}"></div>
+                <div class="mb-2"><label class="form-label">สถานะ</label>
+                    <select name="status" class="form-select">
+                        <option value="open" {% if job.status == 'open' %}selected{% endif %}>เปิด</option>
+                        <option value="in_progress" {% if job.status == 'in_progress' %}selected{% endif %}>กำลังผลิต</option>
+                        <option value="completed" {% if job.status == 'completed' %}selected{% endif %}>เสร็จสิ้น</option>
+                        <option value="cancelled" {% if job.status == 'cancelled' %}selected{% endif %}>ยกเลิก</option>
+                    </select>
+                </div>
+                <div class="mb-2"><label class="form-label">กำหนดส่ง</label><input type="date" name="due_date" class="form-control" value="{{ job.due_date|date:'Y-m-d' }}"></div>
+                <div class="mb-2"><label class="form-label">งบประมาณ</label><input type="number" step="0.01" name="budget_amount" class="form-control" value="{{ job.budget_amount }}"></div>
+                <div class="mb-2"><label class="form-label">หมายเหตุ</label><textarea name="note" class="form-control" rows="2">{{ job.note }}</textarea></div>
+                <button type="submit" class="btn btn-primary btn-sm">บันทึก</button>
+            </form>
+        </div>
+        <div class="card panel p-3 mb-3">
+            <h5>เบิกวัตถุดิบ</h5>
+            <form method="post">
+                {% csrf_token %}
+                <input type="hidden" name="action" value="issue_material">
+                <div class="mb-2"><select name="product_id" class="form-select" required>
+                    <option value="">เลือกสินค้า</option>
+                    {% for p in products %}<option value="{{ p.id }}">{{ p.code }} — {{ p.name }} (คงเหลือ {{ p.qty }})</option>{% endfor %}
+                </select></div>
+                <div class="mb-2"><input type="number" step="0.01" name="qty" class="form-control" placeholder="จำนวน" required></div>
+                <div class="mb-2"><input type="date" name="cdate" class="form-control" value="{{ today|date:'Y-m-d' }}"></div>
+                <button type="submit" class="btn btn-warning btn-sm w-100">เบิกวัตถุดิบ</button>
+            </form>
+        </div>
+        <div class="card panel p-3 mb-3">
+            <h5>บันทึกชั่วโมงทำงาน</h5>
+            <form method="post">
+                {% csrf_token %}
+                <input type="hidden" name="action" value="add_labor">
+                <div class="mb-2">
+                    <select name="employee_id" class="form-select" required>
+                        <option value="">เลือกพนักงานในงาน</option>
+                        {% for row in employee_assignments %}
+                        <option value="{{ row.employee.id }}">{{ row.employee.name }} ({{ row.labor_rate|currency }}/ชม.)</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="mb-2"><input type="number" step="0.01" min="0.01" name="hours" class="form-control" placeholder="ชั่วโมงทำงาน" required></div>
+                <div class="mb-2"><input type="date" name="cdate" class="form-control" value="{{ today|date:'Y-m-d' }}"></div>
+                <button type="submit" class="btn btn-info btn-sm w-100" {% if not employee_assignments %}disabled{% endif %}>บันทึกค่าแรงตรง</button>
+            </form>
+        </div>
+        <div class="card panel p-3">
+            <div class="d-flex justify-content-between align-items-center mb-2 gap-2">
+                <h5 class="mb-0">บันทึกค่าโสหุ้ย</h5>
+                <a href="{% tenant_url 'accounting:overhead_pools' %}" class="btn btn-sm btn-outline-secondary">ตั้งค่า</a>
+            </div>
+            <form method="get" class="row g-2 mb-3">
+                <div class="col-5">
+                    <label class="form-label small mb-0">เดือน</label>
+                    <input type="number" min="1" max="12" name="oh_month" class="form-control form-control-sm" value="{{ overhead_period_month }}">
+                </div>
+                <div class="col-5">
+                    <label class="form-label small mb-0">ปี</label>
+                    <input type="number" name="oh_year" class="form-control form-control-sm" value="{{ overhead_period_year }}">
+                </div>
+                <div class="col-2 d-flex align-items-end">
+                    <button type="submit" class="btn btn-sm btn-outline-primary w-100" title="คำนวณใหม่">↻</button>
+                </div>
+            </form>
+            {% if overhead_pool_previews %}
+            <div class="table-responsive mb-3">
+                <table class="table table-sm align-middle mb-0">
+                    <thead class="table-light">
+                        <tr>
+                            <th>ค่าโสหุ้ย</th>
+                            <th class="text-end">ฐาน</th>
+                            <th class="text-end">อัตรา</th>
+                            <th class="text-end">ยอด</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                    {% for row in overhead_pool_previews %}
+                        <tr class="{% if row.already_recorded %}table-secondary{% endif %}">
+                            <td>
+                                <div class="fw-semibold">{{ row.pool.code }}</div>
+                                <div class="small text-muted">{{ row.pool.get_allocation_base_display }}</div>
+                            </td>
+                            <td class="text-end">{{ row.base_amount|currency }}</td>
+                            <td class="text-end">{{ row.allocation_rate|floatformat:4 }}</td>
+                            <td class="text-end fw-bold">{{ row.amount|currency }}</td>
+                        </tr>
+                    {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            <div class="small text-muted mb-2">ยอดรวมค่าโสหุ้ยจากบัญชีในงวด — แบ่งตามสูตรที่ตั้งไว้</div>
+            <form method="post">
+                {% csrf_token %}
+                <input type="hidden" name="action" value="allocate_overhead">
+                <input type="hidden" name="period_month" value="{{ overhead_period_month }}">
+                <input type="hidden" name="period_year" value="{{ overhead_period_year }}">
+                <div class="mb-2">
+                    <label class="form-label">เลือกค่าโสหุ้ย</label>
+                    <select name="pool_id" class="form-select" required>
+                        <option value="">— เลือก —</option>
+                        {% for row in overhead_pool_previews %}
+                        <option value="{{ row.pool.id }}" {% if row.already_recorded %}disabled{% endif %}>
+                            {{ row.pool.code }} — {{ row.amount|currency }}{% if row.already_recorded %} (บันทึกแล้ว){% endif %}
+                        </option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="mb-2">
+                    <label class="form-label">วันที่บันทึก</label>
+                    <input type="date" name="allocation_date" class="form-control" value="{{ today|date:'Y-m-d' }}">
+                </div>
+                <div class="mb-2">
+                    <label class="form-label">หมายเหตุ</label>
+                    <input type="text" name="note" class="form-control" placeholder="(ถ้ามี)">
+                </div>
+                <button type="submit" class="btn btn-secondary btn-sm w-100">บันทึกค่าโสหุ้ย</button>
+            </form>
+            {% else %}
+            <div class="text-muted small">ยังไม่มีค่าโสหุ้ย — <a href="{% tenant_url 'accounting:overhead_pools' %}">ตั้งค่าค่าโสหุ้ย</a> ก่อน</div>
+            {% endif %}
+        </div>
+    </div>
+    <div class="col-lg-8">
+        <div class="card panel p-3 mb-3">
+            <h5>พนักงานในงาน</h5>
+            <div class="table-responsive mb-3">
+                <table class="table table-sm align-middle">
+                    <thead><tr><th>พนักงาน</th><th class="text-end">ชม.แผน</th><th class="text-end">ชม.จริง</th><th class="text-end">อัตรา/ชม.</th><th class="text-end">ค่าแรงแผน</th><th class="text-end">ค่าแรงจริง</th></tr></thead>
+                    <tbody>
+                    {% for row in employee_assignments %}
+                        <tr>
+                            <td>{{ row.employee.emp_no }} — {{ row.employee.name }}</td>
+                            <td class="text-end">{{ row.planned_hours|floatformat:2 }}</td>
+                            <td class="text-end">{{ row.actual_hours|floatformat:2 }}</td>
+                            <td class="text-end">{{ row.labor_rate|currency }}</td>
+                            <td class="text-end">{{ row.planned_labor_cost|currency }}</td>
+                            <td class="text-end fw-bold">{{ row.actual_labor_cost|currency }}</td>
+                        </tr>
+                    {% empty %}
+                        <tr><td colspan="6" class="text-muted text-center">ยังไม่ได้กำหนดพนักงาน — เพิ่มตอนสร้างใบสั่งงานหรือแก้ไขด้านล่าง</td></tr>
+                    {% endfor %}
+                    </tbody>
+                    {% if employee_assignments %}
+                    <tfoot class="table-light">
+                        <tr>
+                            <th colspan="4" class="text-end">รวม</th>
+                            <th class="text-end">{{ job.planned_labor_cost|currency }}</th>
+                            <th class="text-end">{{ job.labor_cost|currency }}</th>
+                        </tr>
+                    </tfoot>
+                    {% endif %}
+                </table>
+            </div>
+            <details>
+                <summary class="fw-semibold mb-2" style="cursor:pointer;">แก้ไขรายชื่อพนักงาน</summary>
+                <form method="post">
+                    {% csrf_token %}
+                    <input type="hidden" name="action" value="update_employees">
+                    <div class="table-responsive">
+                        <table class="table table-sm table-bordered align-middle">
+                            <thead class="table-light"><tr><th>เลือก</th><th>พนักงาน</th><th>ชม.แผน</th><th>อัตรา/ชม.</th></tr></thead>
+                            <tbody>
+                            {% for row in employee_edit_rows %}
+                                <tr>
+                                    <td class="text-center"><input type="checkbox" name="employee_ids" value="{{ row.employee.id }}" class="form-check-input" {% if row.selected %}checked{% endif %}></td>
+                                    <td>{{ row.employee.emp_no }} — {{ row.employee.name }}</td>
+                                    <td><input type="number" step="0.01" min="0" name="planned_hours_{{ row.employee.id }}" class="form-control form-control-sm" value="{{ row.planned_hours }}"></td>
+                                    <td><input type="number" step="0.01" min="0" name="labor_rate_{{ row.employee.id }}" class="form-control form-control-sm" value="{{ row.labor_rate }}"></td>
+                                </tr>
+                            {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                    <button type="submit" class="btn btn-outline-primary btn-sm">บันทึกรายชื่อพนักงาน</button>
+                </form>
+            </details>
+        </div>
+        <div class="card panel p-3 mb-3">
+            <h5>รายการค่าโสหุ้ย</h5>
+            <div class="table-responsive">
+                <table class="table table-sm align-middle mb-0">
+                    <thead><tr><th>วันที่</th><th>รายละเอียด</th><th class="text-end">จำนวนเงิน</th><th>อ้างอิง</th><th class="text-center">ลบ</th></tr></thead>
+                    <tbody>
+                    {% for cost in overhead_costs %}
+                        <tr>
+                            <td>{{ cost.cdate|date:'d/m/Y' }}</td>
+                            <td>{{ cost.description|default:'—' }}</td>
+                            <td class="text-end fw-semibold">{{ cost.amount|currency }}</td>
+                            <td><small class="text-muted">{{ cost.ref_type }} {{ cost.ref_id }}</small></td>
+                            <td class="text-center">
+                                <form method="post" class="d-inline" onsubmit="return confirm('ลบรายการค่าโสหุ้นนี้?');">
+                                    {% csrf_token %}
+                                    <input type="hidden" name="action" value="delete_cost">
+                                    <input type="hidden" name="cost_id" value="{{ cost.id }}">
+                                    <button type="submit" class="btn btn-sm btn-outline-danger" title="ลบ">🗑️</button>
+                                </form>
+                            </td>
+                        </tr>
+                    {% empty %}
+                        <tr><td colspan="5" class="text-muted text-center">ยังไม่มีค่าโสหุ้ย</td></tr>
+                    {% endfor %}
+                    </tbody>
+                    {% if overhead_costs %}
+                    <tfoot class="table-light">
+                        <tr>
+                            <th colspan="2" class="text-end">รวมค่าโสหุ้ย</th>
+                            <th class="text-end">{{ job.overhead_cost|currency }}</th>
+                            <th colspan="2"></th>
+                        </tr>
+                    </tfoot>
+                    {% endif %}
+                </table>
+            </div>
+        </div>
+        <div class="card panel p-3 mb-3">
+            <h5>รายการต้นทุน</h5>
+            <div class="table-responsive">
+                <table class="table table-sm align-middle">
+                    <thead><tr><th>วันที่</th><th>ประเภท</th><th>รายละเอียด</th><th class="text-end">จำนวนเงิน</th><th>อ้างอิง</th><th class="text-center">ลบ</th></tr></thead>
+                    <tbody>
+                    {% for cost in costs %}
+                        <tr>
+                            <td>{{ cost.cdate|date:'d/m/Y' }}</td>
+                            <td>{{ cost.get_cost_type_display }}</td>
+                            <td>{{ cost.description|default:'—' }}</td>
+                            <td class="text-end">{{ cost.amount|currency }}</td>
+                            <td><small class="text-muted">{{ cost.ref_type }} {{ cost.ref_id }}</small></td>
+                            <td class="text-center">
+                                <form method="post" class="d-inline" onsubmit="return confirm('ลบรายการต้นทุนนี้?');">
+                                    {% csrf_token %}
+                                    <input type="hidden" name="action" value="delete_cost">
+                                    <input type="hidden" name="cost_id" value="{{ cost.id }}">
+                                    <button type="submit" class="btn btn-sm btn-outline-danger" title="ลบ">🗑️</button>
+                                </form>
+                            </td>
+                        </tr>
+                    {% empty %}
+                        <tr><td colspan="6" class="text-muted text-center">ยังไม่มีต้นทุน</td></tr>
+                    {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+        <div class="row g-3">
+            <div class="col-md-6">
+                <div class="card panel p-3">
+                    <div class="d-flex justify-content-between align-items-center mb-2 gap-2">
+                        <h6 class="mb-0">ใบกำกับขายที่เชื่อม</h6>
+                        <button type="button" class="btn btn-sm btn-outline-primary" data-bs-toggle="modal" data-bs-target="#linkInvoiceModal">+ เชื่อมใบกำกับขาย</button>
+                    </div>
+                    {% for inv in invoices %}
+                        <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 {% if not forloop.last %}mb-2 pb-2 border-bottom{% endif %}">
+                            <div>
+                                <div class="fw-semibold">{{ inv.inv_no }}</div>
+                                <div class="small text-muted">{{ inv.idate|date:'d/m/Y' }} — {{ inv.total|currency }}
+                                    {% if inv.status == 'paid' %}<span class="badge bg-success">ชำระแล้ว</span>{% else %}<span class="badge bg-warning text-dark">ค้างชำระ</span>{% endif %}
+                                </div>
+                            </div>
+                            <div class="d-flex flex-wrap gap-1">
+                                <a href="{% tenant_url 'accounting:edit_invoice' inv.id %}" class="btn btn-sm btn-outline-warning">แก้ไข</a>
+                                <a href="{% tenant_url 'accounting:invoice_print' inv.id %}" target="_blank" rel="noopener" class="btn btn-sm btn-outline-primary">ใบกำกับภาษี</a>
+                            </div>
+                        </div>
+                    {% empty %}<div class="text-muted">ยังไม่มี</div>{% endfor %}
+                </div>
+            </div>
+            <div class="col-md-6">
+                <div class="card panel p-3">
+                    <div class="d-flex justify-content-between align-items-center mb-2 gap-2">
+                        <h6 class="mb-0">ใบสั่งซื้อที่เชื่อม</h6>
+                        <button type="button" class="btn btn-sm btn-outline-success" data-bs-toggle="modal" data-bs-target="#linkPurchaseModal">+ เชื่อมใบสั่งซื้อ</button>
+                    </div>
+                    {% for pur in purchases %}
+                        <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 {% if not forloop.last %}mb-2 pb-2 border-bottom{% endif %}">
+                            <div>
+                                <div class="fw-semibold">{{ pur.pur_no }}</div>
+                                <div class="small text-muted">{{ pur.pdate|date:'d/m/Y' }} — {{ pur.total|currency }}
+                                    {% if pur.status == 'paid' %}<span class="badge bg-success">ชำระแล้ว</span>{% else %}<span class="badge bg-warning text-dark">ค้างชำระ</span>{% endif %}
+                                </div>
+                            </div>
+                            <div class="d-flex flex-wrap gap-1">
+                                <a href="{% tenant_url 'accounting:edit_purchase' pur.id %}" class="btn btn-sm btn-outline-warning">แก้ไข</a>
+                                <a href="{% tenant_url 'accounting:print_purchase' pur.id %}" target="_blank" rel="noopener" class="btn btn-sm btn-outline-primary">ใบสั่งซื้อ</a>
+                            </div>
+                        </div>
+                    {% empty %}<div class="text-muted">ยังไม่มี</div>{% endfor %}
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="modal fade" id="linkInvoiceModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog">
+        <form method="post" class="modal-content">
+            {% csrf_token %}
+            <input type="hidden" name="action" value="link_invoice">
+            <div class="modal-header">
+                <h5 class="modal-title">เชื่อมใบกำกับขาย</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                {% if job.customer %}
+                <div class="alert alert-light border small py-2 mb-3">แสดงเฉพาะใบกำกับของลูกค้า <strong>{{ job.customer.name }}</strong> ที่ยังไม่ได้เชื่อมงาน</div>
+                {% else %}
+                <div class="alert alert-light border small py-2 mb-3">แสดงใบกำกับที่ยังไม่ได้เชื่อมงาน</div>
+                {% endif %}
+                <label class="form-label">เลือกใบกำกับขาย</label>
+                <select name="invoice_id" id="linkInvoiceSelect" class="form-select job-search-select" required>
+                    <option value="">— เลือกใบกำกับ —</option>
+                    {% for inv in available_invoices %}
+                    <option value="{{ inv.id }}">{{ inv.inv_no }} — {{ inv.customer.name }} — {{ inv.idate|date:'d/m/Y' }} — {{ inv.total|currency }}</option>
+                    {% endfor %}
+                </select>
+                {% if not available_invoices %}
+                <div class="text-muted small mt-2">ไม่มีใบกำกับที่เชื่อมได้{% if job.customer %} สำหรับลูกค้านี้{% endif %}</div>
+                {% endif %}
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">ยกเลิก</button>
+                <button type="submit" class="btn btn-primary" {% if not available_invoices %}disabled{% endif %}>เชื่อม</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<div class="modal fade" id="linkPurchaseModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog">
+        <form method="post" class="modal-content">
+            {% csrf_token %}
+            <input type="hidden" name="action" value="link_purchase">
+            <div class="modal-header">
+                <h5 class="modal-title">เชื่อมใบสั่งซื้อ</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <div class="alert alert-light border small py-2 mb-3">แสดงใบสั่งซื้อที่ยังไม่ได้เชื่อมงาน — ระบบจะบันทึกต้นทุนจากใบซื้อเข้างานนี้</div>
+                <label class="form-label">เลือกใบสั่งซื้อ</label>
+                <select name="purchase_id" id="linkPurchaseSelect" class="form-select job-search-select" required>
+                    <option value="">— เลือกใบสั่งซื้อ —</option>
+                    {% for pur in available_purchases %}
+                    <option value="{{ pur.id }}">{{ pur.pur_no }} — {{ pur.supplier.name }} — {{ pur.pdate|date:'d/m/Y' }} — {{ pur.total|currency }}</option>
+                    {% endfor %}
+                </select>
+                {% if not available_purchases %}
+                <div class="text-muted small mt-2">ไม่มีใบสั่งซื้อที่เชื่อมได้</div>
+                {% endif %}
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">ยกเลิก</button>
+                <button type="submit" class="btn btn-success" {% if not available_purchases %}disabled{% endif %}>เชื่อม</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<div class="modal fade" id="deleteJobModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title text-danger">🗑️ ยืนยันการลบ</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <p>ต้องการลบใบสั่งงาน <strong id="deleteJobNo"></strong> ใช่หรือไม่?</p>
+                <p class="text-muted small">การลบจะย้อนกลับสต็อกวัตถุดิบที่เบิกแล้ว ลบรายการต้นทุน และลบรายการบัญชีที่เกี่ยวข้อง</p>
+                <p class="text-muted small mb-0">หากมีใบกำกับขายหรือใบสั่งซื้อเชื่อมอยู่ ระบบจะไม่อนุญาตให้ลบ</p>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">ยกเลิก</button>
+                <form id="deleteJobForm" method="post">
+                    {% csrf_token %}
+                    <button type="submit" class="btn btn-danger">ยืนยันลบ</button>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+document.getElementById('deleteJobModal').addEventListener('show.bs.modal', function (e) {
+    const btn = e.relatedTarget;
+    document.getElementById('deleteJobNo').textContent = btn.dataset.no;
+    document.getElementById('deleteJobForm').action = btn.dataset.url;
+});
+</script>
+{% endblock %}
+
+{% block extra_scripts %}
+<script src="https://cdn.jsdelivr.net/npm/tom-select@2.3.1/dist/js/tom-select.complete.min.js"></script>
+<script>
+function initJobLinkSelect(selectEl, placeholder) {
+    if (!selectEl || typeof TomSelect === 'undefined' || selectEl.tomselect) {
+        return selectEl && selectEl.tomselect ? selectEl.tomselect : null;
+    }
+    return new TomSelect(selectEl, {
+        create: false,
+        maxItems: 1,
+        maxOptions: 80,
+        searchField: ['text'],
+        sortField: { field: 'text', direction: 'asc' },
+        placeholder: placeholder,
+        dropdownParent: 'body',
+        render: {
+            no_results: function () {
+                return '<div class="no-results px-2 py-1">ไม่พบรายการที่ตรงกับคำค้น</div>';
+            },
+        },
+    });
+}
+
+document.getElementById('linkInvoiceModal')?.addEventListener('shown.bs.modal', function () {
+    initJobLinkSelect(document.getElementById('linkInvoiceSelect'), 'ค้นหาใบกำกับขาย...');
+});
+document.getElementById('linkPurchaseModal')?.addEventListener('shown.bs.modal', function () {
+    initJobLinkSelect(document.getElementById('linkPurchaseSelect'), 'ค้นหาใบสั่งซื้อ...');
+});
+</script>
+{% endblock %}

@@ -1,0 +1,138 @@
+{% extends 'accounting/base.html' %}
+{% load accounting_extras %}
+
+{% block content %}
+<div class="d-flex justify-content-between align-items-start mb-3 flex-wrap gap-2">
+    <div>
+        <h1 class="mb-1">🏛️ ศูนย์การเงินและภาษี</h1>
+        <div class="text-muted small">ส่งออก RD Prep · รายงานสต็อค · ลูกหนี้ · เงินมัดจำ · Job Costing</div>
+    </div>
+</div>
+
+<!-- RD Prep -->
+<div class="panel p-3 mb-4">
+    <div class="d-flex justify-content-between align-items-start flex-wrap gap-2 mb-3">
+        <div>
+            <h4 class="mb-1">📤 ส่งออกไฟล์ RD Prep (กรมสรรพากร)</h4>
+            <div class="text-muted small">
+                งวด {{ vat_report.tax_month_label }}
+                ({{ vat_report.tax_period_start|date:"d/m/Y" }} - {{ vat_report.tax_period_end|date:"d/m/Y" }})
+            </div>
+        </div>
+        <form method="get" class="d-flex gap-2 align-items-end">
+            <div>
+                <label for="taxMonthInput" class="form-label small mb-1">เลือกเดือน</label>
+                <input type="month" id="taxMonthInput" name="tax_month" class="form-control form-control-sm" value="{{ tax_month_value }}">
+            </div>
+            <button type="submit" class="btn btn-primary btn-sm">แสดง</button>
+        </form>
+    </div>
+
+    <div class="row g-3 mb-3">
+        <div class="col-md-4">
+            <div class="border rounded p-3 bg-light h-100">
+                <div class="text-muted small">ภาษีมูลค่าเพิ่ม (ภ.พ.30)</div>
+                <div class="fs-6 fw-bold">ขาย {{ vat_report.sales_vat_total|currency }} / ซื้อ {{ vat_report.purchase_vat_total|currency }}</div>
+                <div class="small text-muted">VAT สุทธิ {{ vat_report.net_vat_payable|currency }}</div>
+            </div>
+        </div>
+        <div class="col-md-4">
+            <div class="border rounded p-3 bg-light h-100">
+                <div class="text-muted small">ภาษีหัก ณ ที่จ่าย</div>
+                <div class="fs-6 fw-bold">
+                    1:{{ wht_report.pnd1_count }} · 1ก:{{ wht_report.pnd1k_count }} · 2:{{ wht_report.pnd2_count }} · 3:{{ wht_report.pnd3_count }} · 53:{{ wht_report.pnd53_count }} · 54:{{ wht_report.pnd54_count }}
+                </div>
+                <div class="small text-muted">
+                    รวมหักเดือนนี้ {{ wht_total_withheld|currency }}
+                    {% if month_close.status == 'closed' %} · <span class="text-success">ปิดงวดแล้ว</span>{% endif %}
+                </div>
+            </div>
+        </div>
+        <div class="col-md-4">
+            <div class="border rounded p-3 h-100 {% if vat_report.net_vat_is_payable %}bg-warning-subtle{% else %}bg-success-subtle{% endif %}">
+                <div class="text-muted small">ปิดงวด / ดาวน์โหลดนำส่ง</div>
+                <a class="btn btn-danger btn-sm mt-1" href="{% tenant_url 'accounting:tax_month_close' %}?tax_month={{ tax_month_value }}">ปิดงวดภาษีรายเดือน</a>
+                <a class="btn btn-success btn-sm mt-1" href="{% tenant_url 'accounting:export_rd_prep_combined_zip' %}?month={{ tax_month_value }}">
+                    ZIP (VAT + ภ.ง.ด.)
+                </a>
+                <a class="btn btn-outline-secondary btn-sm mt-1" href="{% tenant_url 'accounting:tax_month_close_print' %}?tax_month={{ tax_month_value }}">พิมพ์รายงาน</a>
+            </div>
+        </div>
+    </div>
+
+    <div class="row g-3">
+        <div class="col-lg-6">
+            <h6 class="fw-semibold">ภาษีมูลค่าเพิ่ม</h6>
+            <div class="d-flex flex-wrap gap-2 mb-2">
+                <a class="btn btn-outline-success btn-sm" href="{% tenant_url 'accounting:export_rd_prep_vat_summary_txt' %}?month={{ tax_month_value }}">vat_summary_rd_prep.txt</a>
+                <a class="btn btn-outline-success btn-sm" href="{% tenant_url 'accounting:export_rd_prep_vat_zip' %}?month={{ tax_month_value }}">ZIP ภ.พ.30</a>
+                <a class="btn btn-outline-secondary btn-sm" href="{% tenant_url 'accounting:tax_reports' %}?tax_month={{ tax_month_value }}">เปิดรายงานภาษีซื้อ-ขาย</a>
+            </div>
+            <p class="small text-muted mb-0">ไฟล์สรุป ภ.พ.30 + ใบแนบภาษีขาย/ซื้อ · สาขา HQ = 00000</p>
+        </div>
+        <div class="col-lg-6">
+            <h6 class="fw-semibold">ภาษีหัก ณ ที่จ่าย</h6>
+            <div class="d-flex flex-wrap gap-2 mb-2">
+                <a class="btn btn-outline-success btn-sm" href="{% tenant_url 'accounting:export_rd_prep_pnd1_txt' %}?month={{ tax_month_value }}">ภ.ง.ด.1</a>
+                <a class="btn btn-outline-success btn-sm" href="{% tenant_url 'accounting:export_rd_prep_pnd1k_txt' %}?month={{ tax_month_value }}">ภ.ง.ด.1ก</a>
+                <a class="btn btn-outline-success btn-sm" href="{% tenant_url 'accounting:export_rd_prep_pnd2_txt' %}?month={{ tax_month_value }}">ภ.ง.ด.2</a>
+                <a class="btn btn-outline-success btn-sm" href="{% tenant_url 'accounting:export_rd_prep_pnd3_txt' %}?month={{ tax_month_value }}">ภ.ง.ด.3</a>
+                <a class="btn btn-outline-success btn-sm" href="{% tenant_url 'accounting:export_rd_prep_pnd53_txt' %}?month={{ tax_month_value }}">ภ.ง.ด.53</a>
+                <a class="btn btn-outline-success btn-sm" href="{% tenant_url 'accounting:export_rd_prep_pnd54_txt' %}?month={{ tax_month_value }}">ภ.ง.ด.54</a>
+                <a class="btn btn-outline-success btn-sm" href="{% tenant_url 'accounting:export_rd_prep_wht_zip' %}?month={{ tax_month_value }}">ZIP หัก ณ ที่จ่าย</a>
+                <a class="btn btn-outline-secondary btn-sm" href="{% tenant_url 'accounting:wht_reports' %}?tax_month={{ tax_month_value }}">เปิดรายงานหัก ณ ที่จ่าย</a>
+            </div>
+            <p class="small text-muted mb-0">ภ.ง.ด.1 / 1ก / 2 / 3 / 53 / 54 · สาขา HQ = 000000</p>
+        </div>
+    </div>
+</div>
+
+<!-- Reports & Operations -->
+<div class="row g-3 mb-4">
+    <div class="col-md-4">
+        <div class="card panel h-100 p-3">
+            <h5 class="mb-2">📦 รายงานสินค้า / ค้างสต็อค</h5>
+            <p class="small text-muted mb-3">สต็อคคงเหลือ · สินค้าไม่เคลื่อนไหว · ค้างสต็อค · stock aging</p>
+            <a href="{% tenant_url 'accounting:inventory_reports' %}" class="btn btn-primary btn-sm">เปิดรายงานสินค้า</a>
+        </div>
+    </div>
+    <div class="col-md-4">
+        <div class="card panel h-100 p-3">
+            <h5 class="mb-2">🧾 ลูกหนี้ &amp; Aging</h5>
+            <p class="small text-muted mb-3">ใบค้างชำระ · อายุลูกหนี้ · อายุเจ้าหนี้</p>
+            <div class="d-flex flex-wrap gap-2">
+                <a href="{% tenant_url 'accounting:sales_receivables' %}" class="btn btn-primary btn-sm">ลูกหนี้/ขาย</a>
+                <a href="{% tenant_url 'accounting:ar_aging' %}" class="btn btn-outline-primary btn-sm">AR Aging</a>
+                <a href="{% tenant_url 'accounting:ap_aging' %}" class="btn btn-outline-primary btn-sm">AP Aging</a>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-4">
+        <div class="card panel h-100 p-3">
+            <h5 class="mb-2">🏭 Job Costing</h5>
+            <p class="small text-muted mb-3">ต้นทุนและกำไรแยกตามใบสั่งงาน · ส่งออก PDF</p>
+            <div class="d-flex flex-wrap gap-2">
+                <a href="{% tenant_url 'accounting:job_orders' %}" class="btn btn-outline-primary btn-sm">ใบสั่งงาน</a>
+                <a href="{% tenant_url 'accounting:job_cost_report' %}" class="btn btn-primary btn-sm">รายงานกำไรต่องาน</a>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="row g-3">
+    <div class="col-md-6">
+        <div class="card panel h-100 p-3">
+            <h5 class="mb-2">💵 เงินมัดจำจากลูกค้า</h5>
+            <p class="small text-muted mb-3">รับมัดจำ · ตัดเข้าใบกำกับ · คืนเงิน · พิมพ์ใบรับ</p>
+            <a href="{% tenant_url 'accounting:customer_deposits' %}" class="btn btn-warning btn-sm">จัดการเงินมัดจำลูกค้า</a>
+        </div>
+    </div>
+    <div class="col-md-6">
+        <div class="card panel h-100 p-3">
+            <h5 class="mb-2">💸 จ่ายเงินมัดจำ (เจ้าหนี้)</h5>
+            <p class="small text-muted mb-3">จ่ายมัดจำซื้อ · ตัดเข้าใบซื้อ · คืนเงิน · พิมพ์ใบจ่าย</p>
+            <a href="{% tenant_url 'accounting:vendor_deposits' %}" class="btn btn-warning btn-sm">จัดการจ่ายเงินมัดจำ</a>
+        </div>
+    </div>
+</div>
+{% endblock %}

@@ -1,0 +1,199 @@
+{% load accounting_extras %}
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{{ job.job_no }} — Job Detail</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <style>
+        body { font-family: Arial, sans-serif; background: white; color: #111827; font-size: 13px; }
+        @page { size: A4; margin: 12mm 18mm; }
+        html, body { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+        .container { max-width: 1100px; }
+        .document { max-width: 980px; margin: 0 auto; }
+        .document .card-body { padding: 2rem 2.75rem; }
+        .title-primary { color: {{ company_settings.primary_color|default:'#17385d' }}; }
+        .text-primary-soft { color: {{ company_settings.primary_color|default:'#17385d' }}; }
+        .small-label { font-size: 11px; color: #6b7280; }
+        .doc-table thead th { background: {{ company_settings.primary_color|default:'#17385d' }}; color: #fff; font-size: 11px; border-color: {{ company_settings.primary_color|default:'#17385d' }}; }
+        .doc-table td, .doc-table th { padding: 8px 10px; }
+        .summary-box { border: 1px solid #e5e7eb; border-radius: 8px; padding: 12px; text-align: center; }
+        .summary-box .label { font-size: 11px; color: #6b7280; }
+        .summary-box .value { font-size: 16px; font-weight: 700; }
+        .section-title { font-size: 14px; font-weight: 700; color: {{ company_settings.primary_color|default:'#17385d' }}; border-bottom: 2px solid {{ company_settings.primary_color|default:'#17385d' }}; padding-bottom: 4px; margin-bottom: 12px; }
+        @media print {
+            .no-print { display: none !important; }
+            body { margin: 0 !important; }
+            .container { max-width: 100% !important; padding: 0 !important; }
+            .document .card-body { padding: 10mm 12mm !important; }
+            .card { border: 0 !important; box-shadow: none !important; }
+            .doc-table thead th { background: {{ company_settings.primary_color|default:'#17385d' }} !important; color: #fff !important; }
+        }
+    </style>
+</head>
+<body>
+<div class="container py-4">
+    <div class="d-flex justify-content-between align-items-center mb-4 no-print">
+        <a href="{{ back_url }}" class="btn btn-outline-secondary">ย้อนกลับ</a>
+        <button onclick="window.print()" class="btn btn-primary">พิมพ์รายงาน Job Detail</button>
+    </div>
+
+    <div class="document card border-0 shadow-sm">
+        <div class="card-body">
+            <div class="d-flex justify-content-between align-items-start mb-4 gap-3">
+                <div>
+                    <div class="fw-bold fs-5">{{ company_settings.company_name|default:'บริษัท ของท่าน จำกัด' }}</div>
+                    <div class="small mt-1" style="white-space: pre-line;">{{ company_settings.address|default:'ที่อยู่บริษัท' }}</div>
+                    <div class="small">เลขประจำตัวผู้เสียภาษี {{ company_settings.tax_id|default:'-' }}</div>
+                </div>
+                <div class="text-end">
+                    <div class="h3 mb-0 title-primary">รายงาน Job Detail</div>
+                    <div class="text-primary-soft fw-semibold">{{ job.job_no }}</div>
+                    <div class="small text-muted">พิมพ์เมื่อ {{ printed_at|date:'d/m/Y' }}</div>
+                </div>
+            </div>
+
+            <div class="section-title">ข้อมูลใบสั่งงาน</div>
+            <div class="row g-3 mb-4">
+                <div class="col-md-6">
+                    <table class="table table-sm table-borderless mb-0">
+                        <tr><td class="small-label" style="width:120px;">เลขที่งาน</td><td class="fw-semibold">{{ job.job_no }}</td></tr>
+                        <tr><td class="small-label">รายละเอียด</td><td>{{ job.description|default:'—' }}</td></tr>
+                        <tr><td class="small-label">ลูกค้า</td><td>{{ job.customer.name|default:'—' }}</td></tr>
+                        <tr><td class="small-label">สินค้าที่ผลิต</td><td>{{ job.product.name|default:'—' }}</td></tr>
+                    </table>
+                </div>
+                <div class="col-md-6">
+                    <table class="table table-sm table-borderless mb-0">
+                        <tr><td class="small-label" style="width:120px;">สถานะ</td><td>{{ job.get_status_display }}</td></tr>
+                        <tr><td class="small-label">จำนวนสั่งผลิต</td><td>{{ job.qty_ordered|floatformat:2 }}</td></tr>
+                        <tr><td class="small-label">วันเริ่มงาน</td><td>{{ job.start_date|date:'d/m/Y' }}</td></tr>
+                        <tr><td class="small-label">กำหนดส่ง</td><td>{{ job.due_date|date:'d/m/Y'|default:'—' }}</td></tr>
+                        <tr><td class="small-label">งบประมาณ</td><td>{{ job.budget_amount|currency }}</td></tr>
+                    </table>
+                </div>
+            </div>
+
+            <div class="section-title">สรุปต้นทุนและกำไร</div>
+            <div class="row g-2 mb-4">
+                <div class="col"><div class="summary-box"><div class="label">วัตถุดิบ</div><div class="value">{{ job.material_cost|currency }}</div></div></div>
+                <div class="col"><div class="summary-box"><div class="label">ค่าแรงจริง</div><div class="value">{{ job.labor_cost|currency }}</div>{% if job.planned_labor_cost > 0 %}<div class="small text-muted">แผน {{ job.planned_labor_cost|currency }}</div>{% endif %}</div></div>
+                <div class="col"><div class="summary-box"><div class="label">ค่าโสหุ้ย</div><div class="value">{{ job.overhead_cost|currency }}</div></div></div>
+                <div class="col"><div class="summary-box"><div class="label">อื่น ๆ</div><div class="value">{{ job.other_cost|currency }}</div></div></div>
+                <div class="col"><div class="summary-box"><div class="label">ต้นทุนรวม</div><div class="value text-primary-soft">{{ job.total_cost|currency }}</div></div></div>
+                <div class="col"><div class="summary-box"><div class="label">รายได้</div><div class="value">{{ job.revenue|currency }}</div></div></div>
+                <div class="col"><div class="summary-box"><div class="label">กำไรขั้นต้น</div><div class="value {% if job.gross_profit >= 0 %}text-success{% else %}text-danger{% endif %}">{{ job.gross_profit|currency }}</div><div class="small text-muted">{{ margin_pct|floatformat:2 }}%</div></div></div>
+            </div>
+
+            {% if employee_assignments %}
+            <div class="section-title">พนักงานในงาน</div>
+            <div class="table-responsive mb-4">
+                <table class="table doc-table table-bordered">
+                    <thead>
+                        <tr>
+                            <th>พนักงาน</th>
+                            <th class="text-end">ชม.แผน</th>
+                            <th class="text-end">ชม.จริง</th>
+                            <th class="text-end">อัตรา/ชม.</th>
+                            <th class="text-end">ค่าแรงแผน</th>
+                            <th class="text-end">ค่าแรงจริง</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                    {% for row in employee_assignments %}
+                        <tr>
+                            <td>{{ row.employee.emp_no }} — {{ row.employee.name }}</td>
+                            <td class="text-end">{{ row.planned_hours|floatformat:2 }}</td>
+                            <td class="text-end">{{ row.actual_hours|floatformat:2 }}</td>
+                            <td class="text-end">{{ row.labor_rate|currency }}</td>
+                            <td class="text-end">{{ row.planned_labor_cost|currency }}</td>
+                            <td class="text-end fw-semibold">{{ row.actual_labor_cost|currency }}</td>
+                        </tr>
+                    {% endfor %}
+                    </tbody>
+                    <tfoot>
+                        <tr class="table-light">
+                            <th colspan="4" class="text-end">รวม</th>
+                            <th class="text-end">{{ job.planned_labor_cost|currency }}</th>
+                            <th class="text-end">{{ job.labor_cost|currency }}</th>
+                        </tr>
+                    </tfoot>
+                </table>
+            </div>
+            {% endif %}
+
+            <div class="section-title">รายการต้นทุน</div>
+            <div class="table-responsive mb-4">
+                <table class="table doc-table table-bordered">
+                    <thead>
+                        <tr>
+                            <th>วันที่</th>
+                            <th>ประเภท</th>
+                            <th>รายละเอียด</th>
+                            <th>พนักงาน</th>
+                            <th class="text-end">จำนวนเงิน</th>
+                            <th>อ้างอิง</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                    {% for cost in costs %}
+                        <tr>
+                            <td>{{ cost.cdate|date:'d/m/Y' }}</td>
+                            <td>{{ cost.get_cost_type_display }}</td>
+                            <td>{{ cost.description|default:'—' }}</td>
+                            <td>{{ cost.employee.name|default:'—' }}</td>
+                            <td class="text-end">{{ cost.amount|currency }}</td>
+                            <td><small>{{ cost.ref_type }} {{ cost.ref_id }}</small></td>
+                        </tr>
+                    {% empty %}
+                        <tr><td colspan="6" class="text-center text-muted">ยังไม่มีรายการต้นทุน</td></tr>
+                    {% endfor %}
+                    </tbody>
+                    {% if costs %}
+                    <tfoot>
+                        <tr class="table-light">
+                            <th colspan="4" class="text-end">รวมต้นทุน</th>
+                            <th class="text-end">{{ job.total_cost|currency }}</th>
+                            <th></th>
+                        </tr>
+                    </tfoot>
+                    {% endif %}
+                </table>
+            </div>
+
+            <div class="row g-3">
+                <div class="col-md-6">
+                    <div class="section-title">ใบกำกับขายที่เชื่อม</div>
+                    {% for inv in invoices %}
+                    <div class="mb-1">{{ inv.inv_no }} — {{ inv.idate|date:'d/m/Y' }} — {{ inv.total|currency }}</div>
+                    {% empty %}<div class="text-muted">—</div>{% endfor %}
+                </div>
+                <div class="col-md-6">
+                    <div class="section-title">ใบสั่งซื้อที่เชื่อม</div>
+                    {% for pur in purchases %}
+                    <div class="mb-1">{{ pur.pur_no }} — {{ pur.pdate|date:'d/m/Y' }} — {{ pur.total|currency }}</div>
+                    {% empty %}<div class="text-muted">—</div>{% endfor %}
+                </div>
+            </div>
+
+            {% if job.note %}
+            <div class="mt-4">
+                <div class="section-title">หมายเหตุ</div>
+                <div>{{ job.note }}</div>
+            </div>
+            {% endif %}
+
+            <div class="row mt-5 pt-4">
+                <div class="col-6 text-center">
+                    <div style="border-top:1px solid #cbd5e1; padding-top:8px; margin-top:48px;">ผู้จัดทำรายงาน</div>
+                </div>
+                <div class="col-6 text-center">
+                    <div style="border-top:1px solid #cbd5e1; padding-top:8px; margin-top:48px;">ผู้ตรวจสอบ</div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+</body>
+</html>

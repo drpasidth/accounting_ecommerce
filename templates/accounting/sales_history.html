@@ -1,0 +1,240 @@
+{% extends 'accounting/base.html' %}
+{% load accounting_extras %}
+
+{% block extra_head %}
+<link rel="stylesheet" href="https://cdn.datatables.net/1.13.7/css/dataTables.bootstrap5.min.css">
+{% endblock %}
+
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+    <h1 class="mb-0">📜 ประวัติการขาย</h1>
+    <a href="{% tenant_url 'accounting:sales' %}" class="btn btn-success">➕ สร้างรายการขาย</a>
+</div>
+<div class="card panel p-4">
+    <div class="table-responsive">
+        <table id="salesTable" class="table table-striped table-hover align-middle mb-0">
+            <thead><tr><th>เลขที่</th><th>วันที่</th><th>ลูกค้า</th><th>สถานะ</th><th>รวม</th><th>เอกสาร</th></tr></thead>
+            <tbody>
+            {% for invoice in sales_invoices %}
+                <tr>
+                    <td>{{ invoice.inv_no }}</td>
+                    <td>{{ invoice.idate }}</td>
+                    <td>{{ invoice.customer.name }}</td>
+                    <td>
+                        {% if invoice.status == 'paid' %}
+                            <span class="badge text-bg-success">ชำระแล้ว</span>
+                        {% else %}
+                            <span class="badge text-bg-warning">ค้างชำระ</span>
+                        {% endif %}
+                    </td>
+                    <td>{{ invoice.total|currency }}</td>
+                    <td>
+                        <div class="d-flex flex-wrap gap-2">
+                            {% if not invoice.journal %}
+                            <form method="post" class="d-inline">
+                                {% csrf_token %}
+                                <input type="hidden" name="action" value="repost_invoice_journal">
+                                <input type="hidden" name="invoice_id" value="{{ invoice.id }}">
+                                <button type="submit" class="btn btn-sm btn-outline-warning" title="ลงบัญชีใหม่เพราะครั้งก่อนไม่สำเร็จ">🔄 Reset ลงบัญชี</button>
+                            </form>
+                            {% endif %}
+                            <a class="btn btn-sm btn-warning" href="{% tenant_url 'accounting:edit_invoice' invoice.id %}">แก้ไข</a>
+                            <button type="button" class="btn btn-sm btn-danger" onclick="confirmDelete({{ invoice.id }}, '{{ invoice.inv_no }}')">ลบ</button>
+                            <a class="btn btn-sm btn-outline-dark" href="{% tenant_url 'accounting:billing_note_print' invoice.id %}" target="_blank">ใบวางบิล</a>
+                            <a class="btn btn-sm btn-outline-secondary" href="{% tenant_url 'accounting:delivery_note_print' invoice.id %}" target="_blank">ใบส่งของ</a>
+                            <a class="btn btn-sm btn-outline-primary" href="{% tenant_url 'accounting:invoice_print' invoice.id %}" target="_blank">ใบกำกับภาษี</a>
+                            {% with receipt=invoice.receipt_set.first %}
+                                {% if receipt %}
+                                    <a class="btn btn-sm btn-outline-success" href="{% tenant_url 'accounting:receipt_print' receipt.id %}" target="_blank">ใบเสร็จรับเงิน</a>
+                                    {% if not receipt.journal %}
+                                    <form method="post" class="d-inline">
+                                        {% csrf_token %}
+                                        <input type="hidden" name="action" value="repost_receipt_journal">
+                                        <input type="hidden" name="receipt_id" value="{{ receipt.id }}">
+                                        <button type="submit" class="btn btn-sm btn-outline-warning" title="ลงบัญชีใบเสร็จใหม่">🔄 Reset บัญชีใบเสร็จ</button>
+                                    </form>
+                                    {% endif %}
+                                {% else %}
+                                    {% if invoice.status != 'paid' %}
+                                        <button type="button" class="btn btn-sm btn-success" data-bs-toggle="modal" data-bs-target="#paymentModal{{ invoice.id }}" onclick="fillPaymentModal({{ invoice.id }}, '{{ invoice.total }}', '{{ invoice.withholding_tax|default:'0' }}', '{{ invoice.other_fees|default:'0' }}', '{{ invoice.subtotal|default:'0' }}')">รับชำระเงิน</button>
+                                    {% endif %}
+                                    <span class="text-muted small align-self-center">ยังไม่มีใบเสร็จ</span>
+                                {% endif %}
+                            {% endwith %}
+                        </div>
+                    </td>
+                </tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+{% for invoice in sales_invoices %}
+{% if invoice.status != 'paid' and not invoice.receipt_set.first %}
+<div class="modal fade" id="paymentModal{{ invoice.id }}" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title">รับชำระเงิน - {{ invoice.inv_no }}</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <form method="post" id="payment-form-{{ invoice.id }}">
+                    {% csrf_token %}
+                    <input type="hidden" name="action" value="create_receipt">
+                    <input type="hidden" name="invoice_id" id="invoice_id_{{ invoice.id }}" value="{{ invoice.id }}">
+                    <div class="row g-3">
+                        <div class="col-md-6">
+                            <label class="form-label">วันที่รับชำระ</label>
+                            <input type="date" name="rdate" class="form-control" value="{% now 'Y-m-d' %}" required>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label">วิธีชำระ</label>
+                            <select name="method" class="form-select" required>
+                                <option value="โอนเงิน">โอนเงิน</option>
+                                <option value="เงินสด">เงินสด</option>
+                                <option value="เช็ค">เช็ค</option>
+                                <option value="บัตรเครดิต">บัตรเครดิต</option>
+                            </select>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label">จำนวนเงินรับชำระ</label>
+                            <input type="number" step="0.01" name="amount" class="form-control" id="amount_{{ invoice.id }}" value="{{ invoice.total }}" data-subtotal="{{ invoice.subtotal }}" required oninput="calculateDeductions({{ invoice.id }})">
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label">หักภาษี ณ ที่จ่าย (%)</label>
+                            <input type="number" step="0.01" name="withholding_tax_percent" class="form-control" id="withholding_tax_percent_{{ invoice.id }}" value="0" oninput="calculateDeductions({{ invoice.id }}, 'percent')">
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label">หักภาษี ณ ที่จ่าย (บาท)</label>
+                            <input type="number" step="0.01" name="withholding_tax" class="form-control" id="withholding_tax_{{ invoice.id }}" value="{{ invoice.withholding_tax|default:'0.00' }}" oninput="calculateDeductions({{ invoice.id }})">
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label">ค่าธรรมเนียมอื่นๆ (บาท)</label>
+                            <input type="number" step="0.01" name="other_fees" class="form-control" id="other_fees_{{ invoice.id }}" value="{{ invoice.other_fees|default:'0.00' }}" oninput="calculateDeductions({{ invoice.id }})">
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label">ยอดสุทธิที่รับ</label>
+                            <input type="number" step="0.01" class="form-control" id="net_amount_{{ invoice.id }}" value="{{ invoice.total }}" readonly>
+                        </div>
+                        <div class="col-12">
+                            <label class="form-label">หมายเหตุ</label>
+                            <input type="text" name="note" class="form-control" placeholder="รายละเอียดเพิ่มเติม">
+                        </div>
+                    </div>
+                </form>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">ยกเลิก</button>
+                <button type="submit" class="btn btn-success" form="payment-form-{{ invoice.id }}">บันทึกการรับชำระ</button>
+            </div>
+        </div>
+    </div>
+</div>
+{% endif %}
+{% endfor %}
+
+<script>
+function fillPaymentModal(invoiceId, totalAmount, withholdingTax, otherFees, subtotal) {
+    const amount = parseFloat(totalAmount) || 0;
+    const wht = parseFloat(withholdingTax) || 0;
+    const fees = parseFloat(otherFees) || 0;
+    const base = parseFloat(subtotal) || amount;
+    const amountEl = document.getElementById('amount_' + invoiceId);
+    document.getElementById('invoice_id_' + invoiceId).value = invoiceId;
+    amountEl.value = amount.toFixed(2);
+    amountEl.dataset.subtotal = base;
+    document.getElementById('withholding_tax_' + invoiceId).value = wht.toFixed(2);
+    document.getElementById('other_fees_' + invoiceId).value = fees.toFixed(2);
+    document.getElementById('withholding_tax_percent_' + invoiceId).value =
+        base > 0 && wht > 0 ? ((wht / base) * 100).toFixed(2) : '0';
+    document.getElementById('net_amount_' + invoiceId).value = (amount - wht - fees).toFixed(2);
+}
+
+function confirmDelete(invoiceId, invoiceNo) {
+    if (confirm(`ต้องการลบใบกำกับภาษี ${invoiceNo} หรือไม่?\n\nการดำเนินการนี้จะลบรายการออกจากระบบและไม่สามารถกู้คืนได้`)) {
+        const form = document.createElement('form');
+        form.method = 'POST';
+        form.action = window.location.pathname;  // Use current URL which includes tenant slug
+        const csrfToken = document.querySelector('[name=csrfmiddlewaretoken]').value;
+        
+        const csrfInput = document.createElement('input');
+        csrfInput.type = 'hidden';
+        csrfInput.name = 'csrfmiddlewaretoken';
+        csrfInput.value = csrfToken;
+        
+        const actionInput = document.createElement('input');
+        actionInput.type = 'hidden';
+        actionInput.name = 'action';
+        actionInput.value = 'delete_invoice';
+        
+        const invoiceIdInput = document.createElement('input');
+        invoiceIdInput.type = 'hidden';
+        invoiceIdInput.name = 'invoice_id';
+        invoiceIdInput.value = invoiceId;
+        
+        form.appendChild(csrfInput);
+        form.appendChild(actionInput);
+        form.appendChild(invoiceIdInput);
+        document.body.appendChild(form);
+        form.submit();
+    }
+}
+
+function calculateDeductions(invoiceId, source) {
+    const amountEl = document.getElementById('amount_' + invoiceId);
+    const amount = parseFloat(amountEl.value) || 0;
+    const subtotal = parseFloat(amountEl.dataset.subtotal) || amount;
+    const percentEl = document.getElementById('withholding_tax_percent_' + invoiceId);
+    const whtEl = document.getElementById('withholding_tax_' + invoiceId);
+    const fees = parseFloat(document.getElementById('other_fees_' + invoiceId).value) || 0;
+    let wht = parseFloat(whtEl.value) || 0;
+
+    if (source === 'percent') {
+        const pct = parseFloat(percentEl.value) || 0;
+        wht = subtotal * (pct / 100);
+        whtEl.value = wht.toFixed(2);
+    }
+
+    document.getElementById('net_amount_' + invoiceId).value = (amount - wht - fees).toFixed(2);
+}
+</script>
+{% endblock %}
+
+{% block extra_scripts %}
+<script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+<script src="https://cdn.datatables.net/1.13.7/js/jquery.dataTables.min.js"></script>
+<script src="https://cdn.datatables.net/1.13.7/js/dataTables.bootstrap5.min.js"></script>
+<script>
+$(document).ready(function () {
+    $('#salesTable').DataTable({
+        order: [[0, 'desc']],
+        columnDefs: [{ orderable: false, targets: [5] }],
+        language: {
+            search: 'ค้นหา:',
+            lengthMenu: 'แสดง _MENU_ รายการ',
+            info: 'แสดง _START_–_END_ จาก _TOTAL_ รายการ',
+            infoEmpty: 'ไม่มีรายการ',
+            emptyTable: 'ยังไม่มีรายการขาย',
+            zeroRecords: 'ไม่พบรายการที่ค้นหา',
+            paginate: { first: 'หน้าแรก', last: 'หน้าสุดท้าย', next: '›', previous: '‹' }
+        }
+    });
+    document.querySelectorAll('.modal[id^="paymentModal"]').forEach(function (modal) {
+        modal.addEventListener('shown.bs.modal', function () {
+            const invoiceId = modal.id.replace('paymentModal', '');
+            const amountEl = document.getElementById('amount_' + invoiceId);
+            if (!amountEl) return;
+            const amount = parseFloat(amountEl.value) || 0;
+            const wht = parseFloat(document.getElementById('withholding_tax_' + invoiceId).value) || 0;
+            const fees = parseFloat(document.getElementById('other_fees_' + invoiceId).value) || 0;
+            const subtotal = parseFloat(amountEl.dataset.subtotal) || amount;
+            document.getElementById('withholding_tax_percent_' + invoiceId).value =
+                subtotal > 0 && wht > 0 ? ((wht / subtotal) * 100).toFixed(2) : '0';
+            document.getElementById('net_amount_' + invoiceId).value = (amount - wht - fees).toFixed(2);
+        });
+    });
+});
+</script>
+{% endblock %}

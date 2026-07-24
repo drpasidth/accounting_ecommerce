@@ -1,0 +1,93 @@
+{% extends 'accounting/base.html' %}
+{% load accounting_extras %}
+{% block content %}
+<h1>🧾 ลูกหนี้ / ใบกำกับภาษี</h1>
+<div class="two-col">
+    <div class="panel">
+        <h3>เพิ่มลูกค้า</h3>
+        <form method="post">
+            {% csrf_token %}
+            <input type="hidden" name="action" value="create_customer">
+            {{ customer_form.as_p }}
+            <button type="submit">เพิ่มลูกค้า</button>
+        </form>
+        <h3 style="margin-top:18px;">รายชื่อลูกค้า</h3>
+        <table>
+            <thead><tr><th>รหัส</th><th>ชื่อ</th><th>Tax ID</th><th>เครดิต</th></tr></thead>
+            <tbody>
+            {% for customer in customers %}
+                <tr><td>{{ customer.code }}</td><td>{{ customer.name }}</td><td>{{ customer.tax_id }}</td><td>{{ customer.credit_days }} วัน</td></tr>
+            {% empty %}
+                <tr><td colspan="4">ยังไม่มีลูกค้า</td></tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    <div class="panel">
+        <h3>ออกใบกำกับ</h3>
+        <form method="post">
+            {% csrf_token %}
+            <input type="hidden" name="action" value="create_invoice">
+            <label>ลูกค้า</label>
+            <select name="customer_id">
+                {% for customer in customers %}
+                    <option value="{{ customer.id }}">{{ customer.name }}</option>
+                {% endfor %}
+            </select>
+            <div class="form-grid" style="margin-top:12px;">
+                <div><label>วันที่ออก</label><input type="date" name="idate" value="{{ today|date:'Y-m-d' }}"></div>
+                <div><label>ครบกำหนด</label><input type="date" name="due_date" value="{{ today|date:'Y-m-d' }}"></div>
+                <div><label>ส่วนลดรวม</label><input type="number" step="0.01" name="discount" value="0"></div>
+                <div><label><input type="checkbox" name="use_vat" checked> มี VAT 7%</label></div>
+            </div>
+            <label style="margin-top:12px; display:block;">หมายเหตุ</label>
+            <input type="text" name="note">
+            {% with account_fields=sales_form_account_fields %}
+            {% include 'accounting/_account_fields.html' %}
+            {% endwith %}
+            <table style="margin-top:12px;">
+                <thead><tr><th>สินค้า</th><th>รายละเอียด</th><th>จำนวน</th><th>ราคา</th></tr></thead>
+                <tbody>
+                {% for _ in line_count %}
+                    <tr>
+                        <td>
+                            <select name="product_id">
+                                {% for product in products %}
+                                    <option value="{{ product.id }}">{{ product.code }} — {{ product.name }}</option>
+                                {% endfor %}
+                            </select>
+                        </td>
+                        <td><input type="text" name="item_description"></td>
+                        <td><input type="number" step="0.01" name="qty" value="1"></td>
+                        <td><input type="number" step="0.01" name="price" value="0"></td>
+                    </tr>
+                {% endfor %}
+                </tbody>
+            </table>
+            <button type="submit" style="margin-top:12px;">ออกใบกำกับ</button>
+        </form>
+    </div>
+</div>
+<div class="panel" style="margin-top:16px;">
+    <h3>รายการใบกำกับ</h3>
+    <table class="table table-striped table-hover align-middle">
+        <thead><tr><th>เลขที่</th><th>วันที่</th><th>ลูกค้า</th><th>ยอดก่อน VAT</th><th>VAT</th><th>รวม</th><th>สถานะ</th><th></th></tr></thead>
+        <tbody>
+        {% for invoice in invoices %}
+            <tr>
+                <td>{{ invoice.inv_no }}</td>
+                <td>{{ invoice.idate }}</td>
+                <td>{{ invoice.customer.name }}</td>
+                <td>{{ invoice.subtotal|currency }}</td>
+                <td>{{ invoice.vat|currency }}</td>
+                <td>{{ invoice.total|currency }}</td>
+                <td>{{ invoice.status }}</td>
+                <td><a class="btn btn-sm btn-outline-secondary" href="{% tenant_url 'accounting:invoice_print' invoice.id %}" target="_blank">พิมพ์</a></td>
+            </tr>
+        {% empty %}
+            <tr><td colspan="8">ยังไม่มีใบกำกับ</td></tr>
+        {% endfor %}
+        </tbody>
+    </table>
+</div>
+{% endblock %}

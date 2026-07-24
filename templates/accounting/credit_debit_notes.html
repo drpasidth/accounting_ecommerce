@@ -1,0 +1,335 @@
+{% extends 'accounting/base.html' %}
+{% load accounting_extras %}
+{% block content %}
+
+<div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+    <div>
+        <h1 class="mb-0">📋 เครดิตโน้ต / เดบิตโน้ต</h1>
+        <small class="text-muted">Credit Note / Debit Note</small>
+    </div>
+    <button class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#noteModal">➕ สร้างเอกสารใหม่</button>
+</div>
+
+<!-- Tabs -->
+<ul class="nav nav-tabs mb-3" id="noteTabs">
+    <li class="nav-item">
+        <button class="nav-link active" data-bs-toggle="tab" data-bs-target="#tabAll">ทั้งหมด</button>
+    </li>
+    <li class="nav-item">
+        <button class="nav-link" data-bs-toggle="tab" data-bs-target="#tabCredit">เครดิตโน้ต (CN)</button>
+    </li>
+    <li class="nav-item">
+        <button class="nav-link" data-bs-toggle="tab" data-bs-target="#tabDebit">เดบิตโน้ต (DN)</button>
+    </li>
+</ul>
+
+<div class="tab-content">
+    <!-- All -->
+    <div class="tab-pane fade show active" id="tabAll">
+        <div class="card panel mb-3">
+            <div class="card-body p-0">
+                <table class="table table-hover align-middle mb-0">
+                    <thead><tr><th>เลขที่</th><th>ประเภท</th><th>วันที่</th><th>ลูกค้า</th><th>อ้างอิง</th><th class="text-end">ก่อน VAT</th><th class="text-end">VAT</th><th class="text-end">รวม</th><th></th></tr></thead>
+                    <tbody>
+                    {% for n in notes %}
+                        <tr>
+                            <td><strong>{{ n.note_no }}</strong></td>
+                            <td>{% if n.note_type == 'credit' %}<span class="badge bg-danger">CN</span>{% else %}<span class="badge bg-primary">DN</span>{% endif %}</td>
+                            <td>{{ n.ndate|date:"d/m/Y" }}</td>
+                            <td>{{ n.customer.name }}</td>
+                            <td class="text-muted small">{{ n.ref_invoice.inv_no|default:'-' }}</td>
+                            <td class="text-end">{{ n.subtotal|currency }}</td>
+                            <td class="text-end">{{ n.vat|currency }}</td>
+                            <td class="text-end fw-bold">{{ n.total|currency }}</td>
+                            <td><a href="{% tenant_url 'accounting:credit_debit_note_print' n.id %}" target="_blank" class="btn btn-sm btn-outline-secondary">🖨️</a></td>
+                        </tr>
+                    {% empty %}
+                        <tr><td colspan="9" class="text-center text-muted py-4">ยังไม่มีเอกสาร</td></tr>
+                    {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+    <!-- Credit Notes -->
+    <div class="tab-pane fade" id="tabCredit">
+        <div class="card panel mb-3">
+            <div class="card-body p-0">
+                <table class="table table-hover align-middle mb-0">
+                    <thead><tr><th>เลขที่</th><th>วันที่</th><th>ลูกค้า</th><th>อ้างอิง</th><th class="text-end">ก่อน VAT</th><th class="text-end">VAT</th><th class="text-end">รวม</th><th></th></tr></thead>
+                    <tbody>
+                    {% for n in notes %}{% if n.note_type == 'credit' %}
+                        <tr>
+                            <td><strong>{{ n.note_no }}</strong></td>
+                            <td>{{ n.ndate|date:"d/m/Y" }}</td>
+                            <td>{{ n.customer.name }}</td>
+                            <td class="text-muted small">{{ n.ref_invoice.inv_no|default:'-' }}</td>
+                            <td class="text-end">{{ n.subtotal|currency }}</td>
+                            <td class="text-end">{{ n.vat|currency }}</td>
+                            <td class="text-end fw-bold">{{ n.total|currency }}</td>
+                            <td><a href="{% tenant_url 'accounting:credit_debit_note_print' n.id %}" target="_blank" class="btn btn-sm btn-outline-secondary">🖨️</a></td>
+                        </tr>
+                    {% endif %}{% empty %}
+                        <tr><td colspan="8" class="text-center text-muted py-4">ยังไม่มีเครดิตโน้ต</td></tr>
+                    {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+    <!-- Debit Notes -->
+    <div class="tab-pane fade" id="tabDebit">
+        <div class="card panel mb-3">
+            <div class="card-body p-0">
+                <table class="table table-hover align-middle mb-0">
+                    <thead><tr><th>เลขที่</th><th>วันที่</th><th>ลูกค้า</th><th>อ้างอิง</th><th class="text-end">ก่อน VAT</th><th class="text-end">VAT</th><th class="text-end">รวม</th><th></th></tr></thead>
+                    <tbody>
+                    {% for n in notes %}{% if n.note_type == 'debit' %}
+                        <tr>
+                            <td><strong>{{ n.note_no }}</strong></td>
+                            <td>{{ n.ndate|date:"d/m/Y" }}</td>
+                            <td>{{ n.customer.name }}</td>
+                            <td class="text-muted small">{{ n.ref_invoice.inv_no|default:'-' }}</td>
+                            <td class="text-end">{{ n.subtotal|currency }}</td>
+                            <td class="text-end">{{ n.vat|currency }}</td>
+                            <td class="text-end fw-bold">{{ n.total|currency }}</td>
+                            <td><a href="{% tenant_url 'accounting:credit_debit_note_print' n.id %}" target="_blank" class="btn btn-sm btn-outline-secondary">🖨️</a></td>
+                        </tr>
+                    {% endif %}{% empty %}
+                        <tr><td colspan="8" class="text-center text-muted py-4">ยังไม่มีเดบิตโน้ต</td></tr>
+                    {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Create Note Modal -->
+<div class="modal fade" id="noteModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable">
+        {# form เป็น modal-content เพื่อให้ modal-dialog-scrollable เลื่อนได้ (form คั่น body/footer จะทำให้เลื่อนไม่ได้) #}
+        <form method="post" class="modal-content" id="noteForm">
+            {% csrf_token %}
+            <div class="modal-header">
+                <h5 class="modal-title" id="noteModalTitle">➕ สร้างเครดิตโน้ต / เดบิตโน้ต</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                    <!-- Note Type Selector -->
+                    <div class="d-flex gap-3 mb-4">
+                        <div class="form-check form-check-inline">
+                            <input class="form-check-input" type="radio" name="note_type" id="typeCN" value="credit" checked>
+                            <label class="form-check-label fw-semibold" for="typeCN">
+                                <span class="badge bg-danger me-1">CN</span>เครดิตโน้ต (ลดยอดหนี้)
+                            </label>
+                        </div>
+                        <div class="form-check form-check-inline">
+                            <input class="form-check-input" type="radio" name="note_type" id="typeDN" value="debit">
+                            <label class="form-check-label fw-semibold" for="typeDN">
+                                <span class="badge bg-primary me-1">DN</span>เดบิตโน้ต (เพิ่มยอดหนี้)
+                            </label>
+                        </div>
+                    </div>
+
+                    <div class="row g-3 mb-3">
+                        <div class="col-md-4">
+                            <label class="form-label fw-semibold">ลูกค้า <span class="text-danger">*</span></label>
+                            <select name="customer_id" class="form-select" required>
+                                <option value="">-- เลือกลูกค้า --</option>
+                                {% for c in customers %}
+                                    <option value="{{ c.id }}">{{ c.name }}</option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label fw-semibold">วันที่</label>
+                            <input type="date" name="ndate" class="form-control" value="{{ today|date:'Y-m-d' }}" required>
+                        </div>
+                        <div class="col-md-5">
+                            <label class="form-label fw-semibold">อ้างอิงใบกำกับ (ถ้ามี)</label>
+                            <select name="ref_invoice_id" class="form-select">
+                                <option value="">-- ไม่อ้างอิง --</option>
+                                {% for inv in invoices %}
+                                    <option value="{{ inv.id }}">{{ inv.inv_no }} — {{ inv.customer.name }} ({{ inv.idate|date:'d/m/Y' }})</option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                        <div class="col-12">
+                            <label class="form-label fw-semibold">เหตุผล / รายละเอียด</label>
+                            <input type="text" name="reason" class="form-control" placeholder="ระบุเหตุผลในการออกเอกสาร">
+                        </div>
+                        <div class="col-md-3 d-flex align-items-end">
+                            <div class="form-check">
+                                <input class="form-check-input" type="checkbox" name="use_vat" id="noteUseVat" checked>
+                                <label class="form-check-label" for="noteUseVat">มี VAT {{ vat_rate_percent|default:'7' }}%</label>
+                            </div>
+                        </div>
+                        <div class="col-md-4" id="noteVatTypeWrap">
+                            <label class="form-label fw-semibold">ประเภทราคา VAT</label>
+                            <select name="vat_type" id="noteVatType" class="form-select">
+                                <option value="exclusive">Exclusive VAT (ราคาไม่รวม VAT)</option>
+                                <option value="inclusive">Inclusive VAT (ราคารวม VAT)</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    {% with account_fields=note_form_account_fields %}
+                    {% include 'accounting/_account_fields.html' %}
+                    {% endwith %}
+
+                    <!-- Items Table -->
+                    <table class="table table-bordered align-middle" id="noteItemsTable">
+                        <thead class="table-light">
+                            <tr>
+                                <th>รายละเอียด</th>
+                                <th style="width:120px;">จำนวน</th>
+                                <th style="width:140px;">ราคา/หน่วย</th>
+                                <th style="width:140px;" class="text-end">จำนวนเงิน</th>
+                                <th style="width:50px;"></th>
+                            </tr>
+                        </thead>
+                        <tbody id="noteItemsBody">
+                            <tr class="item-row">
+                                <td><input type="text" name="description" class="form-control form-control-sm" placeholder="รายละเอียดรายการ"></td>
+                                <td><input type="number" step="0.01" min="0" name="qty" class="form-control form-control-sm qty-input" value="1"></td>
+                                <td><input type="number" step="0.01" min="0" name="price" class="form-control form-control-sm price-input" value="0.00"></td>
+                                <td class="text-end row-total fw-bold">0.00</td>
+                                <td class="text-center"><button type="button" class="btn btn-sm btn-outline-danger remove-row">✕</button></td>
+                            </tr>
+                        </tbody>
+                        <tfoot>
+                            <tr>
+                                <td colspan="5">
+                                    <button type="button" class="btn btn-sm btn-outline-secondary" id="addNoteRow">+ เพิ่มรายการ</button>
+                                </td>
+                            </tr>
+                            <tr class="table-light" id="noteGrossRow" style="display:none;">
+                                <td colspan="3" class="text-end text-muted">ราคารวม VAT (ตามที่กรอก)</td>
+                                <td class="text-end" id="noteGross">0.00</td>
+                                <td></td>
+                            </tr>
+                            <tr class="table-light">
+                                <td colspan="3" class="text-end" id="noteSubtotalLabel">ยอดก่อน VAT</td>
+                                <td class="text-end fw-bold" id="noteSubtotal">0.00</td>
+                                <td></td>
+                            </tr>
+                            <tr class="table-light">
+                                <td colspan="3" class="text-end" id="noteVatLabel">VAT {{ vat_rate_percent|default:'7' }}%</td>
+                                <td class="text-end" id="noteVat">0.00</td>
+                                <td></td>
+                            </tr>
+                            <tr class="table-success">
+                                <td colspan="3" class="text-end fw-bold">รวมทั้งสิ้น</td>
+                                <td class="text-end fw-bold" id="noteTotal">0.00</td>
+                                <td></td>
+                            </tr>
+                        </tfoot>
+                    </table>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">ยกเลิก</button>
+                <button type="submit" class="btn btn-primary">💾 บันทึกเอกสาร</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- Inline table template for tabs -->
+<template id="noteRowTemplate">
+    <tr class="item-row">
+        <td><input type="text" name="description" class="form-control form-control-sm" placeholder="รายละเอียดรายการ"></td>
+        <td><input type="number" step="0.01" min="0" name="qty" class="form-control form-control-sm qty-input" value="1"></td>
+        <td><input type="number" step="0.01" min="0" name="price" class="form-control form-control-sm price-input" value="0.00"></td>
+        <td class="text-end row-total fw-bold">0.00</td>
+        <td class="text-center"><button type="button" class="btn btn-sm btn-outline-danger remove-row">✕</button></td>
+    </tr>
+</template>
+
+<script>
+(function () {
+    const vatRate = {{ vat_rate|default:'0.07' }};
+
+    function fmt(n) {
+        return n.toLocaleString('th-TH', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+    }
+
+    function syncVatTypeVisibility() {
+        const useVat = document.getElementById('noteUseVat').checked;
+        document.getElementById('noteVatTypeWrap').style.display = useVat ? '' : 'none';
+    }
+
+    function recalc() {
+        let gross = 0;
+        document.querySelectorAll('#noteItemsBody .item-row').forEach(row => {
+            const qty = parseFloat(row.querySelector('.qty-input').value) || 0;
+            const price = parseFloat(row.querySelector('.price-input').value) || 0;
+            const t = qty * price;
+            row.querySelector('.row-total').textContent = fmt(t);
+            gross += t;
+        });
+        const useVat = document.getElementById('noteUseVat').checked;
+        const vatType = document.getElementById('noteVatType').value;
+        let subtotal, vat, total;
+
+        if (useVat && vatType === 'inclusive') {
+            total = gross;
+            subtotal = gross / (1 + vatRate);
+            vat = total - subtotal;
+            document.getElementById('noteGrossRow').style.display = '';
+            document.getElementById('noteGross').textContent = fmt(gross);
+            document.getElementById('noteSubtotalLabel').textContent = 'ยอดก่อน VAT';
+        } else if (useVat) {
+            subtotal = gross;
+            vat = gross * vatRate;
+            total = subtotal + vat;
+            document.getElementById('noteGrossRow').style.display = 'none';
+            document.getElementById('noteSubtotalLabel').textContent = 'ยอดก่อน VAT';
+        } else {
+            subtotal = gross;
+            vat = 0;
+            total = gross;
+            document.getElementById('noteGrossRow').style.display = 'none';
+            document.getElementById('noteSubtotalLabel').textContent = 'ยอดรวม';
+        }
+
+        syncVatTypeVisibility();
+        document.getElementById('noteSubtotal').textContent = fmt(subtotal);
+        document.getElementById('noteVat').textContent = fmt(vat);
+        document.getElementById('noteTotal').textContent = fmt(total);
+    }
+
+    function bindRow(row) {
+        row.querySelector('.qty-input').addEventListener('input', recalc);
+        row.querySelector('.price-input').addEventListener('input', recalc);
+        row.querySelector('.remove-row').addEventListener('click', function () {
+            if (document.querySelectorAll('#noteItemsBody .item-row').length > 1) {
+                row.remove(); recalc();
+            }
+        });
+    }
+
+    document.querySelectorAll('#noteItemsBody .item-row').forEach(bindRow);
+
+    document.getElementById('addNoteRow').addEventListener('click', function () {
+        const tmpl = document.getElementById('noteRowTemplate');
+        const clone = tmpl.content.cloneNode(true).querySelector('tr');
+        document.getElementById('noteItemsBody').appendChild(clone);
+        bindRow(clone);
+        recalc();
+    });
+
+    document.getElementById('noteUseVat').addEventListener('change', recalc);
+    document.getElementById('noteVatType').addEventListener('change', recalc);
+
+    document.querySelectorAll('input[name="note_type"]').forEach(r => {
+        r.addEventListener('change', function () {
+            const title = this.value === 'credit' ? '➕ สร้างเครดิตโน้ต (CN)' : '➕ สร้างเดบิตโน้ต (DN)';
+            document.getElementById('noteModalTitle').textContent = title;
+        });
+    });
+
+    recalc();
+})();
+</script>
+{% endblock %}

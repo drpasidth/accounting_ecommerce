@@ -1,0 +1,128 @@
+{% extends 'accounting/base.html' %}
+{% load accounting_extras %}
+
+{% block content %}
+<div class="d-flex justify-content-between align-items-start mb-3 flex-wrap gap-2">
+    <div>
+        <h1 class="mb-1">Audit Trail</h1>
+        <div class="text-muted small">ประวัติการสร้าง / แก้ไข รายการที่มีผลต่อภาษีและบัญชีแยกประเภท (ไม่สามารถลบได้)</div>
+    </div>
+    <a href="{% tenant_url 'accounting:journals' %}" class="btn btn-sm btn-outline-primary">ไปบันทึกรายการปรับปรุง</a>
+</div>
+
+<div class="alert alert-info border-0 shadow-sm mb-3">
+    <div class="fw-semibold mb-1">ข้อกำหนดกรมสรรพากร</div>
+    <div class="small mb-0">{{ rd_policy_text }}</div>
+</div>
+
+<form method="get" class="panel p-3 mb-3">
+    <div class="row g-2 align-items-end">
+        <div class="col-md-2">
+            <label class="form-label small">ประเภทการทำรายการ</label>
+            <select name="action" class="form-select form-select-sm">
+                <option value="">ทั้งหมด</option>
+                {% for value, label in action_choices %}
+                <option value="{{ value }}" {% if action == value %}selected{% endif %}>{{ label }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="col-md-2">
+            <label class="form-label small">ขอบเขตภาษี/บัญชี</label>
+            <select name="scope" class="form-select form-select-sm">
+                <option value="">ทั้งหมด</option>
+                {% for value, label in scope_choices %}
+                <option value="{{ value }}" {% if scope == value %}selected{% endif %}>{{ label }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="col-md-5">
+            <label class="form-label small">ค้นหา</label>
+            <input type="text" name="q" value="{{ q }}" class="form-control form-control-sm" placeholder="เลขที่เอกสาร / ผู้ใช้ / เหตุผล">
+        </div>
+        <div class="col-md-3">
+            <button type="submit" class="btn btn-sm btn-primary">กรอง</button>
+            <a href="{% tenant_url 'accounting:audit_trail' %}" class="btn btn-sm btn-outline-secondary">ล้าง</a>
+        </div>
+    </div>
+</form>
+
+<div class="panel p-0 overflow-auto">
+    <table class="table table-sm table-hover mb-0 align-middle">
+        <thead class="table-light">
+            <tr>
+                <th style="width:9rem">วันเวลา</th>
+                <th style="width:8rem">การทำรายการ</th>
+                <th style="width:9rem">ขอบเขต</th>
+                <th style="width:7rem">ผู้ใช้</th>
+                <th>สรุป</th>
+                <th style="width:10rem">เอกสาร</th>
+                <th style="width:4rem"></th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for row in rows %}
+            <tr>
+                <td class="small text-nowrap">{{ row.entry.created_at|date:"d/m/Y H:i" }}</td>
+                <td><span class="badge text-bg-light border">{{ row.action_label }}</span></td>
+                <td class="small">
+                    {% for label in row.scope_labels %}
+                    <span class="badge text-bg-secondary-subtle border me-1">{{ label }}</span>
+                    {% empty %}—{% endfor %}
+                </td>
+                <td class="small">{{ row.entry.username|default:"—" }}</td>
+                <td>
+                    <div>{{ row.entry.summary }}</div>
+                    {% if row.entry.reason %}
+                    <div class="text-muted small mt-1"><strong>เหตุผล:</strong> {{ row.entry.reason }}</div>
+                    {% endif %}
+                </td>
+                <td class="small text-muted">{{ row.entry.object_label|default:row.entry.object_id|default:"—" }}</td>
+                <td>
+                    {% if row.before_json or row.after_json %}
+                    <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-toggle="collapse" data-bs-target="#audit-{{ row.entry.id }}">รายละเอียด</button>
+                    {% endif %}
+                </td>
+            </tr>
+            {% if row.before_json or row.after_json %}
+            <tr class="collapse" id="audit-{{ row.entry.id }}">
+                <td colspan="7" class="bg-light">
+                    <div class="row g-3 p-2">
+                        {% if row.before_json %}
+                        <div class="col-md-6">
+                            <div class="small fw-semibold mb-1">ก่อนแก้ไข</div>
+                            <pre class="small mb-0 p-2 bg-white border rounded" style="max-height:220px;overflow:auto;">{{ row.before_json }}</pre>
+                        </div>
+                        {% endif %}
+                        {% if row.after_json %}
+                        <div class="col-md-6">
+                            <div class="small fw-semibold mb-1">หลังแก้ไข / ค่าใหม่</div>
+                            <pre class="small mb-0 p-2 bg-white border rounded" style="max-height:220px;overflow:auto;">{{ row.after_json }}</pre>
+                        </div>
+                        {% endif %}
+                    </div>
+                </td>
+            </tr>
+            {% endif %}
+            {% empty %}
+            <tr>
+                <td colspan="7" class="text-center text-muted py-4">ยังไม่มีประวัติ Audit Trail</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+
+{% if page.paginator.num_pages > 1 %}
+<nav class="mt-3">
+    <ul class="pagination pagination-sm mb-0">
+        {% if page.has_previous %}
+        <li class="page-item"><a class="page-link" href="?page={{ page.previous_page_number }}&action={{ action }}&scope={{ scope }}&q={{ q }}">ก่อนหน้า</a></li>
+        {% endif %}
+        <li class="page-item disabled"><span class="page-link">{{ page.number }} / {{ page.paginator.num_pages }}</span></li>
+        {% if page.has_next %}
+        <li class="page-item"><a class="page-link" href="?page={{ page.next_page_number }}&action={{ action }}&scope={{ scope }}&q={{ q }}">ถัดไป</a></li>
+        {% endif %}
+    </ul>
+</nav>
+{% endif %}
+{% endblock %}

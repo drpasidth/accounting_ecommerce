@@ -1,0 +1,430 @@
+{% extends "accounting/base.html" %}
+{% load accounting_extras %}
+
+{% block extra_head %}
+<link rel="stylesheet" href="https://cdn.datatables.net/1.13.7/css/dataTables.bootstrap5.min.css">
+<style>
+    .quot-list-table-wrap,
+    #quotTable_wrapper,
+    #quotTable_wrapper .col-sm-12 {
+        overflow: visible !important;
+    }
+    .quot-list-table-wrap .dropdown-menu {
+        z-index: 1080;
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-4 flex-wrap gap-2">
+    <h1 class="mb-0">📄 รายการใบเสนอราคา</h1>
+    <div class="d-flex gap-2 flex-wrap">
+        <button type="button" class="btn btn-outline-success"
+                data-bs-toggle="modal" data-bs-target="#globalContactModal">
+            👥 เพิ่มลูกค้า
+        </button>
+        <button type="button" class="btn btn-primary fw-semibold"
+                data-bs-toggle="modal" data-bs-target="#createQuotModal">
+            ➕ สร้างใบเสนอราคา
+        </button>
+    </div>
+</div>
+
+<!-- Status badges legend -->
+<div class="d-flex gap-2 mb-3 flex-wrap">
+    <span class="badge bg-secondary">ร่าง</span>
+    <span class="badge bg-info text-dark">ส่งแล้ว</span>
+    <span class="badge bg-success">ยอมรับ</span>
+    <span class="badge bg-danger">ปฏิเสธ</span>
+</div>
+
+<div class="card panel p-3">
+    <div class="table-responsive quot-list-table-wrap">
+        <table id="quotTable" class="table table-striped table-hover align-middle mb-0">
+            <thead>
+                <tr>
+                    <th>เลขที่</th>
+                    <th>วันที่</th>
+                    <th>ใช้ได้ถึง</th>
+                    <th>ลูกค้า</th>
+                    <th class="text-end">ยอดรวม</th>
+                    <th class="text-center">สถานะ</th>
+                    <th class="text-center no-sort">จัดการ</th>
+                </tr>
+            </thead>
+            <tbody>
+            {% for q in quotations %}
+            <tr>
+                <td class="fw-semibold">{{ q.quot_no }}</td>
+                <td>{{ q.qdate|date:"d/m/Y" }}</td>
+                <td>{{ q.valid_until|date:"d/m/Y"|default:"—" }}</td>
+                <td>{{ q.customer.name }}</td>
+                <td class="text-end">{{ q.total|currency }}</td>
+                <td class="text-center">
+                    {% if q.status == 'draft' %}<span class="badge bg-secondary">ร่าง</span>
+                    {% elif q.status == 'sent' %}<span class="badge bg-info text-dark">ส่งแล้ว</span>
+                    {% elif q.status == 'accepted' %}<span class="badge bg-success">ยอมรับ</span>
+                    {% elif q.status == 'rejected' %}<span class="badge bg-danger">ปฏิเสธ</span>
+                    {% endif %}
+                </td>
+                <td class="text-center">
+                    <div class="dropdown">
+                        <button class="btn btn-sm btn-outline-secondary dropdown-toggle"
+                                data-bs-toggle="dropdown"
+                                data-bs-popper-config='{"strategy":"fixed","placement":"auto-end"}'
+                                aria-expanded="false">⋯</button>
+                        <ul class="dropdown-menu dropdown-menu-end">
+                            <li>
+                                <a class="dropdown-item fw-semibold" href="{% tenant_url 'accounting:edit_quotation' q.id %}">
+                                    ✏️ แก้ไข
+                                </a>
+                            </li>
+                            <li><hr class="dropdown-divider"></li>
+                            <li>
+                                <a class="dropdown-item" href="{% tenant_url 'accounting:quotation_print' q.id %}" target="_blank">
+                                    🔍 Print Preview
+                                </a>
+                            </li>
+                            <li>
+                                <a class="dropdown-item" href="{% tenant_url 'accounting:quotation_print' q.id %}?download=1" target="_blank">
+                                    ⬇️ Download PDF
+                                </a>
+                            </li>
+                            <li><hr class="dropdown-divider"></li>
+                            <li>
+                                <a class="dropdown-item" href="{% tenant_url 'accounting:duplicate_quotation' q.id %}">
+                                    📋 Duplicate
+                                </a>
+                            </li>
+                            <li>
+                                <a class="dropdown-item text-success" href="{% tenant_url 'accounting:convert_quotation_to_invoice' q.id %}">
+                                    💰 Convert to Invoice
+                                </a>
+                            </li>
+                            <li><hr class="dropdown-divider"></li>
+                            <li>
+                                <button class="dropdown-item text-primary status-btn"
+                                        data-id="{{ q.id }}" data-status="sent">📨 ทำเครื่องหมายว่าส่งแล้ว</button>
+                            </li>
+                            <li>
+                                <button class="dropdown-item text-success status-btn"
+                                        data-id="{{ q.id }}" data-status="accepted">✅ ยอมรับ</button>
+                            </li>
+                            <li>
+                                <button class="dropdown-item text-danger status-btn"
+                                        data-id="{{ q.id }}" data-status="rejected">❌ ปฏิเสธ</button>
+                            </li>
+                            <li><hr class="dropdown-divider"></li>
+                            <li>
+                                <button type="button" class="dropdown-item text-danger delete-quot-btn"
+                                        data-bs-toggle="modal" data-bs-target="#deleteQuotModal"
+                                        data-id="{{ q.id }}" data-no="{{ q.quot_no }}">
+                                    🗑️ ลบ
+                                </button>
+                            </li>
+                        </ul>
+                    </div>
+                </td>
+            </tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<!-- Hidden status update form -->
+<form method="post" id="statusForm" style="display:none;">
+    {% csrf_token %}
+    <input type="hidden" name="action" value="update_status">
+    <input type="hidden" name="quot_id" id="statusQuotId">
+    <input type="hidden" name="status" id="statusValue">
+</form>
+
+<div class="modal fade" id="deleteQuotModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header bg-danger text-white">
+                <h5 class="modal-title">ยืนยันการลบ</h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+            </div>
+            <form method="post">
+                {% csrf_token %}
+                <input type="hidden" name="action" value="delete_quotation">
+                <input type="hidden" name="quot_id" id="deleteQuotId">
+                <div class="modal-body">
+                    ต้องการลบใบเสนอราคา <strong id="deleteQuotNo"></strong> ใช่หรือไม่?
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">ยกเลิก</button>
+                    <button type="submit" class="btn btn-danger">ยืนยันลบ</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- ===== Create Quotation Modal ===== -->
+<div class="modal fade" id="createQuotModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header bg-primary text-white">
+                <h5 class="modal-title fw-bold">📄 สร้างใบเสนอราคา</h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+            </div>
+            <form method="post" id="quotForm">
+                {% csrf_token %}
+                <input type="hidden" name="action" value="create_quotation">
+                <div class="modal-body px-4">
+                    <!-- Header fields -->
+                    <div class="row g-3 mb-3">
+                        <div class="col-md-4">
+                            <label class="form-label fw-semibold">ลูกค้า <span class="text-danger">*</span></label>
+                            <select name="customer_id" class="form-select" required>
+                                <option value="">-- เลือกลูกค้า --</option>
+                                {% for c in customers %}
+                                <option value="{{ c.id }}">{{ c.code }} — {{ c.name }}</option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                        <div class="col-md-2">
+                            <label class="form-label fw-semibold">วันที่</label>
+                            <input type="date" name="qdate" class="form-control" value="{{ today|date:'Y-m-d' }}" required>
+                        </div>
+                        <div class="col-md-2">
+                            <label class="form-label fw-semibold">ใช้ได้ถึง</label>
+                            <input type="date" name="valid_until" class="form-control">
+                        </div>
+                        <div class="col-md-2">
+                            <label class="form-label fw-semibold">ส่วนลดรวม</label>
+                            <input type="number" step="0.01" name="discount" id="qDiscount" class="form-control" value="0">
+                        </div>
+                        <div class="col-md-2 d-flex align-items-end gap-3 pb-1 flex-wrap">
+                            <div class="form-check">
+                                <input class="form-check-input" type="checkbox" name="use_vat" id="qUseVat" checked>
+                                <label class="form-check-label fw-semibold" for="qUseVat">มี VAT 7%</label>
+                            </div>
+                            <div class="form-check" id="qInclusiveWrap">
+                                <input class="form-check-input" type="checkbox" id="qInclusiveVat">
+                                <label class="form-check-label fw-semibold text-warning" for="qInclusiveVat">Inclusive VAT</label>
+                            </div>
+                            <input type="hidden" name="vat_type" id="qVatType" value="exclusive">
+                        </div>
+                        <div class="col-12">
+                            <label class="form-label fw-semibold">หมายเหตุ</label>
+                            <input type="text" name="note" class="form-control" placeholder="หมายเหตุ (ถ้ามี)">
+                        </div>
+                    </div>
+
+                    <!-- Items table -->
+                    <div class="d-flex justify-content-between align-items-center mb-2">
+                        <h6 class="fw-bold mb-0">รายการสินค้า/บริการ</h6>
+                        <button type="button" class="btn btn-sm btn-outline-primary" id="qAddRow">+ เพิ่มรายการ</button>
+                    </div>
+                    <div class="table-responsive">
+                        <table class="table table-bordered align-middle" id="qItemsTable">
+                            <thead class="table-light">
+                                <tr>
+                                    <th style="width:220px;">สินค้า</th>
+                                    <th>รายละเอียด</th>
+                                    <th style="width:90px;" class="text-end">จำนวน</th>
+                                    <th style="width:130px;" class="text-end">ราคา/หน่วย</th>
+                                    <th style="width:130px;" class="text-end">รวม</th>
+                                    <th style="width:50px;"></th>
+                                </tr>
+                            </thead>
+                            <tbody id="qItemsBody">
+                                {% for _ in line_count %}
+                                <tr class="q-item-row">
+                                    <td>
+                                        <select name="product_id" class="form-select form-select-sm q-product-select">
+                                            <option value="">-- เลือกสินค้า --</option>
+                                            {% for p in products %}
+                                            <option value="{{ p.id }}" data-price="{{ p.price }}">{{ p.code }} — {{ p.name }}</option>
+                                            {% endfor %}
+                                        </select>
+                                    </td>
+                                    <td><input type="text" name="item_description" class="form-control form-control-sm q-desc"></td>
+                                    <td><input type="number" step="0.01" min="0" name="qty" class="form-control form-control-sm text-end q-qty" value="1"></td>
+                                    <td><input type="number" step="0.01" min="0" name="unit_price" class="form-control form-control-sm text-end q-price" value="0.00"></td>
+                                    <td class="text-end fw-semibold q-row-total">0.00</td>
+                                    <td class="text-center"><button type="button" class="btn btn-sm btn-outline-danger q-remove-row">✕</button></td>
+                                </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+
+                    <!-- Totals -->
+                    <div class="row justify-content-end">
+                        <div class="col-md-5">
+                            <table class="table table-sm mb-0">
+                                <tr id="qGrossRow" style="display:none;">
+                                    <td class="text-muted">ราคาเสนอ (รวม VAT)</td>
+                                    <td class="text-end fw-semibold" id="qGross">0.00</td>
+                                </tr>
+                                <tr><td class="text-muted" id="qSubtotalLabel">ยอดรวม</td><td class="text-end fw-semibold" id="qSubtotal">0.00</td></tr>
+                                <tr><td class="text-muted">ส่วนลด</td><td class="text-end fw-semibold" id="qDiscountDisplay">0.00</td></tr>
+                                <tr><td class="text-muted">VAT 7%</td><td class="text-end fw-semibold" id="qVat">0.00</td></tr>
+                                <tr class="table-primary"><td class="fw-bold">ยอดสุทธิ</td><td class="text-end fw-bold" id="qTotal">0.00</td></tr>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer bg-light">
+                    <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">ยกเลิก</button>
+                    <button type="submit" class="btn btn-primary px-4">💾 บันทึกใบเสนอราคา</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+<script src="https://cdn.datatables.net/1.13.7/js/jquery.dataTables.min.js"></script>
+<script src="https://cdn.datatables.net/1.13.7/js/dataTables.bootstrap5.min.js"></script>
+<script>
+$(document).ready(function () {
+    $('#quotTable').DataTable({
+        language: {
+            search: 'ค้นหา:', lengthMenu: 'แสดง _MENU_ รายการ',
+            info: 'รายการที่ _START_–_END_ จาก _TOTAL_',
+            infoEmpty: 'ไม่มีรายการ', emptyTable: 'ยังไม่มีใบเสนอราคา', zeroRecords: 'ไม่พบรายการที่ค้นหา',
+            paginate: { first: 'หน้าแรก', last: 'หน้าสุดท้าย', next: '›', previous: '‹' },
+        },
+        pageLength: 25,
+        order: [[0, 'desc']],
+        columnDefs: [{ orderable: false, targets: '.no-sort' }],
+    });
+});
+
+// ---- Status update ----
+document.querySelectorAll('.status-btn').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+        document.getElementById('statusQuotId').value = this.dataset.id;
+        document.getElementById('statusValue').value = this.dataset.status;
+        document.getElementById('statusForm').submit();
+    });
+});
+
+document.getElementById('deleteQuotModal').addEventListener('show.bs.modal', function (event) {
+    const button = event.relatedTarget;
+    document.getElementById('deleteQuotId').value = button.dataset.id;
+    document.getElementById('deleteQuotNo').textContent = button.dataset.no || '';
+});
+
+// ---- Quotation form calculator ----
+const productOptions = `{% for p in products %}<option value="{{ p.id }}" data-price="{{ p.price }}">{{ p.code }} — {{ p.name }}</option>{% endfor %}`;
+
+function qRowTotal(row) {
+    const qty = parseFloat(row.querySelector('.q-qty').value) || 0;
+    const price = parseFloat(row.querySelector('.q-price').value) || 0;
+    return qty * price;
+}
+
+function qRecalc() {
+    let gross = 0;
+    document.querySelectorAll('#qItemsBody .q-item-row').forEach(function (row) {
+        const t = qRowTotal(row);
+        gross += t;
+        row.querySelector('.q-row-total').textContent = t.toFixed(2);
+    });
+
+    const discount   = parseFloat(document.getElementById('qDiscount').value) || 0;
+    const useVat     = document.getElementById('qUseVat').checked;
+    const inclusive  = document.getElementById('qInclusiveVat').checked;
+    const afterDiscount = gross - discount;
+
+    let subtotal, vat, total;
+
+    if (useVat && inclusive) {
+        // Inclusive VAT: prices already include VAT
+        // ยอดรวม (ก่อน VAT) = ราคาเสนอ / (100+7) * 100
+        const offeredPrice = afterDiscount;          // ราคาเสนอ = ยอดสุทธิ
+        subtotal = offeredPrice / 1.07;              // ยอดรวม ก่อน VAT
+        vat      = offeredPrice - subtotal;          // VAT portion
+        total    = offeredPrice;                     // ยอดสุทธิ = ราคาเสนอ
+
+        document.getElementById('qGrossRow').style.display = '';
+        document.getElementById('qGross').textContent = offeredPrice.toFixed(2);
+        document.getElementById('qSubtotalLabel').textContent = 'ยอดรวม (ก่อน VAT)';
+        document.getElementById('qVatType').value = 'inclusive';
+    } else if (useVat) {
+        // Exclusive VAT
+        subtotal = gross;
+        vat      = afterDiscount * 0.07;
+        total    = afterDiscount + vat;
+
+        document.getElementById('qGrossRow').style.display = 'none';
+        document.getElementById('qSubtotalLabel').textContent = 'ยอดรวม';
+        document.getElementById('qVatType').value = 'exclusive';
+    } else {
+        subtotal = gross;
+        vat      = 0;
+        total    = afterDiscount;
+
+        document.getElementById('qGrossRow').style.display = 'none';
+        document.getElementById('qSubtotalLabel').textContent = 'ยอดรวม';
+        document.getElementById('qVatType').value = 'exclusive';
+    }
+
+    document.getElementById('qSubtotal').textContent      = subtotal.toFixed(2);
+    document.getElementById('qDiscountDisplay').textContent = discount.toFixed(2);
+    document.getElementById('qVat').textContent            = vat.toFixed(2);
+    document.getElementById('qTotal').textContent          = total.toFixed(2);
+
+    // Show/hide the inclusive checkbox only when VAT is enabled
+    document.getElementById('qInclusiveWrap').style.display = useVat ? '' : 'none';
+}
+
+function addQRowListeners(row) {
+    row.querySelector('.q-qty').addEventListener('input', qRecalc);
+    row.querySelector('.q-price').addEventListener('input', qRecalc);
+    row.querySelector('.q-product-select').addEventListener('change', function () {
+        const opt = this.options[this.selectedIndex];
+        const priceInput = row.querySelector('.q-price');
+        const descInput = row.querySelector('.q-desc');
+        if (opt.value) {
+            priceInput.value = parseFloat(opt.dataset.price || 0).toFixed(2);
+            if (!descInput.value) descInput.value = opt.textContent.split(' — ')[1] || '';
+        }
+        qRecalc();
+    });
+    row.querySelector('.q-remove-row').addEventListener('click', function () {
+        if (document.querySelectorAll('#qItemsBody .q-item-row').length > 1) {
+            row.remove(); qRecalc();
+        }
+    });
+}
+
+document.querySelectorAll('#qItemsBody .q-item-row').forEach(addQRowListeners);
+document.getElementById('qAddRow').addEventListener('click', function () {
+    const newRow = document.createElement('tr');
+    newRow.className = 'q-item-row';
+    newRow.innerHTML = `<td><select name="product_id" class="form-select form-select-sm q-product-select">
+        <option value="">-- เลือกสินค้า --</option>${productOptions}</select></td>
+        <td><input type="text" name="item_description" class="form-control form-control-sm q-desc"></td>
+        <td><input type="number" step="0.01" min="0" name="qty" class="form-control form-control-sm text-end q-qty" value="1"></td>
+        <td><input type="number" step="0.01" min="0" name="unit_price" class="form-control form-control-sm text-end q-price" value="0.00"></td>
+        <td class="text-end fw-semibold q-row-total">0.00</td>
+        <td class="text-center"><button type="button" class="btn btn-sm btn-outline-danger q-remove-row">✕</button></td>`;
+    document.getElementById('qItemsBody').appendChild(newRow);
+    addQRowListeners(newRow);
+    qRecalc();
+});
+document.getElementById('qDiscount').addEventListener('input', qRecalc);
+document.getElementById('qUseVat').addEventListener('change', function () {
+    if (!this.checked) document.getElementById('qInclusiveVat').checked = false;
+    qRecalc();
+});
+document.getElementById('qInclusiveVat').addEventListener('change', qRecalc);
+
+// Reset form on modal close
+document.getElementById('createQuotModal').addEventListener('hidden.bs.modal', function () {
+    document.getElementById('quotForm').reset();
+    qRecalc();
+});
+qRecalc();
+</script>
+{% endblock %}

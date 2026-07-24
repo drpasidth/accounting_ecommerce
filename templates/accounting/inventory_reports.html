@@ -1,0 +1,312 @@
+{% extends 'accounting/base.html' %}
+{% load accounting_extras %}
+
+{% block content %}
+<div class="d-flex justify-content-between align-items-start mb-3 flex-wrap gap-2">
+    <div>
+        <h1 class="mb-1">📊 รายงานสินค้า</h1>
+        <div class="text-muted small">ตามรหัสสินค้า, สถานที่จัดเก็บ, สินค้าไม่เคลื่อนไหว 12 เดือน, สินค้าค้างสต็อค 24 เดือน และ stock aging</div>
+    </div>
+</div>
+
+<div class="panel p-3">
+    <form method="get" class="row g-2 align-items-end mb-3">
+        <input type="hidden" name="sort" value="{{ sort_key }}">
+        <input type="hidden" name="dir" value="{{ sort_dir }}">
+        <div class="col-md-4">
+            <label class="form-label small mb-1">รหัสสินค้า / ชื่อสินค้า</label>
+            <input type="text" name="stock_code" class="form-control form-control-sm" value="{{ stock_code }}" placeholder="ค้นหา code หรือชื่อสินค้า">
+        </div>
+        <div class="col-md-4">
+            <label class="form-label small mb-1">สถานที่จัดเก็บ</label>
+            <input type="text" name="storage_location" class="form-control form-control-sm" value="{{ storage_location_filter }}" placeholder="เช่น ชั้น A-1">
+        </div>
+        <div class="col-md-4 d-flex gap-2">
+            <button type="submit" class="btn btn-primary btn-sm">แสดงรายงาน</button>
+            <a href="{% tenant_url 'accounting:inventory_reports' %}" class="btn btn-outline-secondary btn-sm">ล้างตัวกรอง</a>
+        </div>
+    </form>
+
+    <ul class="nav nav-pills mb-3" id="stockReportTabs" role="tablist">
+        <li class="nav-item" role="presentation">
+            <button class="nav-link active" id="stock-all-tab" data-bs-toggle="tab" data-bs-target="#stock-all-pane" type="button" role="tab" aria-controls="stock-all-pane" aria-selected="true">รายงานสินค้า</button>
+        </li>
+        <li class="nav-item" role="presentation">
+            <button class="nav-link" id="stock-non-moving-tab" data-bs-toggle="tab" data-bs-target="#stock-non-moving-pane" type="button" role="tab" aria-controls="stock-non-moving-pane" aria-selected="false">สินค้าไม่เคลื่อนไหว</button>
+        </li>
+        <li class="nav-item" role="presentation">
+            <button class="nav-link" id="stock-stale-tab" data-bs-toggle="tab" data-bs-target="#stock-stale-pane" type="button" role="tab" aria-controls="stock-stale-pane" aria-selected="false">สินค้าค้างสต็อค</button>
+        </li>
+        <li class="nav-item" role="presentation">
+            <button class="nav-link" id="stock-aging-tab" data-bs-toggle="tab" data-bs-target="#stock-aging-pane" type="button" role="tab" aria-controls="stock-aging-pane" aria-selected="false">สต็อค aging</button>
+        </li>
+    </ul>
+
+    <div class="tab-content" id="stockReportTabsContent">
+        <div class="tab-pane fade show active" id="stock-all-pane" role="tabpanel" aria-labelledby="stock-all-tab" tabindex="0">
+            <div class="table-responsive">
+                <table class="table table-striped table-sm align-middle" id="inventory-stock-table">
+                    <thead>
+                        <tr>
+                            <th>
+                                <a class="link-light text-decoration-none stock-sort-link" href="{{ sort_links.code.url }}" data-sort-key="code">รหัสสินค้า{% if sort_links.code.active %} {% if sort_links.code.dir == 'asc' %}▲{% else %}▼{% endif %}{% endif %}</a>
+                            </th>
+                            <th>
+                                <a class="link-light text-decoration-none stock-sort-link" href="{{ sort_links.name.url }}" data-sort-key="name">ชื่อสินค้า{% if sort_links.name.active %} {% if sort_links.name.dir == 'asc' %}▲{% else %}▼{% endif %}{% endif %}</a>
+                            </th>
+                            <th>
+                                <a class="link-light text-decoration-none stock-sort-link" href="{{ sort_links.storage_location.url }}" data-sort-key="storage_location">สถานที่จัดเก็บ{% if sort_links.storage_location.active %} {% if sort_links.storage_location.dir == 'asc' %}▲{% else %}▼{% endif %}{% endif %}</a>
+                            </th>
+                            <th>
+                                <a class="link-light text-decoration-none stock-sort-link" href="{{ sort_links.unit.url }}" data-sort-key="unit">หน่วย{% if sort_links.unit.active %} {% if sort_links.unit.dir == 'asc' %}▲{% else %}▼{% endif %}{% endif %}</a>
+                            </th>
+                            <th class="text-end">
+                                <a class="link-light text-decoration-none stock-sort-link" href="{{ sort_links.qty.url }}" data-sort-key="qty">คงเหลือ{% if sort_links.qty.active %} {% if sort_links.qty.dir == 'asc' %}▲{% else %}▼{% endif %}{% endif %}</a>
+                            </th>
+                            <th class="text-end">
+                                <a class="link-light text-decoration-none stock-sort-link" href="{{ sort_links.stock_value.url }}" data-sort-key="stock_value">มูลค่าสต็อค{% if sort_links.stock_value.active %} {% if sort_links.stock_value.dir == 'asc' %}▲{% else %}▼{% endif %}{% endif %}</a>
+                            </th>
+                            <th>
+                                <a class="link-light text-decoration-none stock-sort-link" href="{{ sort_links.last_move_date.url }}" data-sort-key="last_move_date">เคลื่อนไหวล่าสุด{% if sort_links.last_move_date.active %} {% if sort_links.last_move_date.dir == 'asc' %}▲{% else %}▼{% endif %}{% endif %}</a>
+                            </th>
+                            <th class="text-end">
+                                <a class="link-light text-decoration-none stock-sort-link" href="{{ sort_links.idle_days.url }}" data-sort-key="idle_days">วันไม่เคลื่อนไหว{% if sort_links.idle_days.active %} {% if sort_links.idle_days.dir == 'asc' %}▲{% else %}▼{% endif %}{% endif %}</a>
+                            </th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for row in inventory_stock_rows %}
+                        <tr data-sort-code="{{ row.product.code|default:'' }}"
+                            data-sort-name="{{ row.product.name|default:'' }}"
+                            data-sort-storage-location="{{ row.product.storage_location|default:'' }}"
+                            data-sort-unit="{{ row.product.unit|default:'' }}"
+                            data-sort-qty="{{ row.qty }}"
+                            data-sort-stock-value="{{ row.stock_value }}"
+                            data-sort-last-move-date="{% if row.last_move_date %}{{ row.last_move_date|date:'Y-m-d' }}{% endif %}"
+                            data-sort-idle-days="{% if row.idle_days != None %}{{ row.idle_days }}{% else %}999999{% endif %}">
+                            <td>{{ row.product.code }}</td>
+                            <td>{{ row.product.name }}</td>
+                            <td>{{ row.product.storage_location|default:"-" }}</td>
+                            <td>{{ row.product.unit|default:"-" }}</td>
+                            <td class="text-end">{{ row.qty|floatformat:2 }}</td>
+                            <td class="text-end">{{ row.stock_value|currency }}</td>
+                            <td>{% if row.last_move_date %}{{ row.last_move_date|date:"d/m/Y" }}{% else %}<span class="text-muted">ไม่พบข้อมูล</span>{% endif %}</td>
+                            <td class="text-end">{% if row.idle_days != None %}{{ row.idle_days }}{% else %}<span class="text-muted">N/A</span>{% endif %}</td>
+                        </tr>
+                        {% empty %}
+                        <tr><td colspan="8" class="text-center text-muted">ไม่พบข้อมูลสินค้า</td></tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <div class="tab-pane fade" id="stock-non-moving-pane" role="tabpanel" aria-labelledby="stock-non-moving-tab" tabindex="0">
+            <div class="table-responsive">
+                <table class="table table-bordered table-sm align-middle">
+                    <thead class="table-light">
+                        <tr><th>รหัส</th><th>ชื่อสินค้า</th><th>สถานที่จัดเก็บ</th><th class="text-end">คงเหลือ</th><th>วันไม่เคลื่อนไหว</th></tr>
+                    </thead>
+                    <tbody>
+                        {% for row in non_moving_12_rows %}
+                        <tr>
+                            <td>{{ row.product.code }}</td>
+                            <td>{{ row.product.name }}</td>
+                            <td>{{ row.product.storage_location|default:"-" }}</td>
+                            <td class="text-end">{{ row.qty|floatformat:2 }}</td>
+                            <td>{% if row.idle_days != None %}{{ row.idle_days }} วัน{% else %}ไม่เคยเคลื่อนไหว{% endif %}</td>
+                        </tr>
+                        {% empty %}
+                        <tr><td colspan="5" class="text-center text-muted">ไม่พบสินค้าเข้าเงื่อนไข</td></tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <div class="tab-pane fade" id="stock-stale-pane" role="tabpanel" aria-labelledby="stock-stale-tab" tabindex="0">
+            <div class="table-responsive">
+                <table class="table table-bordered table-sm align-middle">
+                    <thead class="table-light">
+                        <tr><th>รหัส</th><th>ชื่อสินค้า</th><th>สถานที่จัดเก็บ</th><th class="text-end">คงเหลือ</th><th>วันไม่เคลื่อนไหว</th></tr>
+                    </thead>
+                    <tbody>
+                        {% for row in stale_24_rows %}
+                        <tr>
+                            <td>{{ row.product.code }}</td>
+                            <td>{{ row.product.name }}</td>
+                            <td>{{ row.product.storage_location|default:"-" }}</td>
+                            <td class="text-end">{{ row.qty|floatformat:2 }}</td>
+                            <td>{% if row.idle_days != None %}{{ row.idle_days }} วัน{% else %}ไม่เคยเคลื่อนไหว{% endif %}</td>
+                        </tr>
+                        {% empty %}
+                        <tr><td colspan="5" class="text-center text-muted">ไม่พบสินค้าเข้าเงื่อนไข</td></tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <div class="tab-pane fade" id="stock-aging-pane" role="tabpanel" aria-labelledby="stock-aging-tab" tabindex="0">
+            <div class="row g-3 mb-3">
+                {% for key, label in stock_bucket_labels %}
+                <div class="col-6 col-md">
+                    <div class="card panel p-3 h-100">
+                        <div class="small text-muted">{{ label }}</div>
+                        <div class="fw-bold">{{ stock_aging_report.bucket_totals|dict_get:key|currency }}</div>
+                    </div>
+                </div>
+                {% endfor %}
+            </div>
+
+            <div class="card panel p-0 mb-3">
+                <div class="p-3 border-bottom">
+                    <h6 class="mb-0">สรุปตามสินค้า (Stock Aging)</h6>
+                </div>
+                <div class="table-responsive">
+                    <table class="table table-hover align-middle mb-0">
+                        <thead class="table-dark">
+                            <tr>
+                                <th>สินค้า</th>
+                                {% for key, label in stock_bucket_labels %}
+                                <th class="text-end">{{ label }}</th>
+                                {% endfor %}
+                                <th class="text-end">รวม</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                        {% for row in stock_aging_report.summary_rows %}
+                            <tr>
+                                <td>
+                                    {{ row.party_label }}
+                                    <div class="small text-muted">ที่เก็บ: {{ row.storage_location }} | คงเหลือ {{ row.qty|floatformat:2 }}</div>
+                                </td>
+                                {% for key, label in stock_bucket_labels %}
+                                <td class="text-end">{{ row.buckets|dict_get:key|currency }}</td>
+                                {% endfor %}
+                                <td class="text-end fw-semibold">{{ row.total|currency }}</td>
+                            </tr>
+                        {% empty %}
+                            <tr><td colspan="8" class="text-center text-muted py-4">ไม่มีรายการสต็อคคงเหลือ</td></tr>
+                        {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <div class="card panel p-0">
+                <div class="p-3 border-bottom">
+                    <h6 class="mb-0">รายละเอียดสินค้าในช่วง Aging</h6>
+                </div>
+                <div class="table-responsive">
+                    <table class="table table-sm table-hover align-middle mb-0">
+                        <thead><tr><th>รหัส</th><th>สินค้า</th><th>สถานที่จัดเก็บ</th><th>เคลื่อนไหวล่าสุด</th><th>ช่วงอายุ</th><th class="text-end">คงเหลือ</th><th class="text-end">มูลค่า</th></tr></thead>
+                        <tbody>
+                        {% for row in stock_aging_report.detail_rows %}
+                            <tr>
+                                <td>{{ row.doc_no }}</td>
+                                <td>{{ row.party_label }}</td>
+                                <td>{{ row.location }}</td>
+                                <td>{% if row.last_move_date %}{{ row.last_move_date|date:'d/m/Y' }}{% else %}<span class="text-muted">ไม่เคยเคลื่อนไหว</span>{% endif %}</td>
+                                <td>{{ row.bucket_label }}{% if row.days_overdue %} ({{ row.days_overdue }} วัน){% endif %}</td>
+                                <td class="text-end">{{ row.qty|floatformat:2 }}</td>
+                                <td class="text-end">{{ row.amount|currency }}</td>
+                            </tr>
+                        {% empty %}
+                            <tr><td colspan="7" class="text-center text-muted py-4">ไม่มีรายการ</td></tr>
+                        {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+<script>
+(function () {
+    const table = document.getElementById('inventory-stock-table');
+    if (!table) return;
+
+    const tbody = table.querySelector('tbody');
+    const links = table.querySelectorAll('.stock-sort-link');
+    const numericKeys = new Set(['qty', 'stock_value', 'idle_days']);
+    const dateKeys = new Set(['last_move_date']);
+    const sortAttrMap = {
+        code: 'sortCode',
+        name: 'sortName',
+        storage_location: 'sortStorageLocation',
+        unit: 'sortUnit',
+        qty: 'sortQty',
+        stock_value: 'sortStockValue',
+        last_move_date: 'sortLastMoveDate',
+        idle_days: 'sortIdleDays',
+    };
+    const params = new URLSearchParams(window.location.search);
+    let activeKey = params.get('sort') || '{{ sort_key|escapejs }}';
+    let activeDir = params.get('dir') || '{{ sort_dir|escapejs }}';
+
+    function compareValues(key, left, right, dir) {
+        const leftMissing = left === undefined || left === null || left === '';
+        const rightMissing = right === undefined || right === null || right === '';
+        if (dateKeys.has(key) || key === 'idle_days') {
+            if (leftMissing && rightMissing) return 0;
+            if (leftMissing) return 1;
+            if (rightMissing) return -1;
+        }
+        let result = 0;
+        if (numericKeys.has(key)) {
+            result = Number(left || 0) - Number(right || 0);
+        } else if (dateKeys.has(key)) {
+            result = String(left).localeCompare(String(right));
+        } else {
+            result = String(left || '').localeCompare(String(right || ''), undefined, { numeric: true, sensitivity: 'base' });
+        }
+        return dir === 'desc' ? -result : result;
+    }
+
+    function sortRows(key, dir) {
+        const attr = sortAttrMap[key];
+        if (!attr) return;
+        const rows = Array.from(tbody.querySelectorAll('tr')).filter(function (row) {
+            return row.dataset[attr] !== undefined;
+        });
+        rows.sort(function (a, b) {
+            const result = compareValues(key, a.dataset[attr], b.dataset[attr], dir);
+            if (result !== 0) return result;
+            return compareValues('code', a.dataset.sortCode, b.dataset.sortCode, 'asc');
+        });
+        rows.forEach(function (row) { tbody.appendChild(row); });
+        activeKey = key;
+        activeDir = dir;
+        updateHeaderState();
+        params.set('sort', key);
+        params.set('dir', dir);
+        const query = params.toString();
+        const nextUrl = query ? ('?' + query) : window.location.pathname;
+        window.history.replaceState(null, '', nextUrl);
+    }
+
+    function updateHeaderState() {
+        links.forEach(function (link) {
+            const key = link.dataset.sortKey;
+            const isActive = key === activeKey;
+            const baseLabel = link.textContent.replace(/\s*[▲▼]\s*$/, '').trim();
+            link.textContent = baseLabel + (isActive ? (activeDir === 'asc' ? ' ▲' : ' ▼') : '');
+        });
+    }
+
+    links.forEach(function (link) {
+        link.addEventListener('click', function (event) {
+            event.preventDefault();
+            const key = link.dataset.sortKey;
+            const nextDir = (key === activeKey && activeDir === 'asc') ? 'desc' : 'asc';
+            sortRows(key, nextDir);
+        });
+    });
+
+    if (activeKey && sortAttrMap[activeKey]) {
+        sortRows(activeKey, activeDir === 'desc' ? 'desc' : 'asc');
+    }
+})();
+</script>
+{% endblock %}

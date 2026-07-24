@@ -1,0 +1,221 @@
+{% extends 'accounting/base.html' %}
+{% load accounting_extras %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+    <h1 class="mb-0">✏️ แก้ไขใบกำกับภาษี {{ invoice.inv_no }}</h1>
+    <div class="d-flex gap-2">
+        <a href="{% tenant_url 'accounting:invoice_print' invoice.id %}" target="_blank" class="btn btn-outline-primary">🖨️ พิมพ์</a>
+        <a href="{% tenant_url 'accounting:sales_history' %}" class="btn btn-outline-secondary">← กลับ</a>
+    </div>
+</div>
+
+<div class="card panel p-4">
+    <form method="post">
+        {% csrf_token %}
+        <div class="row g-3 mb-3">
+            <div class="col-md-4">
+                <label class="form-label">ลูกค้า <span class="text-danger">*</span></label>
+                <select name="customer_id" class="form-select" required>
+                    {% for c in customers %}
+                    <option value="{{ c.id }}" {% if c.id == invoice.customer_id %}selected{% endif %}>{{ c.name }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="col-md-3">
+                <label class="form-label">วันที่ออกใบ</label>
+                <input type="date" name="idate" class="form-control" value="{{ invoice.idate|date:'Y-m-d' }}" required>
+            </div>
+            <div class="col-md-3">
+                <label class="form-label">วันครบกำหนด</label>
+                <input type="date" name="due_date" class="form-control" value="{{ invoice.due_date|date:'Y-m-d' }}" required>
+            </div>
+            <div class="col-md-2 d-flex align-items-end">
+                <div class="form-check">
+                    <input class="form-check-input" type="checkbox" name="use_vat" id="useVat" {% if invoice.vat > 0 %}checked{% endif %}>
+                    <label class="form-check-label" for="useVat">มี VAT 7%</label>
+                </div>
+            </div>
+            <div class="col-md-2">
+                <label class="form-label">ประเภท VAT</label>
+                <select name="vat_type" class="form-select" id="vatType">
+                    <option value="exclusive" {% if vat_type == 'exclusive' %}selected{% endif %}>Exclusive (บวก VAT)</option>
+                    <option value="inclusive" {% if vat_type == 'inclusive' %}selected{% endif %}>Inclusive (รวม VAT)</option>
+                </select>
+            </div>
+        </div>
+        <div class="mb-3">
+            <label class="form-label">หมายเหตุ</label>
+            <input type="text" name="note" class="form-control" value="{{ invoice.note }}">
+        </div>
+
+        <!-- Items Table -->
+        <table class="table table-bordered align-middle" id="itemsTable">
+            <thead class="table-light">
+                <tr>
+                    <th>สินค้า</th>
+                    <th style="width:120px;">จำนวน</th>
+                    <th style="width:140px;">ราคาต่อหน่วย</th>
+                    <th style="width:140px;">จำนวนเงิน</th>
+                    <th style="width:50px;"></th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for item in invoice.items.all %}
+                <tr class="item-row">
+                    <td>
+                        <select name="product_id" class="form-select product-select" required>
+                            <option value="">-- เลือกสินค้า --</option>
+                            {% for p in products %}
+                            <option value="{{ p.id }}" data-price="{{ p.price }}" {% if p.id == item.product_id %}selected{% endif %}>{{ p.code }} - {{ p.name }}</option>
+                            {% endfor %}
+                        </select>
+                        <input type="text" name="item_description" class="form-control mt-1" value="{{ item.description }}" placeholder="รายละเอียด (ถ้าต้องการ)">
+                    </td>
+                    <td>
+                        <input type="number" step="0.01" name="qty" class="form-control qty-input" value="{{ item.qty }}" min="0" required>
+                    </td>
+                    <td>
+                        <input type="number" step="0.01" name="price" class="form-control price-input" value="{{ item.price }}" min="0" required>
+                    </td>
+                    <td>
+                        <input type="number" step="0.01" class="form-control amount-input" value="{{ item.amount }}" readonly>
+                    </td>
+                    <td>
+                        <button type="button" class="btn btn-sm btn-danger remove-row">✕</button>
+                    </td>
+                </tr>
+                {% empty %}
+                <tr class="item-row">
+                    <td>
+                        <select name="product_id" class="form-select product-select" required>
+                            <option value="">-- เลือกสินค้า --</option>
+                            {% for p in products %}
+                            <option value="{{ p.id }}" data-price="{{ p.price }}">{{ p.code }} - {{ p.name }}</option>
+                            {% endfor %}
+                        </select>
+                        <input type="text" name="item_description" class="form-control mt-1" placeholder="รายละเอียด (ถ้าต้องการ)">
+                    </td>
+                    <td>
+                        <input type="number" step="0.01" name="qty" class="form-control qty-input" value="1" min="0" required>
+                    </td>
+                    <td>
+                        <input type="number" step="0.01" name="price" class="form-control price-input" value="0" min="0" required>
+                    </td>
+                    <td>
+                        <input type="number" step="0.01" class="form-control amount-input" value="0" readonly>
+                    </td>
+                    <td>
+                        <button type="button" class="btn btn-sm btn-danger remove-row">✕</button>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+        <button type="button" class="btn btn-sm btn-outline-success mb-3" id="addRowBtn">➕ เพิ่มรายการ</button>
+
+        <!-- Totals -->
+        <div class="row g-3">
+            <div class="col-md-6">
+                <label class="form-label">ส่วนลด</label>
+                <input type="number" step="0.01" name="discount" class="form-control" value="{{ invoice.discount }}" min="0">
+            </div>
+            <div class="col-md-6">
+                <label class="form-label">รวมสุทธิ</label>
+                <input type="number" step="0.01" class="form-control fw-bold" id="totalAmount" value="{{ invoice.total }}" readonly>
+            </div>
+        </div>
+
+        {% with account_fields=sales_form_account_fields %}
+        {% include 'accounting/_account_fields.html' %}
+        {% endwith %}
+
+        <div class="mt-4">
+            <button type="submit" class="btn btn-primary">💾 บันทึกการแก้ไข</button>
+            <a href="{% tenant_url 'accounting:sales_history' %}" class="btn btn-outline-secondary">ยกเลิก</a>
+        </div>
+    </form>
+</div>
+
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+    const itemsTable = document.getElementById('itemsTable');
+    const addRowBtn = document.getElementById('addRowBtn');
+    const tbody = itemsTable.querySelector('tbody');
+
+    function calculateRow(row) {
+        const qty = parseFloat(row.querySelector('.qty-input').value) || 0;
+        const price = parseFloat(row.querySelector('.price-input').value) || 0;
+        const amount = qty * price;
+        row.querySelector('.amount-input').value = amount.toFixed(2);
+        calculateTotal();
+    }
+
+    function calculateTotal() {
+        let subtotal = 0;
+        document.querySelectorAll('.item-row').forEach(row => {
+            subtotal += parseFloat(row.querySelector('.amount-input').value) || 0;
+        });
+        const discount = parseFloat(document.querySelector('input[name="discount"]').value) || 0;
+        const useVat = document.getElementById('useVat').checked;
+        const vatType = document.getElementById('vatType').value;
+        let total = subtotal - discount;
+        let vat = 0;
+        if (useVat) {
+            if (vatType === 'exclusive') {
+                vat = total * 0.07;
+                total = total + vat;
+            } else {  // inclusive
+                vat = total - (total / 1.07);
+                subtotal = total - vat; // Net price excluding VAT
+            }
+        }
+        document.getElementById('totalAmount').value = total.toFixed(2);
+    }
+
+    // Add row
+    addRowBtn.addEventListener('click', function() {
+        const firstRow = tbody.querySelector('.item-row');
+        const newRow = firstRow.cloneNode(true);
+        newRow.querySelectorAll('input').forEach(input => {
+            input.value = input.defaultValue || '';
+        });
+        newRow.querySelector('.product-select').selectedIndex = 0;
+        tbody.appendChild(newRow);
+    });
+
+    // Remove row
+    itemsTable.addEventListener('click', function(e) {
+        if (e.target.classList.contains('remove-row')) {
+            if (tbody.querySelectorAll('.item-row').length > 1) {
+                e.target.closest('.item-row').remove();
+                calculateTotal();
+            }
+        }
+    });
+
+    // Calculate on change
+    itemsTable.addEventListener('input', function(e) {
+        if (e.target.classList.contains('qty-input') || e.target.classList.contains('price-input')) {
+            calculateRow(e.target.closest('.item-row'));
+        }
+    });
+
+    // Auto-fill price when product is selected
+    itemsTable.addEventListener('change', function(e) {
+        if (e.target.classList.contains('product-select')) {
+            const selectedOption = e.target.options[e.target.selectedIndex];
+            const price = selectedOption.getAttribute('data-price');
+            if (price) {
+                e.target.closest('.item-row').querySelector('.price-input').value = price;
+                calculateRow(e.target.closest('.item-row'));
+            }
+        }
+    });
+
+    // Recalculate when VAT or discount changes
+    document.getElementById('useVat').addEventListener('change', calculateTotal);
+    document.getElementById('vatType').addEventListener('change', calculateTotal);
+    document.querySelector('input[name="discount"]').addEventListener('input', calculateTotal);
+});
+</script>
+{% endblock %}

@@ -1,0 +1,528 @@
+from decimal import Decimal
+
+from django.db import transaction
+from django.db.models import Max, Q, Sum
+
+from .models import Account, Invoice, Journal, JournalLine, Payment, Product, Purchase, Receipt
+
+
+def thb(value):
+    amount = value or Decimal('0.00')
+    return f'฿{amount:,.2f}'
+
+
+def resolve_account_code(tenant, preferred_codes, keywords=None, account_types=None, exclude_keywords=None):
+    accounts = Account.objects.filter(tenant=tenant, is_active=True)
+    if account_types:
+        accounts = accounts.filter(type__in=account_types)
+    if exclude_keywords:
+        for word in exclude_keywords:
+            accounts = accounts.exclude(name__icontains=word)
+    if keywords:
+        for keyword in keywords:
+            match = accounts.filter(name__icontains=keyword).order_by('code').first()
+            if match:
+                return match.code
+    for code in preferred_codes:
+        if accounts.filter(code=code).exists():
+            return code
+    if account_types:
+        fallback = accounts.filter(type__in=account_types).order_by('code').first()
+        if fallback:
+            return fallback.code
+    raise ValueError(
+        f'ไม่พบบัญชีที่ใช้ลงรายการ ({", ".join(preferred_codes)}) — กรุณาเพิ่มในผังบัญชีก่อน'
+    )
+
+
+def resolve_cogs_account(tenant):
+    return resolve_account_code(
+        tenant,
+        preferred_codes=['5001', '5100', '5000'],
+        keywords=['ต้นทุนขาย'],
+        account_types=['cogs'],
+    )
+
+
+def resolve_inventory_account(tenant):
+    return resolve_account_code(
+        tenant,
+        preferred_codes=['1301', '1300'],
+        keywords=['สินค้าคงเหลือ', 'inventory'],
+        account_types=['asset'],
+        exclude_keywords=['ลูกหนี้', 'เงินสด', 'ธนาคาร'],
+    )
+
+
+def resolve_labor_expense_account(tenant):
+    return resolve_account_code(
+        tenant,
+        preferred_codes=['6201', '6001'],
+        keywords=['เงินเดือน', 'ค่าแรง'],
+        account_types=['expense'],
+    )
+
+
+def next_no(prefix, model, field_name, tenant=None):
+    qs = model.objects
+    if tenant:
+        qs = qs.filter(tenant=tenant)
+    current = qs.aggregate(value=Max(field_name))['value']
+    if current:
+        digits = ''.join(ch for ch in str(current) if ch.isdigit())
+        seq = int(digits or '0') + 1
+    else:
+        seq = 1
+    return f'{prefix}{seq:05d}'
+
+
+def get_numbering_mode(tenant, doc_key):
+    """doc_key: quotation | invoice | receipt"""
+    from .models import CompanySetting
+    if not tenant:
+        return 'auto'
+    settings_obj = CompanySetting.objects.filter(tenant=tenant).first()
+    if not settings_obj:
+        return 'auto'
+    field = f'{doc_key}_numbering_mode'
+    return getattr(settings_obj, field, 'auto') or 'auto'
+
+
+def resolve_doc_no(prefix, model, field_name, tenant, mode='auto', manual_value=''):
+    """Return document number for auto or manual mode."""
+    if (mode or 'auto') == 'manual':
+        value = (manual_value or '').strip()
+        if not value:
+            raise ValueError('กรุณาระบุเลขที่เอกสาร')
+        qs = model.objects.filter(**{field_name: value})
+        if tenant is not None:
+            qs = qs.filter(tenant=tenant)
+        if qs.exists():
+            raise ValueError(f'เลขที่เอกสาร {value} มีอยู่แล้วในระบบ')
+        return value
+    return next_no(prefix, model, field_name, tenant)
+
+
+@transaction.atomic
+def post_journal(jdate, description, lines, ref_type='manual', ref_id='', fiscal_year=None, tenant=None):
+    from .models import Account, FiscalYear, JobOrder
+    fy = fiscal_year
+    if fy is None:
+        fy = FiscalYear.objects.filter(is_active=True, tenant=tenant).first() if tenant else FiscalYear.objects.filter(is_active=True).first()
+    if fy is not None and (fy.is_closed or fy.year_end_status == 'posted'):
+        raise ValueError(f'ปีงบประมาณ {fy.year_label} ถูกปิดบัญชีแล้ว ไม่สามารถบันทึกรายการเพิ่มได้')
+    entry_no = next_no('JV', Journal, 'entry_no')
+    journal = Journal.objects.create(
+        tenant=tenant,
+        entry_no=entry_no,
+        jdate=jdate,
+        description=description,
+        ref_type=ref_type,
+        ref_id=ref_id,
+        fiscal_year=fy,
+    )
+    journal_lines = []
+    missing = []
+    for line in lines:
+        if len(line) >= 5:
+            account_code, line_desc, debit, credit, job_order_id = line[:5]
+        else:
+            account_code, line_desc, debit, credit = line
+            job_order_id = None
+        try:
+            account = Account.objects.get(code=account_code, tenant=tenant)
+        except Account.DoesNotExist:
+            missing.append(account_code)
+            continue
+        job_order = None
+        if job_order_id:
+            job_order = JobOrder.objects.filter(pk=job_order_id, tenant=tenant).first()
+        journal_lines.append(
+            JournalLine(
+                journal=journal,
+                account=account,
+                description=line_desc or '',
+                debit=Decimal(str(debit or 0)),
+                credit=Decimal(str(credit or 0)),
+                job_order=job_order,
+            )
+        )
+    JournalLine.objects.bulk_create(journal_lines)
+    if missing:
+        raise ValueError(f'ไม่พบบัญชีรหัส: {", ".join(missing)} ใน Chart of Accounts — กรุณาเพิ่มบัญชีก่อนบันทึก')
+    return journal
+
+
+def _fy_filter(qs, fiscal_year, prefix='journal__'):
+    """Filter a JournalLine queryset by fiscal year date range."""
+    if fiscal_year is not None:
+        qs = qs.filter(**{
+            f'{prefix}jdate__gte': fiscal_year.start_date,
+            f'{prefix}jdate__lte': fiscal_year.end_date,
+        })
+    return qs
+
+
+def _tenant_filter(qs, tenant):
+    """Filter queryset by tenant."""
+    if tenant is not None:
+        qs = qs.filter(tenant=tenant)
+    return qs
+
+
+def account_balance(code, fiscal_year=None, tenant=None):
+    try:
+        account = Account.objects.get(code=code, tenant=tenant) if tenant else Account.objects.get(code=code)
+    except Account.DoesNotExist:
+        return Decimal('0.00')
+    child_accounts = Account.objects.filter(parent=code, is_active=True).values_list('code', flat=True)
+    account_codes = [code] + list(child_accounts)
+    qs = JournalLine.objects.filter(account__code__in=account_codes)
+    qs = _fy_filter(qs, fiscal_year)
+    if tenant:
+        qs = qs.filter(journal__tenant=tenant)
+    totals = qs.aggregate(debit=Sum('debit'), credit=Sum('credit'))
+    debit = totals['debit'] or Decimal('0.00')
+    credit = totals['credit'] or Decimal('0.00')
+    return debit - credit if account.normal == 'debit' else credit - debit
+
+
+def get_balances(fiscal_year=None, tenant=None):
+    balances = []
+    accounts = Account.objects.filter(is_active=True)
+    if tenant:
+        accounts = accounts.filter(tenant=tenant)
+    accounts = accounts.order_by('code')
+    for account in accounts:
+        qs = _fy_filter(account.journalline_set.all(), fiscal_year)
+        totals = qs.aggregate(debit=Sum('debit'), credit=Sum('credit'))
+        debit = totals['debit'] or Decimal('0.00')
+        credit = totals['credit'] or Decimal('0.00')
+        balance = debit - credit if account.normal == 'debit' else credit - debit
+        balances.append({
+            'code': account.code,
+            'name': account.name,
+            'type': account.type,
+            'normal': account.normal,
+            'debit': debit,
+            'credit': credit,
+            'balance': balance,
+        })
+    return balances
+
+
+def dashboard_metrics(fiscal_year=None, tenant=None):
+    balances = get_balances(fiscal_year, tenant=tenant)
+    revenue = sum(item['balance'] for item in balances if item['type'] == 'revenue')
+    cogs = sum(item['balance'] for item in balances if item['type'] == 'cogs')
+    expense_total = sum(item['balance'] for item in balances if item['type'] == 'expense')
+    gross_profit = revenue - cogs
+    net_profit = gross_profit - expense_total
+    cash_items = [item for item in balances if item['type'] == 'asset' and item['code'].startswith('11')]
+    cash = sum(item['balance'] for item in cash_items)
+    ar_items = [item for item in balances if item['type'] == 'asset' and item['code'].startswith('12')]
+    ar = sum(item['balance'] for item in ar_items)
+    ap_items = [item for item in balances if item['type'] == 'liability' and item['code'].startswith('21')]
+    ap = sum(item['balance'] for item in ap_items)
+    inv_items = [item for item in balances if item['type'] == 'asset' and item['code'].startswith('13')]
+    inventory = sum(item['balance'] for item in inv_items)
+    return {
+        'cash': cash,
+        'ar': ar,
+        'ap': ap,
+        'inventory': inventory,
+        'revenue': revenue,
+        'cogs': cogs,
+        'gross_profit': gross_profit,
+        'net_profit': net_profit,
+    }
+
+
+def open_invoices():
+    return Invoice.objects.select_related('customer').filter(status='issued').order_by('due_date')
+
+
+def open_purchases():
+    return Purchase.objects.select_related('supplier').filter(status='issued').order_by('due_date')
+
+
+def is_tenant_admin_user(user, tenant=None):
+    if not user or not getattr(user, 'is_authenticated', False):
+        return False
+    if user.is_superuser:
+        return True
+    profile = getattr(user, 'profile', None)
+    if profile is None:
+        return False
+    if tenant is not None and profile.tenant_id and profile.tenant_id != tenant.id:
+        return False
+    return bool(profile.is_tenant_admin)
+
+
+def resolve_retained_earnings_account(tenant):
+    return resolve_account_code(
+        tenant,
+        preferred_codes=['3002'],
+        keywords=['กำไรสะสม', 'retained earnings'],
+        account_types=['equity'],
+    )
+
+
+def _postable_accounts(tenant, account_types=None):
+    accounts = Account.objects.filter(tenant=tenant, is_active=True).order_by('code')
+    if account_types:
+        accounts = accounts.filter(type__in=account_types)
+    parent_codes = set(accounts.exclude(parent='').values_list('parent', flat=True))
+    return [acc for acc in accounts if acc.code not in parent_codes]
+
+
+def prepare_year_end_close(tenant, fiscal_year):
+    """Compute year-end closing preview for a fiscal year."""
+    balances = get_balances(fiscal_year, tenant=tenant)
+    retained_code = resolve_retained_earnings_account(tenant)
+    pl_types = {'revenue', 'cogs', 'expense'}
+    bs_types = {'asset', 'liability', 'equity'}
+    account_map = {
+        acc.code: acc
+        for acc in Account.objects.filter(tenant=tenant, is_active=True)
+    }
+
+    closing_lines = []
+    revenue_total = Decimal('0.00')
+    cogs_total = Decimal('0.00')
+    expense_total = Decimal('0.00')
+
+    for item in balances:
+        balance = Decimal(item['balance'] or 0)
+        if balance == 0 or item['type'] not in pl_types:
+            continue
+        if item['type'] == 'revenue':
+            revenue_total += balance
+            closing_lines.append({
+                'code': item['code'],
+                'name': item['name'],
+                'type': item['type'],
+                'debit': balance,
+                'credit': Decimal('0.00'),
+                'note': 'ปิดบัญชีรายได้',
+            })
+        else:
+            if item['type'] == 'cogs':
+                cogs_total += balance
+            else:
+                expense_total += balance
+            closing_lines.append({
+                'code': item['code'],
+                'name': item['name'],
+                'type': item['type'],
+                'debit': Decimal('0.00'),
+                'credit': balance,
+                'note': 'ปิดบัญชีค่าใช้จ่าย/ต้นทุน',
+            })
+
+    net_profit = (revenue_total - cogs_total - expense_total).quantize(Decimal('0.01'))
+    if net_profit > 0:
+        closing_lines.append({
+            'code': retained_code,
+            'name': 'กำไรสะสม',
+            'type': 'equity',
+            'debit': Decimal('0.00'),
+            'credit': net_profit,
+            'note': 'โอนกำไรสุทธิเข้ากำไรสะสม',
+        })
+    elif net_profit < 0:
+        loss = abs(net_profit)
+        closing_lines.append({
+            'code': retained_code,
+            'name': 'กำไรสะสม',
+            'type': 'equity',
+            'debit': loss,
+            'credit': Decimal('0.00'),
+            'note': 'โอนขาดทุนสุทธิหักกำไรสะสม',
+        })
+
+    # Estimated BS carry-forward after closing P&L into RE
+    # ending = opening_balance + FY movement (+ net profit into RE)
+    parent_codes = set(
+        Account.objects.filter(tenant=tenant, is_active=True)
+        .exclude(parent='')
+        .values_list('parent', flat=True)
+    )
+    carry_rows = []
+    for item in balances:
+        if item['type'] not in bs_types:
+            continue
+        if item['code'] in parent_codes:
+            continue
+        account = account_map.get(item['code'])
+        opening = Decimal(account.opening_balance if account else 0)
+        ending = (opening + Decimal(item['balance'] or 0)).quantize(Decimal('0.01'))
+        if item['code'] == retained_code:
+            ending = (ending + net_profit).quantize(Decimal('0.01'))
+        if ending == 0:
+            continue
+        carry_rows.append({
+            'code': item['code'],
+            'name': item['name'],
+            'type': item['type'],
+            'normal': item['normal'],
+            'ending_balance': ending,
+        })
+
+    return {
+        'fiscal_year': fiscal_year,
+        'retained_earnings_code': retained_code,
+        'revenue_total': revenue_total,
+        'cogs_total': cogs_total,
+        'expense_total': expense_total,
+        'net_profit': net_profit,
+        'closing_lines': closing_lines,
+        'carry_rows': carry_rows,
+        'can_close': True,
+    }
+
+
+@transaction.atomic
+def post_year_end_close(tenant, fiscal_year, next_fiscal_year, user):
+    """
+    Post year-end closing:
+    1) Close revenue/cogs/expense into retained earnings
+    2) Carry BS balances into next fiscal year as opening journal
+    3) Update Account.opening_balance and lock the closed year
+    """
+    if fiscal_year.is_closed or fiscal_year.year_end_status == 'posted':
+        raise ValueError(f'ปีงบประมาณ {fiscal_year.year_label} ปิดบัญชีไปแล้ว')
+    if next_fiscal_year.tenant_id != tenant.id or fiscal_year.tenant_id != tenant.id:
+        raise ValueError('ปีงบประมาณไม่ตรงกับ tenant')
+    if next_fiscal_year.id == fiscal_year.id:
+        raise ValueError('ปีงบประมาณถัดไปต้องไม่ใช่ปีเดียวกับปีที่ปิด')
+    if next_fiscal_year.start_date <= fiscal_year.end_date:
+        raise ValueError('วันเริ่มต้นของปีถัดไปต้องอยู่หลังวันสิ้นสุดปีที่ปิด')
+
+    preview = prepare_year_end_close(tenant, fiscal_year)
+    closing_payload = []
+    for row in preview['closing_lines']:
+        closing_payload.append((
+            row['code'],
+            row['note'],
+            row['debit'],
+            row['credit'],
+        ))
+    if not closing_payload and not preview['carry_rows']:
+        raise ValueError('ไม่มีรายการที่ต้องปิดบัญชีหรือยกยอด')
+
+    closing_journal = None
+    if closing_payload:
+        # Allow posting into the year being closed even if pending; unlock briefly by using fiscal_year before lock.
+        closing_journal = _post_journal_allowing_closed_year(
+            fiscal_year.end_date,
+            f'ปิดบัญชีสิ้นปี {fiscal_year.year_label} — โอนกำไรสุทธิเข้ากำไรสะสม',
+            closing_payload,
+            'year_end_closing',
+            str(fiscal_year.id),
+            fiscal_year=fiscal_year,
+            tenant=tenant,
+        )
+
+    opening_payload = []
+    for row in preview['carry_rows']:
+        bal = Decimal(row['ending_balance'])
+        if row['normal'] == 'debit':
+            debit, credit = (bal if bal >= 0 else Decimal('0.00'), abs(bal) if bal < 0 else Decimal('0.00'))
+        else:
+            credit, debit = (bal if bal >= 0 else Decimal('0.00'), abs(bal) if bal < 0 else Decimal('0.00'))
+        if debit == 0 and credit == 0:
+            continue
+        opening_payload.append((
+            row['code'],
+            f'ยกยอดจากปี {fiscal_year.year_label}',
+            debit,
+            credit,
+        ))
+
+    opening_journal = None
+    if opening_payload:
+        opening_journal = post_journal(
+            next_fiscal_year.start_date,
+            f'ยกยอดต้นงวดจากปี {fiscal_year.year_label}',
+            opening_payload,
+            'year_end_opening',
+            str(fiscal_year.id),
+            fiscal_year=next_fiscal_year,
+            tenant=tenant,
+        )
+
+    # Opening amounts live in the opening journal; clear chart opening balances to avoid double-count.
+    Account.objects.filter(tenant=tenant).update(opening_balance=Decimal('0.00'))
+
+    from django.utils import timezone
+    FiscalYear.objects.filter(tenant=tenant).update(is_active=False)
+    next_fiscal_year.is_active = True
+    next_fiscal_year.save(update_fields=['is_active'])
+
+    fiscal_year.is_closed = True
+    fiscal_year.is_active = False
+    fiscal_year.year_end_status = 'posted'
+    fiscal_year.closing_journal = closing_journal
+    fiscal_year.opening_journal = opening_journal
+    fiscal_year.next_fiscal_year = next_fiscal_year
+    fiscal_year.net_profit_carried = preview['net_profit']
+    fiscal_year.closed_at = timezone.now()
+    fiscal_year.closed_by = user
+    fiscal_year.approved_at = timezone.now()
+    fiscal_year.approved_by = user
+    fiscal_year.save()
+
+    return {
+        'closing_journal': closing_journal,
+        'opening_journal': opening_journal,
+        'net_profit': preview['net_profit'],
+        'next_fiscal_year': next_fiscal_year,
+        'preview': preview,
+    }
+
+
+@transaction.atomic
+def _post_journal_allowing_closed_year(jdate, description, lines, ref_type, ref_id, fiscal_year, tenant):
+    """Internal helper used only while finalizing year-end before the year is marked closed."""
+    from .models import Account, JobOrder
+    entry_no = next_no('JV', Journal, 'entry_no', tenant)
+    journal = Journal.objects.create(
+        tenant=tenant,
+        entry_no=entry_no,
+        jdate=jdate,
+        description=description,
+        ref_type=ref_type,
+        ref_id=ref_id,
+        fiscal_year=fiscal_year,
+    )
+    journal_lines = []
+    missing = []
+    for line in lines:
+        if len(line) >= 5:
+            account_code, line_desc, debit, credit, job_order_id = line[:5]
+        else:
+            account_code, line_desc, debit, credit = line
+            job_order_id = None
+        try:
+            account = Account.objects.get(code=account_code, tenant=tenant)
+        except Account.DoesNotExist:
+            missing.append(account_code)
+            continue
+        job_order = None
+        if job_order_id:
+            job_order = JobOrder.objects.filter(pk=job_order_id, tenant=tenant).first()
+        journal_lines.append(
+            JournalLine(
+                journal=journal,
+                account=account,
+                description=line_desc or '',
+                debit=Decimal(str(debit or 0)),
+                credit=Decimal(str(credit or 0)),
+                job_order=job_order,
+            )
+        )
+    JournalLine.objects.bulk_create(journal_lines)
+    if missing:
+        raise ValueError(f'ไม่พบบัญชีรหัส: {", ".join(missing)} ใน Chart of Accounts — กรุณาเพิ่มบัญชีก่อนบันทึก')
+    return journal

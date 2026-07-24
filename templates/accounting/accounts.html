@@ -1,0 +1,826 @@
+{% extends 'accounting/base.html' %}
+{% load accounting_extras %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+    <h1 class="mb-0">📚 ผังบัญชี</h1>
+    <div class="d-flex gap-2">
+        {% if not has_accounts %}
+        <form method="post">
+            {% csrf_token %}
+            <input type="hidden" name="action" value="seed_accounts">
+            <button type="submit" class="btn btn-success">📋 โหลดผังบัญชีมาตรฐานไทย</button>
+        </form>
+        {% endif %}
+        <a href="{% tenant_url 'accounting:export_chart_of_accounts_template' %}" class="btn btn-outline-success">⬇️ Template Import</a>
+        <a href="{% tenant_url 'accounting:export_chart_of_accounts' %}" class="btn btn-outline-dark">📤 Export ผังบัญชี</a>
+        <button type="button" class="btn btn-outline-primary" data-bs-toggle="modal" data-bs-target="#importAccountsModal">⬆️ Import ผังบัญชี</button>
+        {% if request.user.is_superuser %}
+        <button type="button" class="btn btn-outline-danger" data-bs-toggle="modal" data-bs-target="#resetAllTransactionsModal">⚠️ ล้างทุกรายการ</button>
+        {% endif %}
+        <button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#addAccountModal">เพิ่มบัญชีใหม่</button>
+    </div>
+</div>
+<ul class="nav nav-tabs mb-3" id="accountsPageTabs" role="tablist">
+    <li class="nav-item" role="presentation">
+        <button class="nav-link {% if active_tab != 'chart_files' %}active{% endif %}" id="accounts-list-tab" data-bs-toggle="tab" data-bs-target="#accounts-list-pane" type="button" role="tab" aria-controls="accounts-list-pane" aria-selected="{% if active_tab != 'chart_files' %}true{% else %}false{% endif %}">รายการบัญชี</button>
+    </li>
+    <li class="nav-item" role="presentation">
+        <button class="nav-link {% if active_tab == 'chart_files' %}active{% endif %}" id="chart-files-tab" data-bs-toggle="tab" data-bs-target="#chart-files-pane" type="button" role="tab" aria-controls="chart-files-pane" aria-selected="{% if active_tab == 'chart_files' %}true{% else %}false{% endif %}">ไฟล์ผังบัญชี</button>
+    </li>
+</ul>
+<div class="tab-content">
+    <div class="tab-pane fade {% if active_tab != 'chart_files' %}show active{% endif %}" id="accounts-list-pane" role="tabpanel" aria-labelledby="accounts-list-tab" tabindex="0">
+    <div class="panel">
+        <div class="d-flex justify-content-between align-items-center mb-2 flex-wrap gap-2">
+            <h3 class="mb-0">รายการบัญชี</h3>
+            <div class="d-flex gap-2 flex-wrap">
+                <button type="submit" class="btn btn-outline-danger btn-sm" form="accounts-bulk-form"
+                        name="action" value="export_selected_ledgers_pdf">
+                    🖨️ พิมพ์ PDF สมุดบัญชีที่เลือก
+                </button>
+                <button type="submit" class="btn btn-outline-success btn-sm" form="accounts-bulk-form"
+                        name="action" value="export_selected_ledgers_excel">
+                    📊 พิมพ์ Excel สมุดบัญชีที่เลือก
+                </button>
+                {% if request.user.is_superuser %}
+                <button type="submit" class="btn btn-outline-danger btn-sm" form="accounts-bulk-form"
+                        name="action" value="bulk_delete_accounts"
+                        onclick="return confirm('ยืนยันลบบัญชีที่เลือก? ถ้าเลือกทั้งหมด จะลบผังบัญชีทั้งหมดที่ไม่มีรายการใช้งานอยู่');">
+                    🗑️ ลบบัญชีที่เลือก
+                </button>
+                {% endif %}
+            </div>
+        </div>
+<div class="mb-2 text-muted small">
+    {% if current_fy_for_budget %}📅 งบประมาณ: {{ current_fy_for_budget.year_label }}{% else %}<span class="text-warning">⚠️ ยังไม่มีปีงบประมาณ</span>{% endif %}
+</div>
+        <form method="post" id="accounts-bulk-form">
+            {% csrf_token %}
+        <table class="table table-striped table-hover align-middle">
+            <thead><tr><th style="width:42px;"><input type="checkbox" class="form-check-input" id="selectAllAccounts"></th><th>รหัส</th><th>บัญชีคุม</th><th>ชื่อบัญชี</th><th>ประเภท</th><th>ยอดยกมา</th><th>ยอดคงเหลือ</th><th class="text-end text-success">งบประมาณ</th><th></th></tr></thead>
+            <tbody>
+            {% for row in account_rows %}
+                <tr{% if selected_account and selected_account.code == row.account.code %} class="table-primary"{% endif %}>
+                    <td><input type="checkbox" class="form-check-input account-select" name="selected_accounts" value="{{ row.account.code }}"></td>
+                    <td>{{ row.account.code }}</td>
+                    <td>{% if row.account.parent %}{{ row.account.parent }}{% else %}<span class="text-muted">—</span>{% endif %}</td>
+                    <td>{{ row.account.name }}</td>
+                    <td>{{ row.account.get_type_display }}</td>
+                    <td>{{ row.account.opening_balance|currency }}</td>
+                    <td>{{ row.balance|currency }}</td>
+                    <td class="text-end">
+                        {% if row.account.type in 'revenue,cogs,expense' %}
+                            <span class="{% if row.budget %}fw-semibold text-success{% else %}text-muted{% endif %}">
+                                {% if row.budget %}{{ row.budget|currency }}{% else %}—{% endif %}
+                            </span>
+                        {% else %}—{% endif %}
+                    </td>
+                    <td>
+                        <div class="d-flex gap-1">
+                            <button type="button" class="btn btn-sm btn-outline-warning" data-bs-toggle="modal" data-bs-target="#openingBalanceModal"
+                                    data-code="{{ row.account.code }}" data-name="{{ row.account.name }}" data-balance="{{ row.account.opening_balance }}">
+                                💰 ยอดยกมา
+                            </button>
+                            <button type="button" class="btn btn-sm btn-outline-info" data-bs-toggle="modal" data-bs-target="#adjustBalanceModal"
+                                    data-code="{{ row.account.code }}" data-name="{{ row.account.name }}" data-opening="{{ row.account.opening_balance }}" data-current="{{ row.balance }}">
+                                ⚖️ ปรับยอด
+                            </button>
+                            {% if row.account.type == 'revenue' or row.account.type == 'cogs' or row.account.type == 'expense' %}
+                            <button type="button" class="btn btn-sm btn-outline-success" data-bs-toggle="modal" data-bs-target="#budgetModal"
+                                    data-code="{{ row.account.code }}" data-name="{{ row.account.name }}" data-budget="{{ row.budget }}">
+                                🎯 งบประมาณ
+                            </button>
+                            {% endif %}
+                            <a class="btn btn-sm btn-outline-secondary" href="?account={{ row.account.code }}">ดูสมุดบัญชี</a>
+                            <button type="button" class="btn btn-sm btn-outline-primary" data-bs-toggle="modal" data-bs-target="#editAccountModal"
+                                    data-code="{{ row.account.code }}" data-name="{{ row.account.name }}" data-type="{{ row.account.type }}"
+                                    data-normal="{{ row.account.normal }}" data-parent="{{ row.account.parent }}"
+                                    data-active="{% if row.account.is_active %}true{% else %}false{% endif %}">
+                                แก้ไข
+                            </button>
+                            {% if request.user.is_superuser %}
+                                <button type="button" class="btn btn-sm btn-outline-danger" data-bs-toggle="modal" data-bs-target="#deleteAccountModal"
+                                        data-code="{{ row.account.code }}" data-name="{{ row.account.name }}">
+                                    ลบ
+                                </button>
+                            {% endif %}
+                        </div>
+                    </td>
+                </tr>
+            {% endfor %}
+            </tbody>
+        </table>
+        </form>
+    </div>
+    </div>
+    <div class="tab-pane fade {% if active_tab == 'chart_files' %}show active{% endif %}" id="chart-files-pane" role="tabpanel" aria-labelledby="chart-files-tab" tabindex="0">
+        <div class="panel">
+            <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+                <div>
+                    <h3 class="mb-1">จัดการไฟล์ผังบัญชี</h3>
+                    <div class="text-muted small">เพิ่ม แก้ไข ลบไฟล์ผังบัญชีที่เก็บไว้ในระบบ แล้วเลือกใช้กับบริษัทปัจจุบันได้</div>
+                </div>
+                <button type="button" class="btn btn-outline-primary btn-sm" id="addChartFileRow">+ เพิ่มแถวบัญชี</button>
+            </div>
+            {% if chart_change_locked %}
+            <div class="alert alert-warning">
+                ไม่สามารถเปลี่ยนผังบัญชีได้ เนื่องจากมีบัญชีที่มียอดคงเหลืออยู่
+                {% for item in chart_change_blockers|slice:":5" %}
+                    <span class="badge text-bg-warning">{{ item.code }} {{ item.name }}</span>
+                {% endfor %}
+                {% if chart_change_blockers|length > 5 %}
+                    <span class="text-muted">และอีก {{ chart_change_blockers|length|add:"-5" }} บัญชี</span>
+                {% endif %}
+                <div class="small mt-1">กรุณาล้าง/ปรับยอดให้เป็นศูนย์ก่อนใช้ผังบัญชีอื่น</div>
+            </div>
+            {% endif %}
+
+            <div class="row g-3 mb-3">
+                <div class="col-lg-5">
+                    <form method="get" class="d-flex gap-2" data-loading-message="กำลังเปิดไฟล์ผังบัญชี...">
+                        <input type="hidden" name="tab" value="chart_files">
+                        <select name="chart_file" class="form-select" {% if not chart_account_files %}disabled{% endif %}>
+                            {% for chart_file in chart_account_files %}
+                            <option value="{{ chart_file.name }}" {% if chart_file.name == edit_chart_file %}selected{% endif %}>
+                                {{ chart_file.name }} ({{ chart_file.size|filesizeformat }})
+                            </option>
+                            {% endfor %}
+                        </select>
+                        <button type="submit" class="btn btn-outline-secondary" {% if not chart_account_files %}disabled{% endif %}>เปิด</button>
+                    </form>
+                </div>
+                <div class="col-lg-4">
+                    <form method="post" class="d-flex gap-2" data-loading-message="กำลังสร้างไฟล์ผังบัญชี...">
+                        {% csrf_token %}
+                        <input type="hidden" name="action" value="create_chart_of_accounts_file">
+                        <input type="text" name="new_chart_filename" class="form-control" placeholder="new_chart.csv หรือ new_chart.xlsx" required>
+                        <button type="submit" class="btn btn-success">สร้างไฟล์</button>
+                    </form>
+                </div>
+                <div class="col-lg-3">
+                    <form method="post" enctype="multipart/form-data" data-loading-message="กำลังอัปโหลดไฟล์ผังบัญชี...">
+                        {% csrf_token %}
+                        <input type="hidden" name="action" value="upload_chart_of_accounts">
+                        <div class="input-group">
+                            <input type="file" name="chart_file" class="form-control" accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" required>
+                            <button type="submit" class="btn btn-outline-primary">อัปโหลด</button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+
+            {% if chart_file_error %}
+            <div class="alert alert-danger">{{ chart_file_error }}</div>
+            {% endif %}
+
+            {% if edit_chart_file and not chart_file_error %}
+            <div class="d-flex justify-content-between align-items-center mb-2 flex-wrap gap-2">
+                <div class="fw-semibold">กำลังแก้ไข: <code>{{ edit_chart_file }}</code></div>
+                <div class="d-flex gap-2">
+                    <form method="post" data-loading-message="กำลังใช้ไฟล์ผังบัญชีนี้...">
+                        {% csrf_token %}
+                        <input type="hidden" name="action" value="import_chart_of_accounts">
+                        <input type="hidden" name="chart_filename" value="{{ edit_chart_file }}">
+                        <button type="submit" class="btn btn-primary btn-sm" {% if chart_change_locked %}disabled{% endif %}>ใช้ไฟล์นี้</button>
+                    </form>
+                    <form method="post" data-loading-message="กำลังลบไฟล์ผังบัญชี..." onsubmit="return confirm('ยืนยันลบไฟล์ผังบัญชี {{ edit_chart_file }} ?');">
+                        {% csrf_token %}
+                        <input type="hidden" name="action" value="delete_chart_of_accounts_file">
+                        <input type="hidden" name="chart_filename" value="{{ edit_chart_file }}">
+                        <button type="submit" class="btn btn-outline-danger btn-sm">ลบไฟล์</button>
+                    </form>
+                </div>
+            </div>
+            <form method="post" id="chart-file-editor-form" data-loading-message="กำลังบันทึกไฟล์ผังบัญชี...">
+                {% csrf_token %}
+                <input type="hidden" name="action" value="save_chart_of_accounts_file">
+                <input type="hidden" name="chart_filename" value="{{ edit_chart_file }}">
+                <div class="table-responsive">
+                    <table class="table table-sm table-striped align-middle" id="chartFileEditorTable">
+                        <thead>
+                            <tr>
+                                <th>รหัส</th>
+                                <th>ชื่อบัญชี</th>
+                                <th>ประเภท</th>
+                                <th>ด้านปกติ</th>
+                                <th>บัญชีคุม</th>
+                                <th>ยอดยกมา</th>
+                                <th>ใช้งาน</th>
+                                <th></th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for chart_row in chart_file_rows %}
+                            <tr>
+                                <td><input type="text" name="chart_code" class="form-control form-control-sm" value="{{ chart_row.code }}" required></td>
+                                <td><input type="text" name="chart_name" class="form-control form-control-sm" value="{{ chart_row.name }}" required></td>
+                                <td>
+                                    <select name="chart_type" class="form-select form-select-sm chart-type-select" required>
+                                        {% for value, label in account_type_options %}
+                                        <option value="{{ value }}" {% if chart_row.type == value %}selected{% endif %}>{{ label }}</option>
+                                        {% endfor %}
+                                    </select>
+                                </td>
+                                <td>
+                                    <select name="chart_normal" class="form-select form-select-sm chart-normal-select" required>
+                                        {% for value, label in normal_side_options %}
+                                        <option value="{{ value }}" {% if chart_row.normal == value %}selected{% endif %}>{{ label }}</option>
+                                        {% endfor %}
+                                    </select>
+                                </td>
+                                <td><input type="text" name="chart_parent" class="form-control form-control-sm" value="{{ chart_row.parent }}"></td>
+                                <td><input type="number" step="0.01" name="chart_opening_balance" class="form-control form-control-sm" value="{{ chart_row.opening_balance }}"></td>
+                                <td>
+                                    <select name="chart_is_active" class="form-select form-select-sm">
+                                        <option value="TRUE" {% if chart_row.is_active == 'TRUE' %}selected{% endif %}>ใช้งาน</option>
+                                        <option value="FALSE" {% if chart_row.is_active == 'FALSE' %}selected{% endif %}>ไม่ใช้งาน</option>
+                                    </select>
+                                </td>
+                                <td><button type="button" class="btn btn-outline-danger btn-sm remove-chart-file-row">ลบ</button></td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+                <template id="chartFileRowTemplate">
+                    <tr>
+                        <td><input type="text" name="chart_code" class="form-control form-control-sm" required></td>
+                        <td><input type="text" name="chart_name" class="form-control form-control-sm" required></td>
+                        <td>
+                            <select name="chart_type" class="form-select form-select-sm chart-type-select" required>
+                                {% for value, label in account_type_options %}
+                                <option value="{{ value }}">{{ label }}</option>
+                                {% endfor %}
+                            </select>
+                        </td>
+                        <td>
+                            <select name="chart_normal" class="form-select form-select-sm chart-normal-select" required>
+                                {% for value, label in normal_side_options %}
+                                <option value="{{ value }}">{{ label }}</option>
+                                {% endfor %}
+                            </select>
+                        </td>
+                        <td><input type="text" name="chart_parent" class="form-control form-control-sm"></td>
+                        <td><input type="number" step="0.01" name="chart_opening_balance" class="form-control form-control-sm" value="0.00"></td>
+                        <td>
+                            <select name="chart_is_active" class="form-select form-select-sm">
+                                <option value="TRUE" selected>ใช้งาน</option>
+                                <option value="FALSE">ไม่ใช้งาน</option>
+                            </select>
+                        </td>
+                        <td><button type="button" class="btn btn-outline-danger btn-sm remove-chart-file-row">ลบ</button></td>
+                    </tr>
+                </template>
+                <div class="d-flex justify-content-end gap-2">
+                    <button type="button" class="btn btn-outline-primary" id="addChartFileRowBottom">+ เพิ่มแถวบัญชี</button>
+                    <button type="submit" class="btn btn-success">บันทึกไฟล์</button>
+                </div>
+            </form>
+            {% else %}
+            <div class="alert alert-info mb-0">ยังไม่มีไฟล์ผังบัญชี เลือกสร้างไฟล์ใหม่หรืออัปโหลดไฟล์ก่อน</div>
+            {% endif %}
+        </div>
+    </div>
+</div>
+<div class="modal fade" id="addAccountModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title">เพิ่มบัญชีใหม่</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <form method="post" id="add-account-form">
+                    {% csrf_token %}
+                    <div class="row g-3">
+                        <div class="col-md-6">
+                            <label class="form-label" for="id_code">รหัสบัญชี (Code)</label>
+                            {{ form.code }}
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label" for="id_name">ชื่อบัญชี (Name)</label>
+                            {{ form.name }}
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label" for="id_type">ประเภทบัญชี (Type)</label>
+                            {{ form.type }}
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label" for="id_normal">ชนิด (Normal)</label>
+                            {{ form.normal }}
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label" for="id_parent">บัญชีหลัก (Parent)</label>
+                            <select name="parent" id="id_parent" class="form-select">
+                                <option value="">-- ไม่ระบุ (อัตโนมัติ) --</option>
+                                {% for acc in accounts %}
+                                <option value="{{ acc.code }}">{{ acc.code }} - {{ acc.name }}</option>
+                                {% endfor %}
+                            </select>
+                            <small class="text-muted">เว้นว่างเพื่อให้ระบบกำหนดอัตโนมัติ (เลขแรก + 000)</small>
+                        </div>
+                    </div>
+                </form>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">ยกเลิก</button>
+                <button type="submit" class="btn btn-primary" form="add-account-form">เพิ่มบัญชี</button>
+            </div>
+        </div>
+    </div>
+</div>
+<div class="modal fade" id="editAccountModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header bg-primary text-white">
+                <h5 class="modal-title">แก้ไขบัญชี</h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <form method="post" id="edit-account-form">
+                {% csrf_token %}
+                <input type="hidden" name="action" value="edit_account">
+                <input type="hidden" name="original_code" id="editOriginalCode">
+                <div class="modal-body">
+                    <div class="row g-3">
+                        <div class="col-md-6">
+                            <label class="form-label">รหัสบัญชี (Code)</label>
+                            <input type="text" name="code" id="editCode" class="form-control" required>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label">ชื่อบัญชี (Name)</label>
+                            <input type="text" name="name" id="editName" class="form-control" required>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label">ประเภทบัญชี (Type)</label>
+                            <select name="type" id="editType" class="form-select">
+                                <option value="asset">สินทรัพย์</option>
+                                <option value="liability">หนี้สิน</option>
+                                <option value="equity">ส่วนของผู้ถือหุ้น</option>
+                                <option value="revenue">รายได้</option>
+                                <option value="cogs">ต้นทุนขาย</option>
+                                <option value="expense">ค่าใช้จ่าย</option>
+                            </select>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label">ชนิด (Normal)</label>
+                            <select name="normal" id="editNormal" class="form-select">
+                                <option value="debit">เดบิต</option>
+                                <option value="credit">เครดิต</option>
+                            </select>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label">บัญชีหลัก (Parent)</label>
+                            <select name="parent" id="editParent" class="form-select">
+                                <option value="">-- ไม่ระบุ --</option>
+                                {% for acc in accounts %}
+                                <option value="{{ acc.code }}">{{ acc.code }} - {{ acc.name }}</option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                        <div class="col-md-6 d-flex align-items-end">
+                            <div class="form-check">
+                                <input type="checkbox" name="is_active" id="editIsActive" class="form-check-input">
+                                <label class="form-check-label" for="editIsActive">ใช้งาน</label>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">ยกเลิก</button>
+                    <button type="submit" class="btn btn-primary">บันทึกการแก้ไข</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+<div class="modal fade" id="deleteAccountModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header bg-danger text-white">
+                <h5 class="modal-title">ลบบัญชี</h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <form method="post">
+                {% csrf_token %}
+                <input type="hidden" name="action" value="delete_account">
+                <input type="hidden" name="account_code" id="deleteAccountCode">
+                <div class="modal-body">
+                    <div class="alert alert-warning">
+                        ระบบจะไม่อนุญาตให้ลบบัญชีที่มีรายการบัญชีหรือมีบัญชีย่อยอยู่
+                    </div>
+                    ยืนยันลบบัญชี <strong id="deleteAccountName"></strong> ?
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">ยกเลิก</button>
+                    <button type="submit" class="btn btn-danger">ลบบัญชี</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+<div class="modal fade" id="importAccountsModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header bg-primary text-white">
+                <h5 class="modal-title">⬆️ Import ผังบัญชี</h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <div class="alert alert-info small">
+                    เก็บไฟล์ผังบัญชีไว้ในระบบเป็น <strong>CSV หรือ Excel</strong> แล้วเลือกไฟล์ที่ต้องการใช้กับบริษัทปัจจุบัน
+                    โดยต้องมีคอลัมน์ <strong>code, name, type</strong> เป็นอย่างน้อย
+                    หรือใช้ไฟล์รูปแบบ SPK ที่มีหัวตาราง <strong>เลขที่บัญชี, ชื่อบัญชี, หมวด, บัญชีคุม</strong> ได้
+                </div>
+                <div class="alert alert-warning small">
+                    Financial statement จะจัดกลุ่มตาม <strong>type</strong> ของบัญชีที่ import
+                    แต่รายการอัตโนมัติบางส่วนยังใช้รหัสบัญชีหลัก เช่น 1100, 1110, 1200, 2101, 4100
+                    จึงควรมีรหัสเหล่านี้หรือปรับ mapping เพิ่มเติมก่อนใช้งานจริง
+                </div>
+                {% if selected_chart_file %}
+                <div class="alert alert-success small">
+                    ผังบัญชีที่ใช้ล่าสุด: <strong>{{ selected_chart_file }}</strong>
+                </div>
+                {% endif %}
+                {% if chart_change_locked %}
+                <div class="alert alert-warning small">
+                    ไม่สามารถเปลี่ยนผังบัญชีได้ เนื่องจากมีบัญชีที่มียอดคงเหลืออยู่ กรุณาล้าง/ปรับยอดให้เป็นศูนย์ก่อน
+                </div>
+                {% endif %}
+                <form method="post" id="apply-chart-of-accounts-form" data-loading-message="กำลังใช้ผังบัญชีที่เลือก...">
+                    {% csrf_token %}
+                    <input type="hidden" name="action" value="import_chart_of_accounts">
+                    <div class="mb-3">
+                        <label class="form-label fw-semibold">เลือกไฟล์ผังบัญชีจากระบบ</label>
+                        <select name="chart_filename" class="form-select" {% if not chart_account_files %}disabled{% endif %} required>
+                            <option value="">-- เลือกไฟล์ผังบัญชี --</option>
+                            {% for chart_file in chart_account_files %}
+                            <option value="{{ chart_file.name }}" {% if chart_file.name == selected_chart_file %}selected{% endif %}>
+                                {{ chart_file.name }} ({{ chart_file.size|filesizeformat }})
+                            </option>
+                            {% endfor %}
+                        </select>
+                        {% if not chart_account_files %}
+                        <div class="small text-muted mt-1">ยังไม่มีไฟล์ผังบัญชีในระบบ กรุณาอัปโหลดไฟล์ก่อน</div>
+                        {% endif %}
+                    </div>
+                </form>
+                <hr>
+                <form method="post" enctype="multipart/form-data" id="upload-chart-of-accounts-form" data-loading-message="กำลังบันทึกไฟล์ผังบัญชีเข้าระบบ...">
+                    {% csrf_token %}
+                    <input type="hidden" name="action" value="upload_chart_of_accounts">
+                    <div class="mb-3">
+                        <label class="form-label fw-semibold">อัปโหลดไฟล์ผังบัญชีเข้าเก็บในระบบ (.csv, .xlsx)</label>
+                        <input type="file" name="chart_file" class="form-control" accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" required>
+                    </div>
+                </form>
+                <div class="small text-muted">
+                    เมื่อใช้ไฟล์ที่เลือก ถ้ารหัสบัญชีซ้ำกับของเดิม ระบบจะอัปเดตชื่อ ประเภท ด้านปกติ บัญชีคุม ยอดยกมา และสถานะใช้งาน
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">ยกเลิก</button>
+                <button type="submit" class="btn btn-outline-primary" form="upload-chart-of-accounts-form">บันทึกไฟล์เข้าระบบ</button>
+                <button type="submit" class="btn btn-primary" form="apply-chart-of-accounts-form" {% if not chart_account_files or chart_change_locked %}disabled{% endif %}>ใช้ผังบัญชีที่เลือก</button>
+            </div>
+        </div>
+    </div>
+</div>
+<div class="modal fade" id="openingBalanceModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title">💰 ตั้งยอดยกมา</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <form method="post" id="opening-balance-form">
+                {% csrf_token %}
+                <input type="hidden" name="action" value="set_opening_balance">
+                <input type="hidden" name="account_code" id="obAccountCode">
+                <div class="modal-body">
+                    <div class="mb-3">
+                        <label class="form-label">บัญชี</label>
+                        <input type="text" class="form-control" id="obAccountName" readonly>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">ยอดยกมา (บาท)</label>
+                        <input type="number" step="0.01" name="opening_balance" id="obBalance" class="form-control" required>
+                        <small class="text-muted">ค่าบวกสำหรับเดบิต/สินทรัพย์, ค่าลบสำหรับเครดิต/หนี้สิน</small>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">ยกเลิก</button>
+                    <button type="submit" class="btn btn-warning">บันทึก</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+<div class="modal fade" id="adjustBalanceModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title">⚖️ ปรับยอดคงเหลือ</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <form method="post" id="adjust-balance-form">
+                {% csrf_token %}
+                <input type="hidden" name="action" value="adjust_balance">
+                <input type="hidden" name="account_code" id="adjAccountCode">
+                <div class="modal-body">
+                    <div class="mb-3">
+                        <label class="form-label">บัญชี</label>
+                        <input type="text" class="form-control" id="adjAccountName" readonly>
+                    </div>
+                    <div class="row g-3 mb-3">
+                        <div class="col-6">
+                            <label class="form-label">ยอดยกมา</label>
+                            <input type="text" class="form-control" id="adjOpening" readonly>
+                        </div>
+                        <div class="col-6">
+                            <label class="form-label">ยอดปัจจุบัน</label>
+                            <input type="text" class="form-control" id="adjCurrent" readonly>
+                        </div>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">ยอดที่ต้องปรับ (บาท)</label>
+                        <input type="number" step="0.01" name="adjustment_amount" id="adjAmount" class="form-control" required>
+                        <small class="text-muted">ค่าบวก = เพิ่มเดบิต/ลดเครดิต, ค่าลบ = ลดเดบิต/เพิ่มเครดิต</small>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">ยกเลิก</button>
+                    <button type="submit" class="btn btn-info">บันทึกการปรับยอด</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+{% if request.user.is_superuser %}
+<div class="modal fade" id="resetAllTransactionsModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header bg-danger text-white">
+                <h5 class="modal-title">⚠️ ล้างทุกรายการทั้งหมด</h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+            </div>
+            <form method="post">
+                {% csrf_token %}
+                <input type="hidden" name="action" value="reset_all_transactions">
+                <div class="modal-body">
+                    <div class="alert alert-danger">
+                        การทำงานนี้จะลบเอกสาร/ธุรกรรมทั้งหมดของ tenant ปัจจุบัน เช่น ใบขาย ใบซื้อ ใบรับ-จ่าย เครดิต/เดบิตโน้ต ใบเสนอราคา รายการสต็อก เงินเดือน ค่าไฟฟ้า ทะเบียนสินทรัพย์ งบประมาณ และสมุดรายวัน
+                        พร้อมรีเซ็ตยอดยกมาบัญชีและยอดสต็อกเป็นศูนย์ แต่จะไม่ลบผังบัญชี ลูกค้า คู่ค้า สินค้า หรือพนักงาน
+                    </div>
+                    <div class="row g-3">
+                        <div class="col-md-6">
+                            <label class="form-label fw-semibold">Superuser password ชั้นที่ 1</label>
+                            <input type="password" name="password_1" class="form-control" required autocomplete="current-password">
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label fw-semibold">Superuser password ชั้นที่ 2</label>
+                            <input type="password" name="password_2" class="form-control" required autocomplete="current-password">
+                        </div>
+                        <div class="col-12">
+                            <label class="form-label fw-semibold">พิมพ์คำว่า <code>ล้างทั้งหมด</code> เพื่อยืนยัน</label>
+                            <input type="text" name="confirm_text" class="form-control" required>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">ยกเลิก</button>
+                    <button type="submit" class="btn btn-danger">ยืนยันล้างทุกรายการ</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+{% endif %}
+<script>
+    document.addEventListener('DOMContentLoaded', function () {
+        const addAccountModalElement = document.getElementById('addAccountModal');
+        if (addAccountModalElement && addAccountModalElement.querySelector('.errorlist')) {
+            const addAccountModal = new bootstrap.Modal(addAccountModalElement);
+            addAccountModal.show();
+        }
+
+        // Auto-set normal side based on account type
+        const typeSelect = document.getElementById('id_type');
+        const normalSelect = document.getElementById('id_normal');
+        const typeNormalMap = {
+            'asset': 'debit',
+            'liability': 'credit',
+            'equity': 'credit',
+            'revenue': 'credit',
+            'cogs': 'debit',
+            'expense': 'debit'
+        };
+        if (typeSelect && normalSelect) {
+            typeSelect.addEventListener('change', function () {
+                const selectedType = this.value;
+                if (typeNormalMap[selectedType]) {
+                    normalSelect.value = typeNormalMap[selectedType];
+                }
+            });
+        }
+
+        const editAccountModal = document.getElementById('editAccountModal');
+        if (editAccountModal) {
+            editAccountModal.addEventListener('show.bs.modal', function (e) {
+                const btn = e.relatedTarget;
+                document.getElementById('editOriginalCode').value = btn.dataset.code;
+                document.getElementById('editCode').value = btn.dataset.code;
+                document.getElementById('editName').value = btn.dataset.name;
+                document.getElementById('editType').value = btn.dataset.type;
+                document.getElementById('editNormal').value = btn.dataset.normal;
+                document.getElementById('editParent').value = btn.dataset.parent || '';
+                document.getElementById('editIsActive').checked = btn.dataset.active === 'true';
+            });
+            const editType = document.getElementById('editType');
+            const editNormal = document.getElementById('editNormal');
+            editType.addEventListener('change', function () {
+                if (typeNormalMap[this.value]) {
+                    editNormal.value = typeNormalMap[this.value];
+                }
+            });
+        }
+
+        const deleteAccountModal = document.getElementById('deleteAccountModal');
+        if (deleteAccountModal) {
+            deleteAccountModal.addEventListener('show.bs.modal', function (e) {
+                const btn = e.relatedTarget;
+                document.getElementById('deleteAccountCode').value = btn.dataset.code;
+                document.getElementById('deleteAccountName').textContent = `${btn.dataset.code} - ${btn.dataset.name}`;
+            });
+        }
+
+        const selectAllAccounts = document.getElementById('selectAllAccounts');
+        const accountSelects = document.querySelectorAll('.account-select');
+        if (selectAllAccounts) {
+            selectAllAccounts.addEventListener('change', function () {
+                accountSelects.forEach(function (checkbox) {
+                    checkbox.checked = selectAllAccounts.checked;
+                });
+            });
+            accountSelects.forEach(function (checkbox) {
+                checkbox.addEventListener('change', function () {
+                    selectAllAccounts.checked = Array.from(accountSelects).every(item => item.checked);
+                    selectAllAccounts.indeterminate = Array.from(accountSelects).some(item => item.checked) && !selectAllAccounts.checked;
+                });
+            });
+        }
+
+        const chartEditorTable = document.getElementById('chartFileEditorTable');
+        const chartRowTemplate = document.getElementById('chartFileRowTemplate');
+        function setChartNormalFromType(typeSelect) {
+            const row = typeSelect.closest('tr');
+            const normalSelect = row ? row.querySelector('.chart-normal-select') : null;
+            if (normalSelect && typeNormalMap[typeSelect.value]) {
+                normalSelect.value = typeNormalMap[typeSelect.value];
+            }
+        }
+        function addChartFileRow() {
+            if (!chartEditorTable || !chartRowTemplate) {
+                return;
+            }
+            const row = chartRowTemplate.content.firstElementChild.cloneNode(true);
+            chartEditorTable.querySelector('tbody').appendChild(row);
+            const typeSelect = row.querySelector('.chart-type-select');
+            if (typeSelect) {
+                setChartNormalFromType(typeSelect);
+                typeSelect.focus();
+            }
+        }
+        ['addChartFileRow', 'addChartFileRowBottom'].forEach(function (buttonId) {
+            const button = document.getElementById(buttonId);
+            if (button) {
+                button.addEventListener('click', addChartFileRow);
+            }
+        });
+        if (chartEditorTable) {
+            chartEditorTable.addEventListener('click', function (event) {
+                if (event.target.classList.contains('remove-chart-file-row')) {
+                    event.target.closest('tr').remove();
+                }
+            });
+            chartEditorTable.addEventListener('change', function (event) {
+                if (event.target.classList.contains('chart-type-select')) {
+                    setChartNormalFromType(event.target);
+                }
+            });
+        }
+    });
+</script>
+<script>
+document.getElementById('openingBalanceModal').addEventListener('show.bs.modal', function (e) {
+    const btn = e.relatedTarget;
+    document.getElementById('obAccountCode').value = btn.dataset.code;
+    document.getElementById('obAccountName').value = btn.dataset.name;
+    document.getElementById('obBalance').value = btn.dataset.balance;
+});
+</script>
+<div class="modal fade" id="budgetModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header bg-success text-white">
+                <h5 class="modal-title">🎯 ตั้งงบประมาณ</h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+            </div>
+            <form method="post" id="budget-form">
+                {% csrf_token %}
+                <input type="hidden" name="action" value="set_budget">
+                <input type="hidden" name="account_code" id="budgetAccountCode">
+                <div class="modal-body">
+                    {% if current_fy_for_budget %}
+                    <div class="alert alert-info py-2 mb-3">📅 ปีงบประมาณ: <strong>{{ current_fy_for_budget.year_label }}</strong></div>
+                    {% else %}
+                    <div class="alert alert-warning py-2 mb-3">⚠️ กรุณาเลือกปีงบประมาณก่อน</div>
+                    {% endif %}
+                    <div class="mb-3">
+                        <label class="form-label">บัญชี</label>
+                        <input type="text" class="form-control" id="budgetAccountName" readonly>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label fw-semibold">งบประมาณ (บาท)</label>
+                        <input type="number" step="0.01" name="budget_amount" id="budgetAmount" class="form-control form-control-lg" placeholder="0.00" min="0" required>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">ยกเลิก</button>
+                    <button type="submit" class="btn btn-success">🎯 บันทึกงบประมาณ</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+<script>
+document.getElementById('budgetModal').addEventListener('show.bs.modal', function (e) {
+    const btn = e.relatedTarget;
+    document.getElementById('budgetAccountCode').value = btn.dataset.code;
+    document.getElementById('budgetAccountName').value = btn.dataset.name;
+    document.getElementById('budgetAmount').value = parseFloat(btn.dataset.budget || '0').toFixed(2);
+});
+</script>
+<script>
+document.getElementById('adjustBalanceModal').addEventListener('show.bs.modal', function (e) {
+    const btn = e.relatedTarget;
+    document.getElementById('adjAccountCode').value = btn.dataset.code;
+    document.getElementById('adjAccountName').value = btn.dataset.name;
+    document.getElementById('adjOpening').value = parseFloat(btn.dataset.opening).toLocaleString('th-TH', {minimumFractionDigits: 2});
+    document.getElementById('adjCurrent').value = parseFloat(btn.dataset.current).toLocaleString('th-TH', {minimumFractionDigits: 2});
+    const opening = parseFloat(btn.dataset.opening) || 0;
+    document.getElementById('adjAmount').value = opening.toFixed(2);
+});
+</script>
+{% if selected_account %}
+<div class="modal fade" id="ledgerModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-xl modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header">
+                <div>
+                    <h5 class="modal-title mb-1">สมุดบัญชีแยกประเภท</h5>
+                    <div class="text-muted">{{ selected_account.code }} {{ selected_account.name }}</div>
+                </div>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+                    <span class="badge text-bg-primary">บัญชีที่เลือก: {{ selected_account.code }}</span>
+                    <div class="d-flex gap-2">
+                        <a class="btn btn-outline-danger btn-sm" href="{% tenant_url 'accounting:export_account_ledger_pdf' selected_account.code %}" target="_blank" rel="noopener">พิมพ์ PDF</a>
+                        <a class="btn btn-success btn-sm" href="{% tenant_url 'accounting:export_account_ledger_excel' selected_account.code %}">Export Excel</a>
+                    </div>
+                </div>
+                <table class="table table-striped table-hover align-middle">
+                    <thead><tr><th>วันที่</th><th>เลขที่</th><th>รายการ</th><th>บัญชีย่อย</th><th>รายละเอียด</th><th>เดบิต</th><th>เครดิต</th><th>ยอดคงเหลือ</th></tr></thead>
+                    <tbody>
+                    {% for row in ledger_rows %}
+                        <tr>
+                            <td>{{ row.line.journal.jdate }}</td>
+                            <td>{{ row.line.journal.entry_no }}</td>
+                            <td>{{ row.line.journal.description }}</td>
+                            <td>{{ row.line.account.code }} - {{ row.line.account.name }}</td>
+                            <td>{{ row.line.description }}</td>
+                            <td>{{ row.line.debit|currency }}</td>
+                            <td>{{ row.line.credit|currency }}</td>
+                            <td>{{ row.running_balance|currency }}</td>
+                        </tr>
+                    {% empty %}
+                        <tr><td colspan="8" class="text-center text-muted">ยังไม่มีรายการในบัญชีนี้</td></tr>
+                    {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+<script>
+    document.addEventListener('DOMContentLoaded', function () {
+        const ledgerModalElement = document.getElementById('ledgerModal');
+        if (ledgerModalElement) {
+            const ledgerModal = new bootstrap.Modal(ledgerModalElement);
+            ledgerModal.show();
+        }
+    });
+</script>
+{% endif %}
+{% endblock %}

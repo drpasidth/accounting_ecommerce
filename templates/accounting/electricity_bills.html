@@ -1,0 +1,303 @@
+{% extends 'accounting/base.html' %}
+{% load accounting_extras %}
+{% block content %}
+
+<div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+    <div>
+        <h1 class="mb-0">⚡ ค่าไฟฟ้า</h1>
+        <small class="text-muted">บันทึกค่าพลังงานไฟฟ้าพร้อม KWH</small>
+    </div>
+    <button class="btn btn-warning" data-bs-toggle="modal" data-bs-target="#addBillModal">
+        + บันทึกค่าไฟฟ้า
+    </button>
+</div>
+
+{% if messages %}
+{% for msg in messages %}
+<div class="alert alert-{{ msg.tags|default:'info' }} alert-dismissible fade show">{{ msg }}</div>
+{% endfor %}
+{% endif %}
+
+<!-- Summary Cards -->
+<div class="row g-3 mb-4">
+    <div class="col-6 col-md-3">
+        <div class="card panel p-3 text-center">
+            <div class="text-muted small">รายการทั้งหมด</div>
+            <div class="fs-4 fw-bold">{{ bills|length }}</div>
+        </div>
+    </div>
+    <div class="col-6 col-md-3">
+        <div class="card panel p-3 text-center">
+            <div class="text-muted small">KWH รวม</div>
+            <div class="fs-4 fw-bold text-warning">
+                {% with total_kwh=0 %}
+                {% for b in bills %}{% endfor %}
+                {{ bills|length }}
+                {% endwith %}
+                —
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Table -->
+<div class="card panel p-3">
+    <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+        <h3 class="mb-0">รายการค่าไฟฟ้า</h3>
+        <div class="d-flex flex-wrap gap-2">
+            <button type="button" class="btn btn-outline-secondary btn-sm" id="toggleSelectAllBills">เลือกทั้งหมด</button>
+            <button type="submit" class="btn btn-outline-primary btn-sm" form="electricity-bills-form" name="action" value="export_selected_bills_pdf">🖨️ พิมพ์รายการที่เลือก</button>
+        </div>
+    </div>
+    <form method="post" id="electricity-bills-form" class="d-none">
+        {% csrf_token %}
+    </form>
+    <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0">
+            <thead class="table-dark">
+                <tr>
+                    <th style="width:36px;"></th>
+                    <th>เลขที่</th>
+                    <th>วันที่</th>
+                    <th>งวดบิล</th>
+                    <th class="text-end">เลขมิเตอร์เริ่ม</th>
+                    <th class="text-end">เลขมิเตอร์สิ้นสุด</th>
+                    <th class="text-end text-warning">⚡ KWH</th>
+                    <th class="text-end">ค่าพลังงาน</th>
+                    <th class="text-end">ค่าบริการ</th>
+                    <th class="text-end">ค่า Ft</th>
+                    <th class="text-end">VAT</th>
+                    <th class="text-end fw-bold">ยอดรวม</th>
+                    <th class="text-center">บัญชี</th>
+                    <th class="text-center">บิล</th>
+                    <th></th>
+                </tr>
+            </thead>
+            <tbody>
+            {% for bill in bills %}
+                <tr>
+                    <td>
+                        <input class="form-check-input electricity-bill-checkbox" type="checkbox" name="selected_bill_ids" value="{{ bill.id }}" form="electricity-bills-form">
+                    </td>
+                    <td><span class="badge bg-warning text-dark">{{ bill.bill_no }}</span></td>
+                    <td>{{ bill.bill_date|date:'d/m/Y' }}</td>
+                    <td>{{ bill.billing_period|default:'—' }}</td>
+                    <td class="text-end text-muted">{{ bill.meter_start|default:'—' }}</td>
+                    <td class="text-end text-muted">{{ bill.meter_end|default:'—' }}</td>
+                    <td class="text-end fw-bold text-warning">{{ bill.kwh|floatformat:2 }}</td>
+                    <td class="text-end">{{ bill.display_energy_charge|currency }}</td>
+                    <td class="text-end">{{ bill.display_service_charge|currency }}</td>
+                    <td class="text-end">{{ bill.display_ft_charge|currency }}</td>
+                    <td class="text-end">{{ bill.vat|currency }}</td>
+                    <td class="text-end fw-bold">{{ bill.total|currency }}</td>
+                    <td class="text-center"><span class="badge bg-secondary">{{ bill.payment_account }}</span></td>
+                    <td class="text-center">
+                        {% if bill.bill_file %}
+                        <a href="{{ bill.bill_file.url }}" target="_blank" rel="noopener" class="btn btn-sm btn-outline-secondary" title="{{ bill.bill_file_name|default:'เปิดไฟล์บิล' }}">
+                            {% if bill.bill_file_is_image %}🖼️{% elif bill.bill_file_is_pdf %}📄{% else %}📎{% endif %}
+                            {{ bill.bill_file_name|default:'บิล'|truncatechars:12 }}
+                        </a>
+                        {% else %}
+                        <span class="text-muted">—</span>
+                        {% endif %}
+                    </td>
+                    <td class="text-end">
+                        <div class="d-flex justify-content-end gap-1 flex-wrap">
+                            {% if not bill.journal %}
+                            <form method="post" class="d-inline">
+                                {% csrf_token %}
+                                <input type="hidden" name="action" value="repost_journal">
+                                <input type="hidden" name="bill_id" value="{{ bill.id }}">
+                                <button type="submit" class="btn btn-outline-warning btn-sm" title="ลงบัญชีใหม่เพราะครั้งก่อนไม่สำเร็จ">🔄 Reset ลงบัญชี</button>
+                            </form>
+                            {% endif %}
+                            <a href="{% tenant_url 'accounting:export_electricity_bill_pdf' bill.id %}?v=1"
+                               class="btn btn-outline-primary btn-sm" target="_blank" rel="noopener"
+                               title="พิมพ์รายงานพร้อมไฟล์แนบ">🖨️ พิมพ์</a>
+                            <form method="post" class="d-inline" onsubmit="return confirm('ลบรายการนี้?')">
+                                {% csrf_token %}
+                                <input type="hidden" name="action" value="delete">
+                                <input type="hidden" name="bill_id" value="{{ bill.id }}">
+                                <button class="btn btn-outline-danger btn-sm">ลบ</button>
+                            </form>
+                        </div>
+                    </td>
+                </tr>
+            {% empty %}
+                <tr><td colspan="15" class="text-center text-muted py-4">ยังไม่มีรายการค่าไฟฟ้า</td></tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<!-- Add Bill Modal -->
+<div class="modal fade" id="addBillModal" tabindex="-1">
+    <div class="modal-dialog modal-lg">
+        <form method="post" enctype="multipart/form-data">
+            {% csrf_token %}
+            <input type="hidden" name="action" value="create">
+            <div class="modal-content">
+                <div class="modal-header bg-warning text-dark">
+                    <h5 class="modal-title">⚡ บันทึกค่าไฟฟ้า</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="row g-3">
+                        <!-- Row 1: Date + Period -->
+                        <div class="col-md-4">
+                            <label class="form-label fw-semibold">วันที่ <span class="text-danger">*</span></label>
+                            <input type="date" name="bill_date" class="form-control" value="{{ today|date:'Y-m-d' }}" required>
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label fw-semibold">งวดบิล</label>
+                            <input type="text" name="billing_period" class="form-control" placeholder="เช่น พ.ค. 2568">
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label fw-semibold">VAT</label>
+                            <select name="vat_type" class="form-select">
+                                <option value="exclusive">+ VAT {{ vat_rate_percent|default:'7' }}% (นอก)</option>
+                                <option value="inclusive">รวม VAT แล้ว</option>
+                                <option value="none">ไม่มี VAT</option>
+                            </select>
+                        </div>
+
+                        <!-- Row 2: Meters -->
+                        <div class="col-12"><hr class="my-1"><strong>🔌 มิเตอร์ไฟฟ้า</strong></div>
+                        <div class="col-md-4">
+                            <label class="form-label">เลขมิเตอร์เริ่มต้น</label>
+                            <input type="number" name="meter_start" id="meterStart" class="form-control" placeholder="0.00" step="0.01">
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label">เลขมิเตอร์สิ้นสุด</label>
+                            <input type="number" name="meter_end" id="meterEnd" class="form-control" placeholder="0.00" step="0.01">
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label fw-bold text-warning">⚡ หน่วยไฟฟ้า (KWH) <span class="text-danger">*</span></label>
+                            <input type="number" name="kwh" id="kwh" class="form-control fw-bold" placeholder="0.00" step="0.01" required>
+                            <div class="form-text">คำนวณอัตโนมัติถ้ากรอกเลขมิเตอร์</div>
+                        </div>
+
+                        <!-- Row 3: Charges -->
+                        <div class="col-12"><hr class="my-1"><strong>💰 ค่าใช้จ่าย</strong></div>
+                        <div class="col-md-4">
+                            <label class="form-label">ค่าพลังงานไฟฟ้า <span class="text-danger">*</span></label>
+                            <input type="number" name="energy_charge" id="energyCharge" class="form-control charge-field" placeholder="0.00" step="0.01" min="0" required>
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label">ค่าบริการ</label>
+                            <input type="number" name="service_charge" id="serviceCharge" class="form-control charge-field" placeholder="0.00" step="0.01" min="0" value="0">
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label">ค่า Ft</label>
+                            <input type="number" name="ft_charge" id="ftCharge" class="form-control charge-field" placeholder="0.00" step="0.01" value="0">
+                        </div>
+
+                        <!-- Row 4: Summary -->
+                        <div class="col-12">
+                            <div class="bg-light rounded p-3">
+                                <div class="row text-end">
+                                    <div class="col-6 text-muted small">รวมก่อน VAT</div>
+                                    <div class="col-6 fw-semibold" id="previewSubtotal">0.00 บาท</div>
+                                    <div class="col-6 text-muted small">VAT {{ vat_rate_percent|default:'7' }}%</div>
+                                    <div class="col-6" id="previewVat">0.00 บาท</div>
+                                    <div class="col-6 fw-bold text-success">ยอดรวมสุทธิ</div>
+                                    <div class="col-6 fw-bold fs-5 text-success" id="previewTotal">0.00 บาท</div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Row 5: Payment account + Note -->
+                        <div class="col-md-6">
+                            <label class="form-label fw-semibold">บัญชีเจ้าหนี้/จ่ายชำระ</label>
+                            <select name="payment_account" class="form-select">
+                                {% for acc in pay_accounts %}
+                                <option value="{{ acc.code }}" {% if acc.code == '2101' %}selected{% endif %}>{{ acc.code }} - {{ acc.name }}</option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label">หมายเหตุ</label>
+                            <input type="text" name="note" class="form-control" placeholder="หมายเหตุ (ถ้ามี)">
+                        </div>
+                        <div class="col-12">
+                            <label class="form-label fw-semibold" for="bill_file">แนบไฟล์บิลค่าไฟฟ้า</label>
+                            <input type="file" name="bill_file" id="bill_file" class="form-control" accept=".pdf,.jpg,.jpeg,.png,image/jpeg,image/png,application/pdf">
+                            <div class="form-text">รองรับ PDF, JPG, PNG — ขนาดไม่เกิน 10 MB (ไม่บังคับ)</div>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">ยกเลิก</button>
+                    <button type="submit" class="btn btn-warning">⚡ บันทึกค่าไฟฟ้า</button>
+                </div>
+            </div>
+        </form>
+    </div>
+</div>
+
+<script>
+(function () {
+    const meterStart = document.getElementById('meterStart');
+    const meterEnd = document.getElementById('meterEnd');
+    const kwhInput = document.getElementById('kwh');
+    const energyCharge = document.getElementById('energyCharge');
+    const serviceCharge = document.getElementById('serviceCharge');
+    const ftCharge = document.getElementById('ftCharge');
+    const vatSelect = document.querySelector('[name="vat_type"]');
+    const vatRate = {{ vat_rate|default:'0.07' }};
+
+    function calcKwh() {
+        const start = parseFloat(meterStart.value) || 0;
+        const end = parseFloat(meterEnd.value) || 0;
+        if (end > start) {
+            kwhInput.value = (end - start).toFixed(2);
+        }
+    }
+
+    function calcPreview() {
+        const energy = parseFloat(energyCharge.value) || 0;
+        const service = parseFloat(serviceCharge.value) || 0;
+        const ft = parseFloat(ftCharge.value) || 0;
+        const chargeSum = energy + service + ft;
+        const vatType = vatSelect.value;
+        let subtotal = chargeSum, vat = 0, total = chargeSum;
+        if (vatType === 'exclusive') {
+            vat = chargeSum * vatRate;
+            total = chargeSum + vat;
+            subtotal = chargeSum;
+        } else if (vatType === 'inclusive') {
+            total = chargeSum;
+            vat = chargeSum * vatRate / (1 + vatRate);
+            subtotal = total - vat;
+        } else {
+            vat = 0;
+            total = chargeSum;
+            subtotal = chargeSum;
+        }
+        const fmt = v => v.toLocaleString('th-TH', {minimumFractionDigits: 2, maximumFractionDigits: 2}) + ' บาท';
+        document.getElementById('previewSubtotal').textContent = fmt(subtotal);
+        document.getElementById('previewVat').textContent = fmt(vat);
+        document.getElementById('previewTotal').textContent = fmt(total);
+    }
+
+    meterStart.addEventListener('input', calcKwh);
+    meterEnd.addEventListener('input', calcKwh);
+    document.querySelectorAll('.charge-field').forEach(el => el.addEventListener('input', calcPreview));
+    vatSelect.addEventListener('change', calcPreview);
+
+    const selectAllBtn = document.getElementById('toggleSelectAllBills');
+    const billChecks = document.querySelectorAll('.electricity-bill-checkbox');
+    if (selectAllBtn && billChecks.length) {
+        selectAllBtn.addEventListener('click', function () {
+            const hasUnchecked = Array.from(billChecks).some(function (input) { return !input.checked; });
+            billChecks.forEach(function (input) {
+                input.checked = hasUnchecked;
+            });
+            selectAllBtn.textContent = hasUnchecked ? 'ยกเลิกเลือกทั้งหมด' : 'เลือกทั้งหมด';
+        });
+    }
+})();
+</script>
+
+{% endblock %}

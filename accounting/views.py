@@ -1,0 +1,8226 @@
+import csv
+import io
+import json
+import re
+import urllib.error
+import urllib.request
+import calendar
+from datetime import date, timedelta
+from decimal import Decimal
+from pathlib import Path
+from urllib.parse import urlencode
+
+from django.conf import settings
+from django.contrib import messages
+from django.contrib.auth import authenticate, login as auth_login, logout as auth_logout
+from django.db import ProgrammingError
+from django.db.models import ProtectedError
+from django.db import transaction
+from django.db.models import Max, Q, Sum
+from django.db.models.functions import TruncMonth
+from django.http import FileResponse, HttpResponse, JsonResponse
+from django.shortcuts import get_object_or_404, redirect, render
+from django.views.decorators.cache import never_cache
+from django.utils.text import get_valid_filename
+from .models import Tenant
+
+
+def get_tenant_queryset(model, request):
+    """Filter queryset by current tenant from request."""
+    if hasattr(request, 'tenant') and request.tenant:
+        return model.objects.filter(tenant=request.tenant)
+    return model.objects.none()
+
+
+def tenant_redirect(request, url_name, *args, **kwargs):
+    """Redirect to a URL with tenant slug prefix."""
+    from django.urls import reverse
+    url = reverse(url_name, args=args, kwargs=kwargs)
+    if hasattr(request, 'tenant') and request.tenant:
+        return redirect(f'/{request.tenant.slug}{url}')
+    return redirect(url)
+
+
+def tenant_redirect_with_query(request, url_name, query_params=None, *args, **kwargs):
+    from django.urls import reverse
+    url = reverse(url_name, args=args, kwargs=kwargs)
+    if query_params:
+        url = f'{url}?{urlencode(query_params)}'
+    if hasattr(request, 'tenant') and request.tenant:
+        return redirect(f'/{request.tenant.slug}{url}')
+    return redirect(url)
+
+
+def set_language_view(request):
+    """Switch UI language (th/en) stored in session."""
+    from .ui_i18n import SUPPORTED_LANGUAGES, SESSION_KEY
+    if request.method == 'POST':
+        lang = (request.POST.get('language') or '').strip().lower()
+        if lang in SUPPORTED_LANGUAGES:
+            request.session[SESSION_KEY] = lang
+    next_url = request.POST.get('next') or request.META.get('HTTP_REFERER') or '/'
+    if hasattr(request, 'tenant') and request.tenant:
+        slug_prefix = f'/{request.tenant.slug}'
+        if not next_url.startswith(slug_prefix):
+            if next_url.startswith('/'):
+                next_url = f'{slug_prefix}{next_url}'
+            else:
+                next_url = f'{slug_prefix}/{next_url}'
+    return redirect(next_url)
+
+
+def seed_default_accounts(tenant):
+    """Create default chart of accounts for a new tenant."""
+    from .models import Account
+    DEFAULT_ACCOUNTS = [
+        # Assets
+        ('1000', 'สินทรัพย์',                          'asset',     'debit',  ''),
+        ('1100', 'สินทรัพย์หมุนเวียน',                  'asset',     'debit',  '1000'),
+        ('1101', 'เงินสด',                              'asset',     'debit',  '1100'),
+        ('1102', 'เงินฝากธนาคาร',                       'asset',     'debit',  '1100'),
+        ('1200', 'ลูกหนี้การค้า',                       'asset',     'debit',  '1100'),
+        ('1201', 'ลูกหนี้การค้า',                       'asset',     'debit',  '1200'),
+        ('1202', 'ค่าเผื่อหนี้สงสัยจะสูญ',               'asset',     'debit',  '1200'),
+        ('1300', 'สินค้าคงเหลือ',                       'asset',     'debit',  '1100'),
+        ('1301', 'สินค้าคงเหลือ',                       'asset',     'debit',  '1300'),
+        ('1400', 'สินทรัพย์หมุนเวียนอื่น',               'asset',     'debit',  '1100'),
+        ('1401', 'ภาษีมูลค่าเพิ่มซื้อรอเครดิต',          'asset',     'debit',  '1400'),
+        ('1402', 'ภาษีหัก ณ ที่จ่ายรอเครดิต',            'asset',     'debit',  '1400'),
+        ('1403', 'เงินมัดจำจ่าย',                       'asset',     'debit',  '1400'),
+        ('1500', 'สินทรัพย์ไม่หมุนเวียน',                'asset',     'debit',  '1000'),
+        ('1501', 'ที่ดิน อาคาร และอุปกรณ์',              'asset',     'debit',  '1500'),
+        ('1502', 'ค่าเสื่อมราคาสะสม',                   'asset',     'debit',  '1500'),
+        # Liabilities
+        ('2000', 'หนี้สิน',                             'liability', 'credit', ''),
+        ('2100', 'หนี้สินหมุนเวียน',                    'liability', 'credit', '2000'),
+        ('2101', 'เจ้าหนี้การค้า',                      'liability', 'credit', '2100'),
+        ('2200', 'ภาษีและค่าใช้จ่ายค้างจ่าย',            'liability', 'credit', '2100'),
+        ('2201', 'ภาษีมูลค่าเพิ่มขายรอนำส่ง',            'liability', 'credit', '2200'),
+        ('2202', 'ภาษีหัก ณ ที่จ่ายรอนำส่ง',             'liability', 'credit', '2200'),
+        ('2203', 'เงินเดือนค้างจ่าย',                   'liability', 'credit', '2200'),
+        ('2204', 'ประกันสังคมรอนำส่ง',                  'liability', 'credit', '2200'),
+        ('2205', 'เงินมัดจำจากลูกค้า',                  'liability', 'credit', '2200'),
+        # Equity
+        ('3000', 'ส่วนของผู้ถือหุ้น',                   'equity',    'credit', ''),
+        ('3001', 'ทุนจดทะเบียน',                        'equity',    'credit', '3000'),
+        ('3002', 'กำไรสะสม',                            'equity',    'credit', '3000'),
+        ('3003', 'กำไร (ขาดทุน) สุทธิ',                 'equity',    'credit', '3000'),
+        # Revenue
+        ('4000', 'รายได้',                              'revenue',   'credit', ''),
+        ('4001', 'รายได้จากการขาย',                     'revenue',   'credit', '4000'),
+        ('4002', 'รายได้อื่น',                          'revenue',   'credit', '4000'),
+        # COGS
+        ('5000', 'ต้นทุนขาย',                           'cogs',      'debit',  ''),
+        ('5001', 'ต้นทุนขายสินค้า',                     'cogs',      'debit',  '5000'),
+        # Expenses
+        ('6000', 'ค่าใช้จ่าย',                          'expense',   'debit',  ''),
+        ('6001', 'เงินเดือนและค่าแรง',                   'expense',   'debit',  '6000'),
+        ('6002', 'ค่าเช่า',                             'expense',   'debit',  '6000'),
+        ('6003', 'ค่าสาธารณูปโภค',                      'expense',   'debit',  '6000'),
+        ('6004', 'ค่าเสื่อมราคา',                       'expense',   'debit',  '6000'),
+        ('6005', 'ค่าใช้จ่ายในการขาย',                  'expense',   'debit',  '6000'),
+        ('6006', 'ค่าใช้จ่ายในการบริหาร',               'expense',   'debit',  '6000'),
+        ('6007', 'ค่าใช้จ่ายอื่น',                      'expense',   'debit',  '6000'),
+        ('6008', 'ค่าไฟฟ้า',                            'expense',   'debit',  '6000'),
+        ('6200', 'ค่าใช้จ่ายบุคคลากร',                  'expense',   'debit',  '6000'),
+        ('6201', 'เงินเดือนผู้บริหารและพนักงาน',         'expense',   'debit',  '6200'),
+        ('6100', 'ค่าโสหุ้ย',                             'expense',   'debit',  '6000'),
+    ]
+    Account.objects.bulk_create([
+        Account(tenant=tenant, code=code, name=name, type=atype, normal=normal, parent=parent)
+        for code, name, atype, normal, parent in DEFAULT_ACCOUNTS
+    ])
+    from .cost_accounting import seed_default_overhead_pool
+    seed_default_overhead_pool(tenant)
+
+
+@transaction.atomic
+def wipe_tenant_business_data(tenant):
+    """Delete all tenant business data (no re-seed). Order respects PROTECT FKs."""
+    from .models import (
+        JobCost, JobOrder, JobOrderEmployee, OverheadAllocationLine,
+        OverheadAllocationRun, OverheadPool, OverheadPoolAccount,
+        CompanySetting, UserFeaturePermission, UserProfile,
+    )
+
+    tenant_filter = {'tenant': tenant}
+    CustomerDepositApplication.objects.filter(deposit__tenant=tenant).delete()
+    CustomerDeposit.objects.filter(**tenant_filter).delete()
+    VendorDepositApplication.objects.filter(deposit__tenant=tenant).delete()
+    VendorDeposit.objects.filter(**tenant_filter).delete()
+    WithholdingTaxCertificate.objects.filter(**tenant_filter).delete()
+    CreditDebitNoteItem.objects.filter(note__tenant=tenant).delete()
+    CreditDebitNote.objects.filter(**tenant_filter).delete()
+    Receipt.objects.filter(**tenant_filter).delete()
+    Payment.objects.filter(**tenant_filter).delete()
+    InvoiceItem.objects.filter(invoice__tenant=tenant).delete()
+    Invoice.objects.filter(**tenant_filter).delete()
+    PurchaseItem.objects.filter(purchase__tenant=tenant).delete()
+    Purchase.objects.filter(**tenant_filter).delete()
+    QuotationItem.objects.filter(quotation__tenant=tenant).delete()
+    Quotation.objects.filter(**tenant_filter).delete()
+    PayrollPayment.objects.filter(**tenant_filter).delete()
+    PayrollRecord.objects.filter(**tenant_filter).delete()
+    PayrollPeriod.objects.filter(**tenant_filter).delete()
+    Employee.objects.filter(**tenant_filter).delete()
+    StockMove.objects.filter(**tenant_filter).delete()
+    ElectricityBill.objects.filter(**tenant_filter).delete()
+    FixedAsset.objects.filter(**tenant_filter).delete()
+    Budget.objects.filter(**tenant_filter).delete()
+    FinancialStatementMapping.objects.filter(**tenant_filter).delete()
+    # Journals (and lines) before accounts — JournalLine.account is PROTECT
+    from .models import JournalAttachment, JournalLine
+    JournalAttachment.objects.filter(journal__tenant=tenant).delete()
+    JournalLine.objects.filter(journal__tenant=tenant).delete()
+    Journal.objects.filter(**tenant_filter).delete()
+    OverheadAllocationLine.objects.filter(run__tenant=tenant).delete()
+    OverheadAllocationRun.objects.filter(**tenant_filter).delete()
+    JobCost.objects.filter(**tenant_filter).delete()
+    JobOrderEmployee.objects.filter(**tenant_filter).delete()
+    JobOrder.objects.filter(**tenant_filter).delete()
+    OverheadPoolAccount.objects.filter(pool__tenant=tenant).delete()
+    OverheadPool.objects.filter(**tenant_filter).delete()
+    Product.objects.filter(**tenant_filter).delete()
+    Customer.objects.filter(**tenant_filter).delete()
+    Supplier.objects.filter(**tenant_filter).delete()
+    Account.objects.filter(**tenant_filter).delete()
+    FiscalYear.objects.filter(**tenant_filter).delete()
+    CompanySetting.objects.filter(**tenant_filter).delete()
+    UserFeaturePermission.objects.filter(**tenant_filter).delete()
+    UserProfile.objects.filter(**tenant_filter).delete()
+
+
+def reset_tenant_fresh_data(tenant):
+    """Delete all tenant business data and re-seed the default chart of accounts."""
+    wipe_tenant_business_data(tenant)
+    seed_default_accounts(tenant)
+
+
+def purge_tenant_completely(tenant):
+    """Wipe all tenant data then delete the tenant row."""
+    wipe_tenant_business_data(tenant)
+    tenant.delete()
+
+
+def tenants_view(request):
+    """Manage tenants (create, list, activate, assign users) - at root level, not tenant-scoped"""
+    from django.contrib.auth.models import User
+    from django.utils import timezone
+    from .models import Package, UserProfile
+
+    if not request.user.is_authenticated or not request.user.is_superuser:
+        return redirect('login')
+
+    packages = Package.objects.filter(is_active=True).order_by('sort_order', 'id')
+
+    if request.method == 'POST':
+        action = request.POST.get('action')
+        if action == 'create':
+            slug = request.POST.get('slug')
+            name = request.POST.get('name')
+            package_id = request.POST.get('package_id')
+            if Tenant.objects.filter(slug=slug).exists():
+                messages.error(request, f'Tenant slug "{slug}" already exists')
+            else:
+                tenant = Tenant(slug=slug, name=name)
+                package = None
+                if package_id:
+                    package = Package.objects.filter(pk=package_id).first()
+                if package is None:
+                    package = Package.objects.filter(code=Package.CODE_STARTER).first()
+                if package:
+                    tenant.apply_package(package, start_trial=True)
+                tenant.save()
+                seed_default_accounts(tenant)
+                messages.success(
+                    request,
+                    f'สร้าง Tenant {tenant.name} แล้ว'
+                    + (f' · แพ็กเกจ {package.name}' if package else '')
+                    + (' (ทดลองใช้ 3 เดือน)' if package and package.trial_days else '')
+                    + ' (โหลดผังบัญชีเริ่มต้นแล้ว)',
+                )
+        elif action == 'activate':
+            tenant_id = request.POST.get('tenant_id')
+            tenant = get_object_or_404(Tenant, pk=tenant_id)
+            tenant.is_active = True
+            tenant.save(update_fields=['is_active'])
+            messages.success(request, f'เปิดใช้งาน Tenant {tenant.name} แล้ว')
+        elif action == 'deactivate':
+            tenant_id = request.POST.get('tenant_id')
+            tenant = get_object_or_404(Tenant, pk=tenant_id)
+            tenant.is_active = False
+            tenant.save(update_fields=['is_active'])
+            messages.success(request, f'ปิดใช้งาน Tenant {tenant.name} แล้ว')
+        elif action == 'delete':
+            tenant_id = request.POST.get('tenant_id')
+            tenant = get_object_or_404(Tenant, pk=tenant_id)
+            tenant_name = tenant.name
+            try:
+                with transaction.atomic():
+                    purge_tenant_completely(tenant)
+                messages.success(request, f'ลบ Tenant {tenant_name} และข้อมูลที่เกี่ยวข้องทั้งหมดแล้ว')
+            except ProtectedError as exc:
+                blocked = sorted({obj.__class__.__name__ for obj in exc.protected_objects})
+                messages.error(
+                    request,
+                    f'ไม่สามารถลบ Tenant {tenant_name} ได้ เนื่องจากยังมีข้อมูลที่ถูกป้องกันอยู่: '
+                    + ', '.join(blocked[:12])
+                    + (' …' if len(blocked) > 12 else '')
+                    + ' — ลองปิดใช้งานแทน หรือล้างข้อมูลใน Tenant ก่อน',
+                )
+            except Exception as exc:
+                messages.error(request, f'ลบ Tenant ไม่สำเร็จ: {exc}')
+        elif action == 'assign_user':
+            from .permissions import provision_user_package_permissions
+            user_id = request.POST.get('user_id')
+            tenant_id = request.POST.get('tenant_id')
+            user = get_object_or_404(User, pk=user_id)
+            tenant = get_object_or_404(Tenant, pk=tenant_id)
+            profile, created = UserProfile.objects.get_or_create(user=user)
+            profile.tenant = tenant
+            profile.save()
+            if profile.role != 'tenant_admin':
+                provision_user_package_permissions(tenant, user, overwrite_empty=True)
+            messages.success(request, f'กำหนด Tenant {tenant.name} ให้ {user.username} แล้ว')
+        elif action == 'remove_user':
+            user_id = request.POST.get('user_id')
+            user = get_object_or_404(User, pk=user_id)
+            UserProfile.objects.filter(user=user).delete()
+            messages.success(request, f'ลบ Tenant ของ {user.username} แล้ว')
+        elif action == 'set_package':
+            from .permissions import invalidate_tenant_permissions, sync_tenant_package_permissions
+            tenant = get_object_or_404(Tenant, pk=request.POST.get('tenant_id'))
+            package = get_object_or_404(Package, pk=request.POST.get('package_id'))
+            reset_trial = request.POST.get('reset_trial') == 'on'
+            if reset_trial and package.trial_days:
+                tenant.package = package
+                tenant.package_started_at = timezone.now()
+                tenant.trial_ends_at = timezone.now() + timedelta(days=package.trial_days)
+            else:
+                tenant.apply_package(package, start_trial=bool(package.trial_days and not tenant.trial_ends_at))
+            tenant.save()
+            sync_tenant_package_permissions(tenant)
+            invalidate_tenant_permissions(tenant)
+            messages.success(request, f'ตั้งแพ็กเกจ {package.name} ให้ {tenant.name} แล้ว')
+        return redirect('tenants')
+
+    tenants = Tenant.objects.select_related('package').prefetch_related('user_profiles__user').order_by('slug')
+    users = User.objects.all().order_by('username')
+    return render(request, 'accounting/tenants.html', {
+        'tenants': tenants,
+        'users': users,
+        'packages': packages,
+    })
+
+from .account_picker import account_field, pick_account_code
+from .exports import VAT_FORM_LAYOUTS, export_account_ledger_excel, export_account_ledger_pdf, export_account_ledgers_excel, export_account_ledgers_pdf, export_balance_sheet_excel, export_cash_flow_excel, export_electricity_bill_pdf, export_electricity_bills_pdf, export_income_statement_excel, export_journal_entries_excel, export_journal_entries_pdf, export_journal_entry_excel, export_journal_entry_pdf, export_monthly_vat_excel, export_rd_prep_vat_csv, export_rd_prep_vat_summary_txt, export_rd_prep_vat_txt, export_rd_prep_vat_zip, export_simple_statement_pdf, export_stock_moves_excel, export_trial_balance_excel, export_trial_balance_pdf, export_vat_form_pdf
+from .wht_exports import (
+    INCOME_TYPE_RD_LABELS,
+    export_rd_prep_combined_zip,
+    export_rd_prep_pnd1_txt,
+    export_rd_prep_pnd1k_txt,
+    export_rd_prep_pnd2_txt,
+    export_rd_prep_pnd3_txt,
+    export_rd_prep_pnd53_txt,
+    export_rd_prep_pnd54_txt,
+    export_rd_prep_wht_zip,
+)
+from .activity_log import CAT_DOCUMENT, log_activity
+from .forms import AccountForm, AppSettingForm, ApplyCustomerDepositForm, ApplyVendorDepositForm, CompanySettingForm, CustomerDepositForm, CustomerForm, FixedAssetForm, JournalHeaderForm, PaymentForm, ProductForm, QuickCashEntryForm, ReceiptForm, RefundCustomerDepositForm, RefundVendorDepositForm, StockAdjustmentForm, VendorDepositForm, WithholdingTaxCertificateForm
+from .models import Account, AIChatSetting, AppVersion, Budget, CompanySetting, CreditDebitNote, CreditDebitNoteItem, Customer, CustomerDeposit, CustomerDepositApplication, ElectricityBill, Employee, FinancialStatementMapping, FiscalYear, FixedAsset, FIXED_ASSET_DEFAULT_LIFE_YEARS, Invoice, InvoiceItem, Journal, JournalAttachment, JournalLine, Payment, PayrollPayment, PayrollPeriod, PayrollRecord, Product, Purchase, PurchaseItem, Quotation, QuotationItem, Receipt, StockMove, Supplier, VAT_RATE, VendorDeposit, VendorDepositApplication, WithholdingTaxCertificate
+from .services import (
+    _fy_filter, account_balance, dashboard_metrics, get_balances, next_no,
+    open_invoices, open_purchases, post_journal, thb,
+    is_tenant_admin_user, prepare_year_end_close, post_year_end_close,
+)
+
+
+def home_view(request):
+    """Public marketing homepage (FlowAccount-style landing)."""
+    if getattr(request, 'tenant', None):
+        return dashboard_view(request)
+
+    dashboard_url = None
+    if request.user.is_authenticated:
+        if request.user.is_superuser:
+            dashboard_url = '/tenants/'
+        else:
+            from .models import UserProfile
+            try:
+                profile = request.user.profile
+                if profile.tenant and profile.tenant.is_active:
+                    dashboard_url = f'/{profile.tenant.slug}/'
+            except UserProfile.DoesNotExist:
+                dashboard_url = None
+
+    from .models import Package
+    from django.conf import settings as dj_settings
+    packages = list(Package.objects.filter(is_active=True).order_by('sort_order', 'id'))
+
+    return render(request, 'accounting/home.html', {
+        'dashboard_url': dashboard_url,
+        'packages': packages,
+        'google_client_id': getattr(dj_settings, 'GOOGLE_CLIENT_ID', '') or '',
+        'google_redirect_uri': getattr(dj_settings, 'GOOGLE_REDIRECT_URI', '') or request.build_absolute_uri('/register/google/callback/'),
+    })
+
+
+def login_view(request):
+    """Login page with username and password authentication"""
+    if request.user.is_authenticated:
+        if request.user.is_superuser:
+            return redirect('tenants')
+        from .models import UserProfile
+        try:
+            profile = request.user.profile
+            if profile.tenant and profile.tenant.is_active:
+                return redirect(f'/{profile.tenant.slug}/')
+        except UserProfile.DoesNotExist:
+            pass
+    if request.method == 'POST':
+        username = request.POST.get('username')
+        password = request.POST.get('password')
+        user = authenticate(request, username=username, password=password)
+        if user is not None:
+            auth_login(request, user)
+            # If superuser, redirect to tenant management page
+            if user.is_superuser:
+                return redirect('tenants')
+            # Get user's tenant from profile
+            from .models import UserProfile
+            try:
+                profile = user.profile
+                if profile.tenant and profile.tenant.is_active:
+                    return redirect(f'/{profile.tenant.slug}/')
+                else:
+                    messages.error(request, 'Tenant ของคุณไม่ได้ใช้งานหรือยังไม่ได้กำหนด')
+                    return redirect('tenants')
+            except UserProfile.DoesNotExist:
+                # No profile, redirect to first active tenant or tenant management
+                tenant = Tenant.objects.filter(is_active=True).first()
+                if tenant:
+                    return redirect(f'/{tenant.slug}/')
+                else:
+                    messages.error(request, 'ไม่มี Tenant ที่ใช้งานได้')
+                    return redirect('tenants')
+        else:
+            messages.error(request, 'ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง')
+    return render(request, 'accounting/login.html')
+
+
+def logout_view(request):
+    auth_logout(request)
+    return redirect('home')
+
+
+def calc_monthly_wht(monthly_salary, annual_allowance=Decimal('60000')):
+    """คำนวณภาษีเงินได้หัก ณ ที่จ่ายรายเดือน (อัตราก้าวหน้า พ.ร.บ. ภาษีเงินได้บุคคลธรรมดา)"""
+    annual = monthly_salary * 12
+    employment_deduction = min(annual * Decimal('0.50'), Decimal('100000'))
+    taxable = max(annual - employment_deduction - annual_allowance, Decimal('0'))
+    if taxable <= 0:
+        return Decimal('0.00')
+    brackets = [
+        (Decimal('150000'), Decimal('0')),
+        (Decimal('150000'), Decimal('0.05')),
+        (Decimal('200000'), Decimal('0.10')),
+        (Decimal('250000'), Decimal('0.15')),
+        (Decimal('250000'), Decimal('0.20')),
+        (Decimal('1000000'), Decimal('0.25')),
+        (Decimal('3000000'), Decimal('0.30')),
+    ]
+    annual_tax = Decimal('0')
+    remaining = taxable
+    for size, rate in brackets:
+        if remaining <= 0:
+            break
+        in_bracket = min(remaining, size)
+        annual_tax += in_bracket * rate
+        remaining -= in_bracket
+    if remaining > 0:
+        annual_tax += remaining * Decimal('0.35')
+    return (annual_tax / 12).quantize(Decimal('0.01'))
+
+
+def get_tenant_vat_rate(tenant=None):
+    company_setting = get_company_setting_safe(tenant)
+    if company_setting and company_setting.vat_rate is not None:
+        return (company_setting.vat_rate / Decimal('100')).quantize(Decimal('0.0001'))
+    return VAT_RATE
+
+
+def get_tenant_social_security_rate(tenant=None):
+    company_setting = get_company_setting_safe(tenant)
+    if company_setting and company_setting.social_security_rate is not None:
+        return company_setting.social_security_rate
+    return Decimal('0.00')
+
+
+def get_tenant_social_security_max(tenant=None):
+    company_setting = get_company_setting_safe(tenant)
+    if company_setting and company_setting.social_security_max is not None:
+        return company_setting.social_security_max
+    return Decimal('875.00')
+
+
+def calc_social_security(amount, tenant=None):
+    ssf_rate = get_tenant_social_security_rate(tenant)
+    ssf_max = get_tenant_social_security_max(tenant)
+    calculated = (amount * ssf_rate / Decimal('100')).quantize(Decimal('0.01'))
+    return min(calculated, ssf_max)
+
+
+REPORT_MAPPING_SECTIONS = [
+    {'statement': 'income_statement', 'section': 'revenue', 'label': 'งบกำไร-ขาดทุน: รายได้', 'allowed_types': {'revenue'}},
+    {'statement': 'income_statement', 'section': 'cogs', 'label': 'งบกำไร-ขาดทุน: ต้นทุนขาย', 'allowed_types': {'cogs'}},
+    {'statement': 'income_statement', 'section': 'expense', 'label': 'งบกำไร-ขาดทุน: ค่าใช้จ่าย', 'allowed_types': {'expense'}},
+    {'statement': 'balance_sheet', 'section': 'asset', 'label': 'งบดุล: สินทรัพย์', 'allowed_types': {'asset'}},
+    {'statement': 'balance_sheet', 'section': 'liability', 'label': 'งบดุล: หนี้สิน', 'allowed_types': {'liability'}},
+    {'statement': 'balance_sheet', 'section': 'equity', 'label': 'งบดุล: ส่วนของผู้ถือหุ้น', 'allowed_types': {'equity'}},
+    {'statement': 'cash_flow', 'section': 'cash', 'label': 'งบกระแสเงินสด: เงินสด/ธนาคาร', 'allowed_types': {'asset'}},
+    {'statement': 'cash_flow', 'section': 'operating', 'label': 'งบกระแสเงินสด: กิจกรรมดำเนินงาน', 'allowed_types': {'asset', 'liability', 'equity', 'revenue', 'cogs', 'expense'}},
+    {'statement': 'cash_flow', 'section': 'investing', 'label': 'งบกระแสเงินสด: กิจกรรมลงทุน', 'allowed_types': {'asset'}},
+    {'statement': 'cash_flow', 'section': 'financing', 'label': 'งบกระแสเงินสด: กิจกรรมจัดหาเงิน', 'allowed_types': {'liability', 'equity'}},
+]
+
+
+def _expand_account_codes_with_children(codes, tenant=None):
+    if not codes or not tenant:
+        return set(codes or [])
+
+    accounts = Account.objects.filter(tenant=tenant, is_active=True).values('code', 'parent')
+    children_by_parent = {}
+    for account in accounts:
+        if account['parent']:
+            children_by_parent.setdefault(account['parent'], set()).add(account['code'])
+
+    expanded = set(codes)
+    pending = list(codes)
+    while pending:
+        code = pending.pop()
+        for child_code in children_by_parent.get(code, set()):
+            if child_code not in expanded:
+                expanded.add(child_code)
+                pending.append(child_code)
+    return expanded
+
+
+def _account_descendant_codes(code, children_by_parent):
+    descendants = {code}
+    pending = [code]
+    while pending:
+        current = pending.pop()
+        for child_code in children_by_parent.get(current, set()):
+            if child_code not in descendants:
+                descendants.add(child_code)
+                pending.append(child_code)
+    return descendants
+
+
+def _rollup_report_items_to_parent_accounts(items, tenant=None, selected_parent_codes=None):
+    if not items or not tenant:
+        return items
+
+    accounts = list(Account.objects.filter(tenant=tenant, is_active=True).order_by('code'))
+    account_by_code = {account.code: account for account in accounts}
+    children_by_parent = {}
+    for account in accounts:
+        if account.parent:
+            children_by_parent.setdefault(account.parent, set()).add(account.code)
+
+    item_by_code = {item['code']: item for item in items}
+    item_codes = set(item_by_code)
+    rows = []
+
+    if selected_parent_codes:
+        selected_codes = set(selected_parent_codes)
+        base_codes = []
+        for code in sorted(selected_codes):
+            account = account_by_code.get(code)
+            has_selected_ancestor = False
+            parent_code = account.parent if account else ''
+            while parent_code:
+                if parent_code in selected_codes:
+                    has_selected_ancestor = True
+                    break
+                parent = account_by_code.get(parent_code)
+                parent_code = parent.parent if parent else ''
+            if account and not has_selected_ancestor:
+                base_codes.append(code)
+    else:
+        # Without explicit mapping, summarize each balance into its immediate parent if available.
+        grouped_codes = {}
+        for code in item_codes:
+            account = account_by_code.get(code)
+            base_code = account.parent if account and account.parent else code
+            grouped_codes.setdefault(base_code, set()).add(code)
+        base_codes = sorted(grouped_codes)
+
+    used_codes = set()
+    for base_code in base_codes:
+        if selected_parent_codes:
+            descendant_codes = _account_descendant_codes(base_code, children_by_parent) & item_codes
+        else:
+            descendant_codes = grouped_codes.get(base_code, set())
+        if not descendant_codes and base_code in item_by_code:
+            descendant_codes = {base_code}
+        if not descendant_codes:
+            continue
+
+        account = account_by_code.get(base_code)
+        balance = sum(item_by_code[code]['balance'] for code in descendant_codes)
+        debit = sum(item_by_code[code]['debit'] for code in descendant_codes)
+        credit = sum(item_by_code[code]['credit'] for code in descendant_codes)
+        if not balance and not selected_parent_codes:
+            continue
+
+        rows.append({
+            'code': base_code,
+            'name': account.name if account else item_by_code[next(iter(descendant_codes))]['name'],
+            'type': account.type if account else item_by_code[next(iter(descendant_codes))]['type'],
+            'normal': account.normal if account else item_by_code[next(iter(descendant_codes))]['normal'],
+            'debit': debit,
+            'credit': credit,
+            'balance': balance,
+            'rolled_up_codes': sorted(descendant_codes),
+        })
+        used_codes.update(descendant_codes)
+
+    if selected_parent_codes:
+        # Keep explicitly mapped leaf accounts that were not under a selected parent.
+        for code in sorted(item_codes - used_codes):
+            if code in selected_parent_codes:
+                rows.append(item_by_code[code])
+
+    return rows
+
+
+def _is_investing_account(account):
+    account_text = f'{account.code} {account.name}'.lower()
+    investing_terms = (
+        'fixed asset', 'equipment', 'vehicle', 'building', 'land',
+        'สินทรัพย์ถาวร', 'ที่ดิน', 'อาคาร', 'อุปกรณ์', 'เครื่องจักร', 'ยานพาหนะ',
+    )
+    return account.type == 'asset' and (
+        account.code.startswith('15') or any(term in account_text for term in investing_terms)
+    )
+
+
+def _is_financing_account(account):
+    account_text = f'{account.code} {account.name}'.lower()
+    financing_terms = (
+        'loan', 'borrow', 'capital', 'share', 'dividend',
+        'เงินกู้', 'เงินยืม', 'ทุน', 'หุ้น', 'ปันผล', 'เจ้าของ',
+    )
+    return account.type == 'equity' or (
+        account.type == 'liability' and any(term in account_text for term in financing_terms)
+    )
+
+
+def _calculate_cash_flow_direct(fiscal_year, tenant, cash_accounts, mapping):
+    cash_codes = {item['code'] for item in cash_accounts}
+    if not cash_codes:
+        return {
+            'operating_cash_flow': Decimal('0.00'),
+            'investing_cash_flow': Decimal('0.00'),
+            'financing_cash_flow': Decimal('0.00'),
+            'net_cash_flow': Decimal('0.00'),
+        }
+
+    investing_codes = set(mapping.get('investing') or [])
+    financing_codes = set(mapping.get('financing') or [])
+    cash_lines = (
+        JournalLine.objects
+        .select_related('journal', 'account')
+        .filter(journal__tenant=tenant, account__code__in=cash_codes)
+    )
+    cash_lines = _fy_filter(cash_lines, fiscal_year)
+
+    journal_cash_movements = {}
+    for line in cash_lines:
+        journal_cash_movements.setdefault(line.journal_id, Decimal('0.00'))
+        journal_cash_movements[line.journal_id] += (line.debit or Decimal('0.00')) - (line.credit or Decimal('0.00'))
+
+    if not journal_cash_movements:
+        return {
+            'operating_cash_flow': Decimal('0.00'),
+            'investing_cash_flow': Decimal('0.00'),
+            'financing_cash_flow': Decimal('0.00'),
+            'net_cash_flow': Decimal('0.00'),
+        }
+
+    lines_by_journal = {}
+    all_lines = (
+        JournalLine.objects
+        .select_related('account')
+        .filter(journal_id__in=journal_cash_movements.keys())
+    )
+    for line in all_lines:
+        lines_by_journal.setdefault(line.journal_id, []).append(line)
+
+    totals = {
+        'operating': Decimal('0.00'),
+        'investing': Decimal('0.00'),
+        'financing': Decimal('0.00'),
+    }
+    for journal_id, cash_movement in journal_cash_movements.items():
+        if not cash_movement:
+            continue
+        non_cash_lines = [
+            line for line in lines_by_journal.get(journal_id, [])
+            if line.account.code not in cash_codes
+        ]
+        if not non_cash_lines:
+            # Internal cash/bank transfer.
+            continue
+
+        categories = set()
+        for line in non_cash_lines:
+            account = line.account
+            if account.code in investing_codes or _is_investing_account(account):
+                categories.add('investing')
+            elif account.code in financing_codes or _is_financing_account(account):
+                categories.add('financing')
+            else:
+                categories.add('operating')
+
+        if 'investing' in categories and 'operating' not in categories and 'financing' not in categories:
+            bucket = 'investing'
+        elif 'financing' in categories and 'operating' not in categories and 'investing' not in categories:
+            bucket = 'financing'
+        elif 'investing' in categories:
+            bucket = 'investing'
+        elif 'financing' in categories:
+            bucket = 'financing'
+        else:
+            bucket = 'operating'
+        totals[bucket] += cash_movement
+
+    net_cash_flow = totals['operating'] + totals['investing'] + totals['financing']
+    return {
+        'operating_cash_flow': totals['operating'],
+        'investing_cash_flow': totals['investing'],
+        'financing_cash_flow': totals['financing'],
+        'net_cash_flow': net_cash_flow,
+    }
+
+
+def report_mapping_codes(tenant=None, include_children=False):
+    mapping = {}
+    if not tenant:
+        return mapping
+    try:
+        qs = FinancialStatementMapping.objects.filter(tenant=tenant).select_related('account')
+        for row in qs:
+            mapping.setdefault(row.section, set()).add(row.account.code)
+        if include_children:
+            mapping = {
+                section: _expand_account_codes_with_children(codes, tenant)
+                for section, codes in mapping.items()
+            }
+    except ProgrammingError:
+        return {}
+    return mapping
+
+
+def filter_report_items(balances, mapping, section, fallback_types):
+    mapped_codes = mapping.get(section)
+    if mapped_codes:
+        mapped_code_set = set(mapped_codes)
+        mapped_items = [item for item in balances if item['code'] in mapped_code_set]
+        # Include unmapped accounts of the same statement type that already have activity.
+        additional_items = [
+            item for item in balances
+            if item['type'] in fallback_types
+            and item['code'] not in mapped_code_set
+            and item['balance']
+        ]
+        return mapped_items + additional_items
+    return [item for item in balances if item['type'] in fallback_types]
+
+
+def report_mapping_form_sections(tenant=None):
+    accounts = list(Account.objects.filter(tenant=tenant, is_active=True).order_by('code')) if tenant else []
+    account_by_code = {account.code: account for account in accounts}
+    parent_codes = {account.parent for account in accounts if account.parent}
+    for account in accounts:
+        parent = account_by_code.get(account.parent)
+        account.parent_display = f"{parent.code} — {parent.name}" if parent else account.parent
+        account.is_parent_account = account.code in parent_codes
+    mapping = report_mapping_codes(tenant)
+    sections = []
+    for section in REPORT_MAPPING_SECTIONS:
+        section_accounts = [account for account in accounts if account.type in section['allowed_types']]
+        sections.append({
+            **section,
+            'field_name': f"mapping_{section['section']}",
+            'selected_codes': mapping.get(section['section'], set()),
+            'parent_accounts': [account for account in section_accounts if account.is_parent_account],
+            'child_accounts': [account for account in section_accounts if not account.is_parent_account],
+        })
+    return accounts, sections
+
+
+def build_report_context(fiscal_year=None, tenant=None, use_mapping=True):
+    balances = get_balances(fiscal_year, tenant=tenant)
+    raw_mapping = report_mapping_codes(tenant) if use_mapping else {}
+    mapping = report_mapping_codes(tenant, include_children=True) if use_mapping else {}
+    revenue_base_items = filter_report_items(balances, mapping, 'revenue', {'revenue'})
+    cogs_base_items = filter_report_items(balances, mapping, 'cogs', {'cogs'})
+    expense_base_items = filter_report_items(balances, mapping, 'expense', {'expense'})
+    revenue = sum(item['balance'] for item in revenue_base_items)
+    cogs = sum(item['balance'] for item in cogs_base_items)
+    expenses = sum(item['balance'] for item in expense_base_items)
+    gross_profit = revenue - cogs
+    net_profit = gross_profit - expenses
+
+    try:
+        budget_qs = Budget.objects.filter(tenant=tenant, fiscal_year=fiscal_year)
+        budget_map = {b.account.code: b.amount for b in budget_qs.select_related('account')}
+    except ProgrammingError:
+        budget_map = {}
+
+    def _pct(amount):
+        if revenue:
+            return round(Decimal(str(amount)) / Decimal(str(revenue)) * 100, 2)
+        return Decimal('0.00')
+
+    def _budget_pct(amount):
+        brev = sum(budget_map.get(item['code'], Decimal('0')) for item in revenue_base_items)
+        if brev:
+            return round(Decimal(str(amount)) / Decimal(str(brev)) * 100, 2)
+        return Decimal('0.00')
+
+    revenue_items = [
+        {**item, 'pct': _pct(item['balance']),
+         'budget': budget_map.get(item['code'], Decimal('0.00')),
+         'variance': item['balance'] - budget_map.get(item['code'], Decimal('0.00'))}
+        for item in revenue_base_items if item['balance'] or raw_mapping.get('revenue')
+    ]
+    cogs_items = [
+        {**item, 'pct': _pct(item['balance']),
+         'budget': budget_map.get(item['code'], Decimal('0.00')),
+         'variance': item['balance'] - budget_map.get(item['code'], Decimal('0.00'))}
+        for item in cogs_base_items if item['balance'] or raw_mapping.get('cogs')
+    ]
+    expense_items = [
+        {**item, 'pct': _pct(item['balance']),
+         'budget': budget_map.get(item['code'], Decimal('0.00')),
+         'variance': item['balance'] - budget_map.get(item['code'], Decimal('0.00'))}
+        for item in expense_base_items if item['balance'] or raw_mapping.get('expense')
+    ]
+    budget_revenue = sum(budget_map.get(item['code'], Decimal('0')) for item in revenue_base_items)
+    budget_cogs = sum(budget_map.get(item['code'], Decimal('0')) for item in cogs_base_items)
+    budget_expenses = sum(budget_map.get(item['code'], Decimal('0')) for item in expense_base_items)
+    budget_gross_profit = budget_revenue - budget_cogs
+    budget_net_profit = budget_gross_profit - budget_expenses
+    assets = filter_report_items(balances, mapping, 'asset', {'asset'})
+    liabilities = filter_report_items(balances, mapping, 'liability', {'liability'})
+    equity = filter_report_items(balances, mapping, 'equity', {'equity'})
+    cash_accounts = filter_report_items(
+        balances,
+        mapping,
+        'cash',
+        {'asset'},
+    )
+    if not mapping.get('cash'):
+        cash_accounts = [item for item in assets if item['code'].startswith('11') or 'cash' in item['name'].lower() or 'bank' in item['name'].lower()]
+    operating_items = filter_report_items(balances, mapping, 'operating', set())
+    investing_items = filter_report_items(balances, mapping, 'investing', set())
+    financing_items = filter_report_items(balances, mapping, 'financing', set())
+    cash_flow = _calculate_cash_flow_direct(fiscal_year, tenant, cash_accounts, mapping)
+    operating_cash_flow = cash_flow['operating_cash_flow']
+    investing_cash_flow = cash_flow['investing_cash_flow']
+    financing_cash_flow = cash_flow['financing_cash_flow']
+    net_cash_flow = cash_flow['net_cash_flow']
+    total_cash = sum(item['balance'] for item in cash_accounts)
+    total_assets = sum(item['balance'] for item in assets)
+    total_liabilities = sum(item['balance'] for item in liabilities)
+    total_equity = sum(item['balance'] for item in equity) + net_profit
+    total_dr = sum(item['debit'] for item in balances)
+    total_cr = sum(item['credit'] for item in balances)
+    return {
+        'balances': balances,
+        'revenue': revenue,
+        'cogs': cogs,
+        'expenses': expenses,
+        'gross_profit': gross_profit,
+        'net_profit': net_profit,
+        'revenue_items': revenue_items,
+        'cogs_items': cogs_items,
+        'expense_items': expense_items,
+        'assets': assets,
+        'liabilities': liabilities,
+        'equity': equity,
+        'cash_accounts': cash_accounts,
+        'operating_items': operating_items,
+        'investing_items': investing_items,
+        'financing_items': financing_items,
+        'operating_cash_flow': operating_cash_flow,
+        'investing_cash_flow': investing_cash_flow,
+        'financing_cash_flow': financing_cash_flow,
+        'net_cash_flow': net_cash_flow,
+        'total_cash': total_cash,
+        'total_assets': total_assets,
+        'total_liabilities': total_liabilities,
+        'total_equity': total_equity,
+        'total_dr': total_dr,
+        'total_cr': total_cr,
+        'budget_revenue': budget_revenue,
+        'budget_cogs': budget_cogs,
+        'budget_expenses': budget_expenses,
+        'budget_gross_profit': budget_gross_profit,
+        'budget_net_profit': budget_net_profit,
+        'var_revenue': revenue - budget_revenue,
+        'var_cogs': cogs - budget_cogs,
+        'var_expenses': expenses - budget_expenses,
+        'var_gross_profit': gross_profit - budget_gross_profit,
+        'var_net_profit': net_profit - budget_net_profit,
+    }
+
+
+def parse_monthly_vat_period(month_value):
+    today = date.today()
+    try:
+        year_text, month_text = (month_value or '').split('-', 1)
+        year = int(year_text)
+        month = int(month_text)
+        if month < 1 or month > 12:
+            raise ValueError
+    except (TypeError, ValueError):
+        year = today.year
+        month = today.month
+
+    start_date = date(year, month, 1)
+    end_date = date(year + 1, 1, 1) if month == 12 else date(year, month + 1, 1)
+    return start_date, end_date, f'{year:04d}-{month:02d}'
+
+
+def build_monthly_vat_report(tenant, month_value=None):
+    start_date, end_date, selected_month = parse_monthly_vat_period(month_value)
+    vat_rate = get_tenant_vat_rate(tenant)
+
+    sales_rows = []
+    sales_qs = Invoice.objects.filter(
+        tenant=tenant,
+        idate__gte=start_date,
+        idate__lt=end_date,
+    ).select_related('customer').order_by('idate', 'inv_no')
+    for invoice in sales_qs:
+        taxable_amount = (invoice.subtotal or Decimal('0.00')) - (invoice.discount or Decimal('0.00'))
+        sales_rows.append({
+            'date': invoice.idate,
+            'doc_no': invoice.inv_no,
+            'party_name': invoice.customer.name,
+            'tax_id': invoice.customer.tax_id,
+            'taxable_amount': taxable_amount,
+            'vat': invoice.vat or Decimal('0.00'),
+            'total': invoice.total or Decimal('0.00'),
+            'status': invoice.get_status_display(),
+        })
+    invoice_journal_ids = set(sales_qs.exclude(journal__isnull=True).values_list('journal_id', flat=True))
+
+    purchase_rows = []
+    purchase_qs = Purchase.objects.filter(
+        tenant=tenant,
+        pdate__gte=start_date,
+        pdate__lt=end_date,
+    ).select_related('supplier').order_by('pdate', 'pur_no')
+    for purchase in purchase_qs:
+        purchase_rows.append({
+            'date': purchase.pdate,
+            'doc_no': purchase.pur_no,
+            'party_name': purchase.supplier.name,
+            'tax_id': purchase.supplier.tax_id,
+            'taxable_amount': purchase.subtotal or Decimal('0.00'),
+            'vat': purchase.vat or Decimal('0.00'),
+            'total': purchase.total or Decimal('0.00'),
+            'status': purchase.get_status_display(),
+        })
+    purchase_journal_ids = set(purchase_qs.exclude(journal__isnull=True).values_list('journal_id', flat=True))
+
+    linked_journal_ids = invoice_journal_ids | purchase_journal_ids
+    tax_lines_qs = (
+        JournalLine.objects
+        .filter(journal__tenant=tenant, journal__jdate__gte=start_date, journal__jdate__lt=end_date)
+        .exclude(journal_id__in=linked_journal_ids)
+        .select_related('journal', 'account')
+        .order_by('journal__jdate', 'journal__entry_no', 'id')
+    )
+    sales_tax_lines = tax_lines_qs.filter(
+        Q(account__code='2201') |
+        Q(account__name__icontains='ภาษีขาย') |
+        Q(account__name__icontains='ภาษีมูลค่าเพิ่มขาย') |
+        (Q(account__code='2200') & Q(description__icontains='VAT'))
+    )
+    for line in sales_tax_lines:
+        vat_amount = (line.credit or Decimal('0.00')) or (line.debit or Decimal('0.00'))
+        if vat_amount <= 0:
+            continue
+        sales_rows.append({
+            'date': line.journal.jdate,
+            'doc_no': line.journal.entry_no,
+            'party_name': line.journal.description,
+            'tax_id': '',
+            'taxable_amount': (vat_amount / vat_rate).quantize(Decimal('0.01')) if vat_rate else Decimal('0.00'),
+            'vat': vat_amount,
+            'total': Decimal('0.00'),
+            'status': 'สมุดรายวัน',
+        })
+
+    purchase_tax_lines = tax_lines_qs.filter(
+        Q(account__code__in=['1401', '1600']) |
+        Q(account__name__icontains='ภาษีซื้อ') |
+        Q(account__name__icontains='ภาษีมูลค่าเพิ่มซื้อ')
+    )
+    for line in purchase_tax_lines:
+        vat_amount = (line.debit or Decimal('0.00')) or (line.credit or Decimal('0.00'))
+        if vat_amount <= 0:
+            continue
+        purchase_rows.append({
+            'date': line.journal.jdate,
+            'doc_no': line.journal.entry_no,
+            'party_name': line.journal.description,
+            'tax_id': '',
+            'taxable_amount': (vat_amount / vat_rate).quantize(Decimal('0.01')) if vat_rate else Decimal('0.00'),
+            'vat': vat_amount,
+            'total': Decimal('0.00'),
+            'status': 'สมุดรายวัน',
+        })
+
+    sales_rows.sort(key=lambda row: (row['date'], row['doc_no']))
+    purchase_rows.sort(key=lambda row: (row['date'], row['doc_no']))
+
+    sales_taxable_total = sum((row['taxable_amount'] for row in sales_rows), Decimal('0.00'))
+    sales_vat_total = sum((row['vat'] for row in sales_rows), Decimal('0.00'))
+    sales_total = sum((row['total'] for row in sales_rows), Decimal('0.00'))
+    purchase_taxable_total = sum((row['taxable_amount'] for row in purchase_rows), Decimal('0.00'))
+    purchase_vat_total = sum((row['vat'] for row in purchase_rows), Decimal('0.00'))
+    purchase_total = sum((row['total'] for row in purchase_rows), Decimal('0.00'))
+    net_vat_payable = sales_vat_total - purchase_vat_total
+
+    return {
+        'tax_month_value': selected_month,
+        'tax_month_label': start_date.strftime('%m/%Y'),
+        'tax_period_start': start_date,
+        'tax_period_end': end_date - timedelta(days=1),
+        'sales_vat_rows': sales_rows,
+        'purchase_vat_rows': purchase_rows,
+        'sales_taxable_total': sales_taxable_total,
+        'sales_vat_total': sales_vat_total,
+        'sales_total': sales_total,
+        'purchase_taxable_total': purchase_taxable_total,
+        'purchase_vat_total': purchase_vat_total,
+        'purchase_total': purchase_total,
+        'net_vat_payable': net_vat_payable,
+        'net_vat_is_payable': net_vat_payable >= Decimal('0.00'),
+    }
+
+
+def _wht_certificate_pay_date(cert):
+    return cert.payment_date or cert.certificate_date
+
+
+def _wht_payroll_pay_date(payment):
+    calc_date = payment.calculation_date
+    period = payment.period
+    if calc_date and calc_date.year == period.year and calc_date.month == period.month:
+        return calc_date
+    last_day = calendar.monthrange(period.year, period.month)[1]
+    return date(period.year, period.month, last_day)
+
+
+def _wht_income_type_label(cert):
+    if cert.income_type == 'other' and cert.income_description:
+        return cert.income_description
+    return INCOME_TYPE_RD_LABELS.get(cert.income_type, cert.income_description or 'อื่น ๆ')
+
+
+def build_monthly_wht_report(tenant, month_value=None):
+    start_date, end_date, selected_month = parse_monthly_vat_period(month_value)
+
+    certs_qs = WithholdingTaxCertificate.objects.filter(tenant=tenant).filter(
+        Q(payment_date__gte=start_date, payment_date__lt=end_date) |
+        Q(payment_date__isnull=True, certificate_date__gte=start_date, certificate_date__lt=end_date)
+    ).order_by('payment_date', 'certificate_date', 'certificate_no')
+
+    pnd2_certificates = list(certs_qs.filter(form_type='pnd2'))
+    pnd3_certificates = list(certs_qs.filter(form_type='pnd3'))
+    pnd53_certificates = list(certs_qs.filter(form_type='pnd53'))
+    pnd54_certificates = list(certs_qs.filter(form_type='pnd54'))
+
+    pnd1_payments = list(
+        PayrollPayment.objects.filter(
+            tenant=tenant,
+            period__year=start_date.year,
+            period__month=start_date.month,
+            withholding_tax__gt=0,
+        ).select_related('employee', 'period').order_by('employee__emp_no', 'id')
+    )
+
+    # ภ.ง.ด.1ก — สรุปทั้งปีปฏิทินของงวดที่เลือก (จากเงินเดือน)
+    pnd1k_payments = list(
+        PayrollPayment.objects.filter(
+            tenant=tenant,
+            period__year=start_date.year,
+            withholding_tax__gt=0,
+        ).select_related('employee', 'period').order_by('period__month', 'employee__emp_no', 'id')
+    )
+
+    def certificate_row(cert):
+        return {
+            'certificate_no': cert.certificate_no,
+            'payee_name': cert.payee_name,
+            'tax_id': cert.payee_tax_id,
+            'pay_date': _wht_certificate_pay_date(cert),
+            'income_type': _wht_income_type_label(cert),
+            'gross_amount': cert.gross_amount,
+            'withheld_amount': cert.withheld_amount,
+            'tax_rate': cert.tax_rate,
+        }
+
+    pnd2_rows = [certificate_row(cert) for cert in pnd2_certificates]
+    pnd3_rows = [certificate_row(cert) for cert in pnd3_certificates]
+    pnd53_rows = [certificate_row(cert) for cert in pnd53_certificates]
+    pnd54_rows = [certificate_row(cert) for cert in pnd54_certificates]
+    pnd1_rows = [{
+        'employee_name': payment.employee.name,
+        'tax_id': payment.employee.tax_id,
+        'pay_date': _wht_payroll_pay_date(payment),
+        'gross_amount': payment.amount,
+        'withheld_amount': payment.withholding_tax,
+        'payment_type': payment.get_payment_type_display(),
+    } for payment in pnd1_payments]
+    pnd1k_rows = [{
+        'employee_name': payment.employee.name,
+        'tax_id': payment.employee.tax_id,
+        'pay_date': _wht_payroll_pay_date(payment),
+        'period_month': payment.period.month,
+        'gross_amount': payment.amount,
+        'withheld_amount': payment.withholding_tax,
+        'payment_type': payment.get_payment_type_display(),
+    } for payment in pnd1k_payments]
+
+    pnd1_withheld_total = sum((row['withheld_amount'] for row in pnd1_rows), Decimal('0.00'))
+    pnd1k_withheld_total = sum((row['withheld_amount'] for row in pnd1k_rows), Decimal('0.00'))
+    pnd2_withheld_total = sum((row['withheld_amount'] for row in pnd2_rows), Decimal('0.00'))
+    pnd3_withheld_total = sum((row['withheld_amount'] for row in pnd3_rows), Decimal('0.00'))
+    pnd53_withheld_total = sum((row['withheld_amount'] for row in pnd53_rows), Decimal('0.00'))
+    pnd54_withheld_total = sum((row['withheld_amount'] for row in pnd54_rows), Decimal('0.00'))
+
+    return {
+        'tax_month_value': selected_month,
+        'tax_month_label': start_date.strftime('%m/%Y'),
+        'tax_period_start': start_date,
+        'tax_period_end': end_date - timedelta(days=1),
+        'tax_year': start_date.year,
+        'pnd1_payments': pnd1_payments,
+        'pnd1k_payments': pnd1k_payments,
+        'pnd2_certificates': pnd2_certificates,
+        'pnd3_certificates': pnd3_certificates,
+        'pnd53_certificates': pnd53_certificates,
+        'pnd54_certificates': pnd54_certificates,
+        'pnd1_rows': pnd1_rows,
+        'pnd1k_rows': pnd1k_rows,
+        'pnd2_rows': pnd2_rows,
+        'pnd3_rows': pnd3_rows,
+        'pnd53_rows': pnd53_rows,
+        'pnd54_rows': pnd54_rows,
+        'pnd1_count': len(pnd1_rows),
+        'pnd1k_count': len(pnd1k_rows),
+        'pnd2_count': len(pnd2_rows),
+        'pnd3_count': len(pnd3_rows),
+        'pnd53_count': len(pnd53_rows),
+        'pnd54_count': len(pnd54_rows),
+        'pnd1_withheld_total': pnd1_withheld_total,
+        'pnd1k_withheld_total': pnd1k_withheld_total,
+        'pnd2_withheld_total': pnd2_withheld_total,
+        'pnd3_withheld_total': pnd3_withheld_total,
+        'pnd53_withheld_total': pnd53_withheld_total,
+        'pnd54_withheld_total': pnd54_withheld_total,
+    }
+
+
+VAT_LAYOUT_CONFIG_PATH = settings.BASE_DIR / 'vat_form_layouts.json'
+
+VAT_LAYOUT_FIELD_LABELS = {
+    'month': 'เดือนภาษี',
+    'year': 'ปี',
+    'company': 'ชื่อผู้ประกอบการ',
+    'tax_id_boxes': 'เลขผู้เสียภาษี (ช่องกรอบ)',
+    'establishment': 'ชื่อสถานประกอบการ',
+    'hq_mark': 'เครื่องหมายสำนักงานใหญ่',
+    'start_y': 'บรรทัดรายการแรก (Y)',
+    'row_height': 'ระยะห่างแต่ละบรรทัด',
+    'totals_y': 'บรรทัดรวม (Y)',
+    'taxable_x': 'ยอดก่อน VAT (X)',
+    'vat_x': 'VAT (X)',
+    'date_x': 'วันที่ (X)',
+    'doc_no_x': 'เลขที่เอกสาร (X)',
+    'party_x': 'ชื่อคู่ค้า (X)',
+    'party_max': 'จำนวนตัวอักษรชื่อคู่ค้า',
+    'tax_id_boxes_x': 'เลขผู้เสียภาษีคู่ค้า (X)',
+    'tax_id_spacing': 'ระยะช่องเลขผู้เสียภาษีคู่ค้า',
+    'branch_x': 'สาขา 00000 (X)',
+    'seq_x': 'ลำดับที่ (X)',
+    'day_x': 'วัน (X)',
+    'month_x': 'เดือน (X)',
+    'year_x': 'ปีเอกสาร (X)',
+}
+
+VAT_LAYOUT_COMPONENT_LABELS = ['X', 'Y', 'ระยะช่อง']
+
+
+def _copy_default_vat_layouts():
+    return json.loads(json.dumps(VAT_FORM_LAYOUTS))
+
+
+def load_vat_layout_config():
+    if not VAT_LAYOUT_CONFIG_PATH.exists():
+        return {}
+    try:
+        with open(VAT_LAYOUT_CONFIG_PATH, 'r', encoding='utf-8') as config_file:
+            return json.load(config_file)
+    except (OSError, json.JSONDecodeError):
+        return {}
+
+
+def save_vat_layout_config(config):
+    with open(VAT_LAYOUT_CONFIG_PATH, 'w', encoding='utf-8') as config_file:
+        json.dump(config, config_file, ensure_ascii=False, indent=2)
+
+
+def get_tenant_vat_layouts(tenant):
+    layouts = _copy_default_vat_layouts()
+    tenant_config = load_vat_layout_config().get(str(tenant.id), {})
+    for report_type, sections in tenant_config.items():
+        if report_type not in layouts or not isinstance(sections, dict):
+            continue
+        for section, values in sections.items():
+            if section not in layouts[report_type] or not isinstance(values, dict):
+                continue
+            layouts[report_type][section].update(values)
+    return layouts
+
+
+def get_tenant_vat_layout(tenant, report_type):
+    return get_tenant_vat_layouts(tenant).get(report_type, VAT_FORM_LAYOUTS[report_type])
+
+
+def build_vat_layout_forms(tenant):
+    layouts = get_tenant_vat_layouts(tenant)
+    forms = []
+    for report_type, title in [('sales', 'รายงานภาษีขาย'), ('purchase', 'รายงานภาษีซื้อ')]:
+        sections = []
+        for section_key, section_title in [('header', 'หัวแบบฟอร์ม'), ('table', 'ตารางรายการ')]:
+            fields = []
+            values = layouts[report_type][section_key]
+            for key, value in values.items():
+                label = VAT_LAYOUT_FIELD_LABELS.get(key, key)
+                if isinstance(value, list):
+                    inputs = [
+                        {
+                            'name': f'vatpos__{report_type}__{section_key}__{key}__{index}',
+                            'label': VAT_LAYOUT_COMPONENT_LABELS[index] if index < len(VAT_LAYOUT_COMPONENT_LABELS) else f'ค่า {index + 1}',
+                            'value': component,
+                        }
+                        for index, component in enumerate(value)
+                    ]
+                else:
+                    inputs = [{
+                        'name': f'vatpos__{report_type}__{section_key}__{key}',
+                        'label': label,
+                        'value': value,
+                    }]
+                fields.append({'key': key, 'label': label, 'inputs': inputs})
+            sections.append({'title': section_title, 'fields': fields})
+        forms.append({'report_type': report_type, 'title': title, 'sections': sections})
+    return forms
+
+
+def save_vat_layouts_from_post(tenant, post_data):
+    layouts = _copy_default_vat_layouts()
+    for report_type, sections in layouts.items():
+        for section_key, values in sections.items():
+            for key, default_value in list(values.items()):
+                if isinstance(default_value, list):
+                    updated = []
+                    for index, fallback in enumerate(default_value):
+                        raw_value = post_data.get(f'vatpos__{report_type}__{section_key}__{key}__{index}', fallback)
+                        updated.append(float(raw_value or fallback))
+                    values[key] = updated
+                else:
+                    raw_value = post_data.get(f'vatpos__{report_type}__{section_key}__{key}', default_value)
+                    values[key] = float(raw_value or default_value)
+    config = load_vat_layout_config()
+    config[str(tenant.id)] = layouts
+    save_vat_layout_config(config)
+
+
+def reset_tenant_vat_layouts(tenant):
+    config = load_vat_layout_config()
+    if str(tenant.id) in config:
+        del config[str(tenant.id)]
+        save_vat_layout_config(config)
+
+
+def file_response(content, content_type, filename):
+    response = HttpResponse(content, content_type=content_type)
+    response['Content-Disposition'] = f'attachment; filename="{filename}"'
+    # Prevent browser + Cloudflare edge from keeping stale PDF/Excel exports.
+    response['Cache-Control'] = 'no-store, no-cache, must-revalidate, max-age=0, private'
+    response['Pragma'] = 'no-cache'
+    response['Expires'] = '0'
+    response['CDN-Cache-Control'] = 'no-store'
+    response['Cloudflare-CDN-Cache-Control'] = 'no-store'
+    return response
+
+
+def manual_accounting_view(request):
+    manual_path = settings.BASE_DIR / 'manual_accounting.html'
+    if not manual_path.exists():
+        return HttpResponse('Manual file not found', status=404)
+    return FileResponse(
+        open(manual_path, 'rb'),
+        content_type='text/html; charset=utf-8',
+    )
+
+
+def _document_storage_dir(*, create=False):
+    document_dir = settings.MEDIA_ROOT / 'documents'
+    if create:
+        try:
+            document_dir.mkdir(parents=True, exist_ok=True)
+        except PermissionError as exc:
+            raise PermissionError(
+                f'ไม่มีสิทธิ์สร้างโฟลเดอร์ {document_dir} — '
+                f'รันบน server: sudo mkdir -p {document_dir} && '
+                f'sudo chown -R www-data:www-data {settings.MEDIA_ROOT}'
+            ) from exc
+    return document_dir
+
+
+def _latest_document_path():
+    document_dir = _document_storage_dir()
+    index_path = document_dir / 'latest.txt'
+    if index_path.exists():
+        filename = index_path.read_text(encoding='utf-8').strip()
+        document_path = document_dir / filename
+        if filename and document_path.exists():
+            return document_path
+
+    manual_path = settings.BASE_DIR / 'คู่มือการใช้งาน.md'
+    if manual_path.exists():
+        return manual_path
+    return None
+
+
+def _available_document_files():
+    document_dir = _document_storage_dir()
+    if not document_dir.exists():
+        return []
+
+    documents = []
+    for document_path in sorted(document_dir.iterdir(), key=lambda item: item.stat().st_mtime, reverse=True):
+        if not document_path.is_file() or document_path.name == 'latest.txt':
+            continue
+        stat = document_path.stat()
+        documents.append({
+            'name': document_path.name,
+            'size': stat.st_size,
+            'modified_at': stat.st_mtime,
+        })
+    return documents
+
+
+def document_download_view(request):
+    if not request.user.is_authenticated:
+        return HttpResponse('Authentication required', status=403)
+
+    try:
+        documents = _available_document_files()
+    except PermissionError as exc:
+        return HttpResponse(str(exc), status=500)
+
+    return render(request, 'accounting/document_download.html', {
+        'section': 'documents',
+        'documents': documents,
+    })
+
+
+def document_file_download_view(request, filename):
+    if not request.user.is_authenticated:
+        return HttpResponse('Authentication required', status=403)
+
+    document_path = _document_storage_dir() / Path(filename).name
+    if not document_path.exists() or not document_path.is_file():
+        messages.error(request, 'ไม่พบเอกสารที่เลือก')
+        return tenant_redirect(request, 'accounting:document_download')
+    return FileResponse(
+        open(document_path, 'rb'),
+        as_attachment=True,
+        filename=document_path.name,
+    )
+
+
+def document_upload_view(request):
+    if not request.user.is_superuser:
+        return HttpResponse('Forbidden — superuser only', status=403)
+
+    if request.method == 'POST':
+        uploaded_file = request.FILES.get('document')
+        if not uploaded_file:
+            messages.error(request, 'กรุณาเลือกไฟล์เอกสาร')
+            return tenant_redirect(request, 'accounting:document_upload')
+
+        try:
+            document_dir = _document_storage_dir(create=True)
+        except PermissionError as exc:
+            messages.error(request, str(exc))
+            return tenant_redirect(request, 'accounting:document_upload')
+
+        filename = get_valid_filename(Path(uploaded_file.name).name)
+        document_path = document_dir / filename
+        with open(document_path, 'wb+') as destination:
+            for chunk in uploaded_file.chunks():
+                destination.write(chunk)
+
+        (document_dir / 'latest.txt').write_text(filename, encoding='utf-8')
+        messages.success(request, f'อัปโหลดเอกสาร {uploaded_file.name} สำเร็จ')
+        return tenant_redirect(request, 'accounting:document_upload')
+
+    document_path = _latest_document_path()
+    return render(request, 'accounting/document_upload.html', {
+        'section': 'documents',
+        'document_name': document_path.name if document_path else '',
+    })
+
+
+def app_version_view(request):
+    if not request.user.is_superuser:
+        return HttpResponse('Forbidden — superuser only', status=403)
+
+    if request.method == 'POST':
+        action = request.POST.get('action')
+        if action in {'create_version', 'edit_version'}:
+            version_text = request.POST.get('version', '').strip()
+            release_date = request.POST.get('release_date') or date.today()
+            notes = request.POST.get('notes', '').strip()
+            is_current = request.POST.get('is_current') == 'on'
+
+            if not version_text:
+                messages.error(request, 'กรุณาระบุเลขเวอร์ชัน')
+                return tenant_redirect(request, 'accounting:app_version')
+
+            version_id = request.POST.get('version_id')
+            app_version = get_object_or_404(AppVersion, pk=version_id) if action == 'edit_version' else AppVersion()
+            duplicate = AppVersion.objects.filter(version=version_text).exclude(pk=app_version.pk).exists()
+            if duplicate:
+                messages.error(request, f'มีเวอร์ชัน {version_text} อยู่แล้ว')
+                return tenant_redirect(request, 'accounting:app_version')
+            app_version.version = version_text
+            app_version.release_date = release_date
+            app_version.notes = notes
+            app_version.is_current = is_current or not AppVersion.objects.exclude(pk=app_version.pk).filter(is_current=True).exists()
+            if app_version.is_current:
+                AppVersion.objects.exclude(pk=app_version.pk).update(is_current=False)
+            app_version.save()
+            messages.success(request, f'บันทึกเวอร์ชัน {app_version.version} แล้ว')
+        elif action == 'set_current':
+            app_version = get_object_or_404(AppVersion, pk=request.POST.get('version_id'))
+            AppVersion.objects.exclude(pk=app_version.pk).update(is_current=False)
+            app_version.is_current = True
+            app_version.save(update_fields=['is_current', 'updated_at'])
+            messages.success(request, f'ตั้ง {app_version.version} เป็นเวอร์ชันปัจจุบันแล้ว')
+        elif action == 'delete_version':
+            app_version = get_object_or_404(AppVersion, pk=request.POST.get('version_id'))
+            deleted_version = app_version.version
+            app_version.delete()
+            if not AppVersion.objects.filter(is_current=True).exists():
+                latest = AppVersion.objects.order_by('-release_date', '-id').first()
+                if latest:
+                    latest.is_current = True
+                    latest.save(update_fields=['is_current', 'updated_at'])
+            messages.success(request, f'ลบเวอร์ชัน {deleted_version} แล้ว')
+        return tenant_redirect(request, 'accounting:app_version')
+
+    versions = AppVersion.objects.all()
+    current_version = versions.filter(is_current=True).first()
+    return render(request, 'accounting/app_version.html', {
+        'section': 'app_version',
+        'versions': versions,
+        'current_version': current_version,
+        'today': date.today(),
+    })
+
+
+def _webhook_response_looks_like_html(text):
+    stripped = (text or '').lstrip().lower()
+    return stripped.startswith('<') or stripped.startswith('<!doctype')
+
+
+def _parse_n8n_webhook_response(response_text):
+    if _webhook_response_looks_like_html(response_text):
+        return None, (
+            'n8n webhook ตอบกลับเป็นหน้า HTML แทน JSON — '
+            'ตรวจสอบว่า workflow เปิดใช้งานแล้ว และ URL เป็น Production Webhook '
+            '(เช่น .../webhook/accounting-ai-chat ไม่ใช่ webhook-test)'
+        )
+
+    try:
+        response_data = json.loads(response_text)
+    except json.JSONDecodeError:
+        return None, 'n8n webhook ตอบกลับไม่ใช่ JSON ที่อ่านได้'
+
+    reply = response_text
+    action = None
+    if isinstance(response_data, dict):
+        reply = (
+            response_data.get('reply')
+            or response_data.get('response')
+            or response_data.get('answer')
+            or response_data.get('message')
+            or response_data.get('output')
+            or response_text
+        )
+        action = response_data.get('action')
+    elif isinstance(response_data, list) and response_data:
+        first = response_data[0]
+        if isinstance(first, dict):
+            reply = (
+                first.get('reply')
+                or first.get('response')
+                or first.get('answer')
+                or first.get('message')
+                or first.get('output')
+                or response_text
+            )
+            action = first.get('action')
+
+    if isinstance(action, str):
+        try:
+            action = json.loads(action)
+        except json.JSONDecodeError:
+            action = None
+
+    return {'reply': str(reply), 'action': action}, None
+
+
+def _current_fiscal_year_for_request(request):
+    fy_id = request.session.get('fiscal_year_id')
+    if fy_id:
+        fiscal_year = FiscalYear.objects.filter(pk=fy_id, tenant=request.tenant).first()
+        if fiscal_year:
+            return fiscal_year
+    return FiscalYear.objects.filter(tenant=request.tenant, is_active=True).first()
+
+
+def _active_chart_of_accounts_context(tenant):
+    if not tenant:
+        return {
+            'selected_file': '',
+            'account_count': 0,
+            'accounts': [],
+            'prompt_text': 'No tenant chart of accounts is available.',
+        }
+
+    accounts = list(
+        Account.objects.filter(tenant=tenant, is_active=True)
+        .order_by('code')
+        .values('code', 'name', 'type', 'normal', 'parent', 'opening_balance')[:250]
+    )
+    parent_codes = {account['parent'] for account in accounts if account.get('parent')}
+    account_rows = []
+    prompt_lines = []
+    for account in accounts:
+        row = {
+            'code': account['code'],
+            'name': account['name'],
+            'type': account['type'],
+            'normal': account['normal'],
+            'parent': account['parent'],
+            'opening_balance': str(account['opening_balance']),
+            'is_postable': account['code'] not in parent_codes,
+        }
+        account_rows.append(row)
+        postable_label = 'postable' if row['is_postable'] else 'parent'
+        prompt_lines.append(
+            f"- {row['code']} | {row['name']} | type={row['type']} | normal={row['normal']} | parent={row['parent'] or '-'} | {postable_label}"
+        )
+
+    selected_file = ''
+    try:
+        selected_file = _selected_chart_of_accounts_name(tenant)
+    except Exception:
+        selected_file = ''
+
+    prompt_text = (
+        "Current active chart of accounts for this tenant.\n"
+        f"Selected chart file: {selected_file or 'not set'}\n"
+        f"If account codes are not specified by the user, search account candidates from Qdrant using chart_file = '{selected_file or ''}' before choosing account_code. If no Qdrant matches are found for that chart file, fall back to chart_file = 'standard_thai_account'.\n"
+        "Use these account codes when creating journal_draft actions. Prefer postable accounts and avoid parent summary accounts when a child account fits.\n"
+        "Do not invent account codes. If a suitable account is missing, explain what account is needed instead of creating an invalid journal.\n"
+        "Accounts:\n"
+        + ("\n".join(prompt_lines) if prompt_lines else "- No active accounts")
+    )
+    return {
+        'selected_file': selected_file,
+        'account_count': len(account_rows),
+        'accounts': account_rows,
+        'prompt_text': prompt_text,
+    }
+
+
+def _message_mentions_account_code(message, account_code):
+    account_code = str(account_code or '').strip()
+    if not account_code:
+        return False
+    return bool(re.search(rf'(?<!\w){re.escape(account_code)}(?!\w)', message or ''))
+
+
+def ai_chat_view(request):
+    if request.method != 'POST':
+        return JsonResponse({'error': 'POST required'}, status=405)
+    if not request.user.is_authenticated:
+        return JsonResponse({'error': 'Session หมดอายุหรือยังไม่ได้เข้าสู่ระบบ กรุณา login ใหม่แล้วลองเรียก AI อีกครั้ง'}, status=401)
+
+    try:
+        body = json.loads(request.body.decode('utf-8') or '{}')
+    except json.JSONDecodeError:
+        body = request.POST
+
+    message = (body.get('message') or '').strip()
+    if not message:
+        return JsonResponse({'error': 'กรุณาพิมพ์ข้อความก่อนส่ง'}, status=400)
+
+    setting = AIChatSetting.objects.filter(is_enabled=True).exclude(webhook_url='').first()
+    if not setting:
+        return JsonResponse({'error': 'ยังไม่ได้ตั้งค่า n8n webhook URL สำหรับ AI Chat'}, status=400)
+
+    tenant = getattr(request, 'tenant', None)
+    chart_context = _active_chart_of_accounts_context(tenant)
+    account_instructions = (
+        "When returning a journal draft, use this exact action format: "
+        "{type: 'journal_draft', date: 'YYYY-MM-DD', description: string, "
+        "lines: [{account_code: string, description: string, debit: number, credit: number}]}. "
+        "Every account_code must exist in chart_of_accounts.accounts for this tenant. "
+        "If the user does not explicitly specify an account code, search Qdrant for the best matching account using "
+        "chart_of_accounts.selected_file as the chart_file filter. If Qdrant returns no match for that chart file, "
+        "fall back to chart_file = 'standard_thai_account', then use the matched account code. "
+        "Payroll rule: for salary payment with withholding tax or social security, debit gross salary/wage expense, "
+        "credit cash/bank only for net paid, credit withholding tax payable for tax withheld, and credit social security payable for social security. "
+        "Never credit a salary/wage expense account for net cash paid or tax withheld."
+    )
+    system_prompt = (
+        f"{setting.system_prompt}\n\n"
+        f"{chart_context['prompt_text']}\n\n"
+        f"{account_instructions}"
+    )
+    current_fy = _current_fiscal_year_for_request(request) if tenant else None
+    payload = {
+        'message': message,
+        'system_prompt': system_prompt,
+        'tenant': {
+            'slug': tenant.slug if tenant else '',
+            'name': tenant.name if tenant else '',
+        },
+        'user': {
+            'username': request.user.username,
+            'is_superuser': request.user.is_superuser,
+        },
+        'page': body.get('page') or request.META.get('HTTP_REFERER', ''),
+        'allow_actions': ['journal_draft'],
+        'chart_of_accounts_name': chart_context['selected_file'],
+        'chart_of_accounts': {
+            'selected_file': chart_context['selected_file'],
+            'qdrant_filter': {
+                'chart_file': chart_context['selected_file'],
+                'fallback_chart_file': 'standard_thai_account',
+                'tenant_slug': tenant.slug if tenant else '',
+            },
+            'account_count': chart_context['account_count'],
+            'accounts': chart_context['accounts'],
+            'instructions': account_instructions,
+        },
+        'accounts': chart_context['accounts'],
+        'current_fiscal_year': {
+            'id': current_fy.id,
+            'label': current_fy.year_label,
+            'start_date': current_fy.start_date.isoformat(),
+            'end_date': current_fy.end_date.isoformat(),
+        } if current_fy else None,
+    }
+
+    try:
+        webhook_request = urllib.request.Request(
+            setting.webhook_url,
+            data=json.dumps(payload).encode('utf-8'),
+            headers={'Content-Type': 'application/json', 'Accept': 'application/json'},
+            method='POST',
+        )
+        timeout_seconds = max(30, min(setting.timeout_seconds or 120, 300))
+        with urllib.request.urlopen(webhook_request, timeout=timeout_seconds) as response:
+            response_text = response.read().decode('utf-8', errors='replace')
+    except urllib.error.HTTPError as exc:
+        error_text = exc.read().decode('utf-8', errors='replace') if exc.fp else str(exc)
+        return JsonResponse({'error': f'n8n webhook error ({exc.code}): {error_text}'}, status=502)
+    except Exception as exc:
+        return JsonResponse({'error': f'ไม่สามารถเชื่อมต่อ AI webhook ได้: {exc}'}, status=502)
+
+    parsed, parse_error = _parse_n8n_webhook_response(response_text)
+    if parse_error:
+        return JsonResponse({'error': parse_error}, status=502)
+    if tenant and isinstance(parsed, dict):
+        parsed['action'] = _normalize_ai_journal_action_accounts(tenant, parsed.get('action'), message)
+
+    return JsonResponse(parsed)
+
+
+def _find_ai_account_by_text(tenant, text):
+    lookup_text = (text or '').strip()
+    if not lookup_text:
+        return None
+
+    account = Account.objects.filter(tenant=tenant, name=lookup_text, is_active=True).order_by('code').first()
+    if account:
+        return account
+
+    account = Account.objects.filter(tenant=tenant, name__icontains=lookup_text, is_active=True).order_by('code').first()
+    if account:
+        return account
+
+    for account in Account.objects.filter(tenant=tenant, is_active=True).order_by('code'):
+        if account.name and account.name in lookup_text:
+            return account
+
+    return None
+
+
+def _normalize_ai_journal_action_accounts(tenant, action, user_message=''):
+    if not isinstance(action, dict) or action.get('type') not in {'journal_draft', 'create_journal_draft'}:
+        return action
+
+    normalized_action = action.copy()
+    normalized_lines = []
+    mapped_accounts = []
+    for line in action.get('lines') or []:
+        normalized_line = line.copy()
+        account_code = str(normalized_line.get('account_code') or normalized_line.get('account') or '').strip()
+        description = str(
+            normalized_line.get('account_name')
+            or normalized_line.get('description')
+            or normalized_action.get('description')
+            or ''
+        ).strip()
+
+        account = None
+        if not _message_mentions_account_code(user_message, account_code):
+            account = _find_ai_account_by_text(tenant, description)
+
+        if account is None:
+            account = Account.objects.filter(tenant=tenant, code=account_code, is_active=True).first()
+
+        if account is None:
+            account, _ = _resolve_ai_journal_account(tenant, account_code, description)
+
+        if account:
+            if account_code != account.code:
+                mapped_accounts.append(f'{account_code or "-"} → {account.code} {account.name}')
+            normalized_line['account_code'] = account.code
+            normalized_line['account_name'] = account.name
+        normalized_lines.append(normalized_line)
+
+    normalized_action['lines'] = normalized_lines
+    if user_message:
+        normalized_action['_user_message'] = user_message
+    if mapped_accounts:
+        normalized_action['mapped_accounts'] = mapped_accounts
+    return normalized_action
+
+
+def _resolve_ai_journal_account(tenant, account_code, description):
+    account = Account.objects.filter(tenant=tenant, code=account_code, is_active=True).first()
+    if account:
+        return account, False
+
+    description = (description or '').strip()
+    legacy_hints = {
+        '1101': 'เงินสด',
+        '1102': 'เงินฝากธนาคาร',
+        '1201': 'ลูกหนี้การค้า',
+        '2101': 'เจ้าหนี้การค้า',
+        '1401': 'ภาษี',
+        '1402': 'หัก ณ ที่จ่าย',
+        '2201': 'ภาษี',
+        '2202': 'หัก ณ ที่จ่าย',
+    }
+    lookup_text = description or legacy_hints.get(account_code, '')
+    if not lookup_text:
+        return None, False
+
+    account = _find_ai_account_by_text(tenant, lookup_text)
+    return (account, True) if account else (None, False)
+
+
+@transaction.atomic
+def ai_post_journal_view(request):
+    if request.method != 'POST':
+        return JsonResponse({'error': 'POST required'}, status=405)
+    if not request.user.is_authenticated:
+        return JsonResponse({'error': 'Session หมดอายุหรือยังไม่ได้เข้าสู่ระบบ กรุณา login ใหม่แล้วลองบันทึกอีกครั้ง'}, status=401)
+    if not hasattr(request, 'tenant') or not request.tenant:
+        return JsonResponse({'error': 'Tenant not found'}, status=404)
+
+    try:
+        body = json.loads(request.body.decode('utf-8') or '{}')
+    except json.JSONDecodeError:
+        return JsonResponse({'error': 'Invalid JSON'}, status=400)
+
+    action = body.get('action') or {}
+    if action.get('type') not in {'journal_draft', 'create_journal_draft'}:
+        return JsonResponse({'error': 'Unsupported AI action'}, status=400)
+    action = _normalize_ai_journal_action_accounts(request.tenant, action, action.get('_user_message', ''))
+
+    current_fy = _current_fiscal_year_for_request(request)
+    if not current_fy:
+        return JsonResponse({'error': 'ยังไม่ได้ตั้งค่าปีงบประมาณ กรุณาสร้าง/เลือกปีงบประมาณก่อนบันทึกด้วย AI'}, status=400)
+
+    journal_date_raw = action.get('date') or date.today().isoformat()
+    try:
+        journal_date = date.fromisoformat(str(journal_date_raw))
+    except ValueError:
+        return JsonResponse({'error': 'วันที่รายการบัญชีไม่ถูกต้อง กรุณาใช้รูปแบบ YYYY-MM-DD'}, status=400)
+    if not (current_fy.start_date <= journal_date <= current_fy.end_date):
+        return JsonResponse({
+            'error': (
+                f'วันที่ {journal_date.isoformat()} อยู่นอกปีงบประมาณที่เลือก '
+                f'{current_fy.year_label} ({current_fy.start_date.isoformat()} ถึง {current_fy.end_date.isoformat()}) '
+                'ทำให้รายงานไม่แสดงยอด กรุณาให้ AI สร้างรายการใหม่โดยระบุวันที่ให้อยู่ในปีงบประมาณนี้'
+            )
+        }, status=400)
+    description = (action.get('description') or 'AI generated journal').strip()
+    lines_data = action.get('lines') or []
+    if not lines_data:
+        return JsonResponse({'error': 'ไม่มีรายการบัญชีให้บันทึก'}, status=400)
+
+    total_debit = Decimal('0.00')
+    total_credit = Decimal('0.00')
+    lines = []
+    missing_accounts = []
+    mapped_accounts = []
+
+    for line in lines_data:
+        account_code = str(line.get('account_code') or line.get('account') or '').strip()
+        line_desc = str(line.get('description') or description).strip()
+        try:
+            debit = Decimal(str(line.get('debit') or 0)).quantize(Decimal('0.01'))
+            credit = Decimal(str(line.get('credit') or 0)).quantize(Decimal('0.01'))
+        except Exception:
+            return JsonResponse({'error': f'ยอดเดบิต/เครดิตของบัญชี {account_code or "-"} ไม่ถูกต้อง'}, status=400)
+
+        if not account_code:
+            return JsonResponse({'error': 'พบรายการที่ไม่มี account_code'}, status=400)
+        if debit < 0 or credit < 0:
+            return JsonResponse({'error': 'ยอดเดบิต/เครดิตต้องไม่ติดลบ'}, status=400)
+        if debit and credit:
+            return JsonResponse({'error': f'บัญชี {account_code} ห้ามมีทั้งเดบิตและเครดิตในบรรทัดเดียว'}, status=400)
+        if not debit and not credit:
+            return JsonResponse({'error': f'บัญชี {account_code} ต้องมีเดบิตหรือเครดิต'}, status=400)
+        account, was_mapped = _resolve_ai_journal_account(request.tenant, account_code, line_desc)
+        if not account:
+            missing_accounts.append(account_code)
+            continue
+        if was_mapped:
+            mapped_accounts.append(f'{account_code} → {account.code} {account.name}')
+            account_code = account.code
+
+        total_debit += debit
+        total_credit += credit
+        lines.append((account_code, line_desc, debit, credit))
+
+    if missing_accounts:
+        return JsonResponse({'error': f'ไม่พบบัญชี: {", ".join(sorted(set(missing_accounts)))}'}, status=400)
+    if total_debit != total_credit:
+        return JsonResponse({'error': f'เดบิต ({total_debit:,.2f}) ไม่เท่ากับเครดิต ({total_credit:,.2f})'}, status=400)
+
+    try:
+        journal = post_journal(journal_date, description, lines, 'ai_chat', '', fiscal_year=current_fy, tenant=request.tenant)
+    except Exception as exc:
+        return JsonResponse({'error': str(exc)}, status=400)
+
+    return JsonResponse({
+        'ok': True,
+        'message': f'บันทึกรายการ {journal.entry_no} สำเร็จ' + (f' (ปรับรหัสบัญชี: {", ".join(mapped_accounts)})' if mapped_accounts else ''),
+        'entry_no': journal.entry_no,
+    })
+
+
+def auto_journal_account_side(account):
+    if account.type == 'revenue':
+        return 'credit'
+    if account.type in ('expense', 'cogs'):
+        return 'debit'
+    if account.type == 'asset':
+        return 'debit'
+    return account.normal
+
+
+def is_cash_or_bank_account(account):
+    account_text = f'{account.code} {account.name}'.lower()
+    cash_bank_terms = ('เงินสด', 'ธนาคาร', 'เงินฝาก', 'cash', 'bank')
+    return any(term in account_text for term in cash_bank_terms)
+
+
+ACCOUNT_IMPORT_HEADERS = {
+    'code': {'code', 'account_code', 'account code', 'รหัส', 'เลขที่บัญชี'},
+    'name': {'name', 'account_name', 'account name', 'ชื่อบัญชี'},
+    'type': {'type', 'account_type', 'account type', 'หมวด', 'ประเภทบัญชี'},
+    'normal': {'normal', 'normal_side', 'normal side', 'ด้านปกติ'},
+    'parent': {'parent', 'parent_code', 'parent code', 'บัญชีคุม', 'บัญชีหลัก'},
+    'opening_balance': {'opening_balance', 'opening balance', 'ยอดยกมา'},
+    'is_active': {'is_active', 'active', 'ใช้งาน'},
+}
+
+ACCOUNT_IMPORT_TYPE_MAP = {
+    'asset': 'asset',
+    'assets': 'asset',
+    'สินทรัพย์': 'asset',
+    'ส/ท': 'asset',
+    'liability': 'liability',
+    'liabilities': 'liability',
+    'หนี้สิน': 'liability',
+    'equity': 'equity',
+    'ทุน': 'equity',
+    'ส่วนของผู้ถือหุ้น': 'equity',
+    'revenue': 'revenue',
+    'income': 'revenue',
+    'รายได้': 'revenue',
+    'cogs': 'cogs',
+    'cost_of_goods_sold': 'cogs',
+    'ต้นทุนขาย': 'cogs',
+    'expense': 'expense',
+    'expenses': 'expense',
+    'ค่าใช้จ่าย': 'expense',
+    'คชจ.': 'expense',
+}
+
+ACCOUNT_NORMAL_BY_TYPE = {
+    'asset': 'debit',
+    'liability': 'credit',
+    'equity': 'credit',
+    'revenue': 'credit',
+    'cogs': 'debit',
+    'expense': 'debit',
+}
+
+
+def clean_import_cell(value):
+    if value is None:
+        return ''
+    return str(value).replace('\xa0', ' ').strip()
+
+
+def normalize_import_header(value):
+    return clean_import_cell(value).lower().replace('-', '_').replace(' ', '_')
+
+
+def account_import_column_map(headers):
+    normalized_headers = [normalize_import_header(header) for header in headers]
+    column_map = {}
+    for field, aliases in ACCOUNT_IMPORT_HEADERS.items():
+        normalized_aliases = {normalize_import_header(alias) for alias in aliases}
+        for index, header in enumerate(normalized_headers):
+            if header in normalized_aliases:
+                column_map[field] = index
+                break
+    return column_map
+
+
+def account_type_from_import(value):
+    normalized = clean_import_cell(value).lower()
+    return ACCOUNT_IMPORT_TYPE_MAP.get(normalized, '')
+
+
+def normal_side_from_import(value, account_type):
+    normalized = clean_import_cell(value).lower()
+    if normalized in ('debit', 'dr', 'เดบิต'):
+        return 'debit'
+    if normalized in ('credit', 'cr', 'เครดิต'):
+        return 'credit'
+    return ACCOUNT_NORMAL_BY_TYPE.get(account_type, 'debit')
+
+
+def active_from_import(value):
+    normalized = clean_import_cell(value).lower()
+    if normalized in ('', '1', 'true', 'yes', 'y', 'ใช่', 'active'):
+        return True
+    if normalized in ('0', 'false', 'no', 'n', 'ไม่ใช่', 'inactive'):
+        return False
+    return True
+
+
+CHART_OF_ACCOUNTS_ALLOWED_SUFFIXES = {'.csv', '.xlsx'}
+
+
+def _chart_of_accounts_storage_dir(*, create=False):
+    chart_dir = settings.MEDIA_ROOT / 'chart_of_accounts'
+    if create:
+        try:
+            chart_dir.mkdir(parents=True, exist_ok=True)
+        except PermissionError as exc:
+            raise PermissionError(
+                f'ไม่มีสิทธิ์สร้างโฟลเดอร์ {chart_dir} — '
+                f'รันบน server: sudo mkdir -p {chart_dir} && '
+                f'sudo chown -R www-data:www-data {settings.MEDIA_ROOT}'
+            ) from exc
+    return chart_dir
+
+
+def _chart_selection_dir(*, create=False):
+    selection_dir = _chart_of_accounts_storage_dir(create=create) / 'selections'
+    if create:
+        selection_dir.mkdir(parents=True, exist_ok=True)
+    return selection_dir
+
+
+def _chart_selection_path(tenant, *, create=False):
+    tenant_key = get_valid_filename(getattr(tenant, 'slug', '') or str(tenant.pk))
+    return _chart_selection_dir(create=create) / f'{tenant_key}.txt'
+
+
+def _validate_chart_of_accounts_filename(filename):
+    safe_name = get_valid_filename(Path(filename).name)
+    suffix = Path(safe_name).suffix.lower()
+    if not safe_name or suffix not in CHART_OF_ACCOUNTS_ALLOWED_SUFFIXES:
+        raise ValueError('รองรับเฉพาะไฟล์ .csv และ .xlsx เท่านั้น')
+    return safe_name
+
+
+def _chart_of_accounts_path(filename):
+    safe_name = _validate_chart_of_accounts_filename(filename)
+    chart_path = _chart_of_accounts_storage_dir() / safe_name
+    if not chart_path.exists() or not chart_path.is_file():
+        raise FileNotFoundError('ไม่พบไฟล์ผังบัญชีที่เลือก')
+    return chart_path
+
+
+def _available_chart_of_account_files():
+    chart_dir = _chart_of_accounts_storage_dir()
+    if not chart_dir.exists():
+        return []
+
+    chart_files = []
+    for chart_path in sorted(chart_dir.iterdir(), key=lambda item: item.stat().st_mtime, reverse=True):
+        if not chart_path.is_file() or chart_path.suffix.lower() not in CHART_OF_ACCOUNTS_ALLOWED_SUFFIXES:
+            continue
+        stat = chart_path.stat()
+        chart_files.append({
+            'name': chart_path.name,
+            'size': stat.st_size,
+            'modified_at': stat.st_mtime,
+        })
+    return chart_files
+
+
+def _save_chart_of_accounts_file(uploaded_file):
+    chart_dir = _chart_of_accounts_storage_dir(create=True)
+    filename = _validate_chart_of_accounts_filename(uploaded_file.name)
+    chart_path = chart_dir / filename
+    if chart_path.exists():
+        stem = chart_path.stem
+        suffix = chart_path.suffix
+        counter = 2
+        while chart_path.exists():
+            chart_path = chart_dir / f'{stem}_{counter}{suffix}'
+            counter += 1
+
+    with open(chart_path, 'wb+') as destination:
+        for chunk in uploaded_file.chunks():
+            destination.write(chunk)
+    return chart_path.name
+
+
+def _selected_chart_of_accounts_name(tenant):
+    selection_path = _chart_selection_path(tenant)
+    if not selection_path.exists():
+        return ''
+    filename = selection_path.read_text(encoding='utf-8').strip()
+    try:
+        _chart_of_accounts_path(filename)
+    except (FileNotFoundError, ValueError):
+        return ''
+    return filename
+
+
+def _set_selected_chart_of_accounts_name(tenant, filename):
+    selection_path = _chart_selection_path(tenant, create=True)
+    selection_path.write_text(filename, encoding='utf-8')
+
+
+def export_chart_of_accounts_template_view(request):
+    import openpyxl
+    from openpyxl.styles import Font, PatternFill
+
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = 'Chart of Accounts'
+    headers = ['code', 'name', 'type', 'normal', 'parent', 'opening_balance', 'is_active']
+    ws.append(headers)
+    ws.append(['1100', 'เงินสด', 'asset', 'debit', '1000', 0, 'TRUE'])
+    ws.append(['1200', 'ลูกหนี้การค้า', 'asset', 'debit', '1000', 0, 'TRUE'])
+    ws.append(['2101', 'เจ้าหนี้การค้า', 'liability', 'credit', '2100', 0, 'TRUE'])
+    ws.append(['4100', 'รายได้จากการขาย', 'revenue', 'credit', '4000', 0, 'TRUE'])
+    ws.append(['6008', 'ค่าไฟฟ้า', 'expense', 'debit', '6000', 0, 'TRUE'])
+    for cell in ws[1]:
+        cell.fill = PatternFill('solid', fgColor='17385D')
+        cell.font = Font(color='FFFFFF', bold=True)
+    ws.column_dimensions['A'].width = 16
+    ws.column_dimensions['B'].width = 36
+    ws.column_dimensions['C'].width = 18
+    ws.column_dimensions['D'].width = 14
+    ws.column_dimensions['E'].width = 16
+    ws.column_dimensions['F'].width = 18
+    ws.column_dimensions['G'].width = 12
+
+    help_ws = wb.create_sheet('Allowed Values')
+    help_ws.append(['type', 'normal'])
+    for account_type, normal in ACCOUNT_NORMAL_BY_TYPE.items():
+        help_ws.append([account_type, normal])
+    help_ws.append([])
+    help_ws.append(['Required columns', 'code, name, type'])
+    help_ws.append(['Optional columns', 'normal, parent, opening_balance, is_active'])
+    help_ws.append(['Thai SPK headers supported', 'เลขที่บัญชี, ชื่อบัญชี, หมวด, บัญชีคุม'])
+
+    buf = io.BytesIO()
+    wb.save(buf)
+    buf.seek(0)
+    return file_response(
+        buf.getvalue(),
+        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        'chart_of_accounts_import_template.xlsx',
+    )
+
+
+def export_chart_of_accounts_view(request):
+    if not hasattr(request, 'tenant') or not request.tenant:
+        return HttpResponse('Tenant not found', status=404)
+
+    import openpyxl
+    from openpyxl.styles import Font, PatternFill
+
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = 'Chart of Accounts'
+    headers = ['code', 'name', 'type', 'normal', 'parent', 'opening_balance', 'is_active']
+    ws.append(headers)
+    accounts = Account.objects.filter(tenant=request.tenant).order_by('code')
+    for account in accounts:
+        ws.append([
+            account.code,
+            account.name,
+            account.type,
+            account.normal,
+            account.parent,
+            float(account.opening_balance or Decimal('0.00')),
+            account.is_active,
+        ])
+    for cell in ws[1]:
+        cell.fill = PatternFill('solid', fgColor='17385D')
+        cell.font = Font(color='FFFFFF', bold=True)
+    for column_cells in ws.columns:
+        ws.column_dimensions[column_cells[0].column_letter].width = min(
+            max(len(str(cell.value or '')) for cell in column_cells) + 3,
+            42,
+        )
+
+    buf = io.BytesIO()
+    wb.save(buf)
+    buf.seek(0)
+    return file_response(
+        buf.getvalue(),
+        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        f'chart_of_accounts_{request.tenant.slug}.xlsx',
+    )
+
+
+def read_chart_of_accounts_rows(uploaded_file):
+    filename = (getattr(uploaded_file, 'name', '') or '').lower()
+    content_type = (getattr(uploaded_file, 'content_type', '') or '').lower()
+    is_csv = filename.endswith('.csv') or content_type in ('text/csv', 'application/csv')
+
+    if is_csv:
+        raw_content = uploaded_file.read()
+        for encoding in ('utf-8-sig', 'utf-8', 'cp874', 'tis-620'):
+            try:
+                decoded_content = raw_content.decode(encoding)
+                break
+            except UnicodeDecodeError:
+                decoded_content = None
+        if decoded_content is None:
+            raise ValueError('ไม่สามารถอ่านไฟล์ CSV ได้ กรุณาบันทึกเป็น UTF-8 หรือ Windows Thai (CP874)')
+        return list(csv.reader(io.StringIO(decoded_content)))
+
+    import openpyxl
+
+    if hasattr(uploaded_file, 'seek'):
+        uploaded_file.seek(0)
+    wb = openpyxl.load_workbook(uploaded_file, data_only=True)
+    ws = wb.active
+    return list(ws.iter_rows(values_only=True))
+
+
+def chart_rows_for_editor(filename):
+    chart_path = _chart_of_accounts_path(filename)
+    with open(chart_path, 'rb') as chart_file:
+        rows = read_chart_of_accounts_rows(chart_file)
+    if not rows:
+        return []
+
+    column_map = account_import_column_map(rows[0])
+    missing_columns = [field for field in ('code', 'name', 'type') if field not in column_map]
+    if missing_columns:
+        raise ValueError('ไฟล์ต้องมีคอลัมน์ code, name, type หรือหัวตารางไทย เลขที่บัญชี, ชื่อบัญชี, หมวด')
+
+    editor_rows = []
+    for row in rows[1:]:
+        code = clean_import_cell(row[column_map['code']] if len(row) > column_map['code'] else '')
+        name = clean_import_cell(row[column_map['name']] if len(row) > column_map['name'] else '')
+        raw_type = row[column_map['type']] if len(row) > column_map['type'] else ''
+        account_type = account_type_from_import(raw_type) or clean_import_cell(raw_type)
+        if not code and not name and not account_type:
+            continue
+
+        normal = clean_import_cell(row[column_map['normal']] if 'normal' in column_map and len(row) > column_map['normal'] else '')
+        parent = clean_import_cell(row[column_map['parent']] if 'parent' in column_map and len(row) > column_map['parent'] else '')
+        opening_balance = clean_import_cell(row[column_map['opening_balance']] if 'opening_balance' in column_map and len(row) > column_map['opening_balance'] else '')
+        is_active = clean_import_cell(row[column_map['is_active']] if 'is_active' in column_map and len(row) > column_map['is_active'] else 'TRUE')
+        editor_rows.append({
+            'code': code,
+            'name': name,
+            'type': account_type,
+            'normal': normal_side_from_import(normal, account_type),
+            'parent': parent,
+            'opening_balance': opening_balance or '0.00',
+            'is_active': 'FALSE' if active_from_import(is_active) is False else 'TRUE',
+        })
+    return editor_rows
+
+
+def write_chart_of_accounts_file(filename, chart_rows):
+    chart_path = _chart_of_accounts_path(filename)
+    headers = ['code', 'name', 'type', 'normal', 'parent', 'opening_balance', 'is_active']
+    output_rows = [headers]
+
+    seen_codes = set()
+    for index, row in enumerate(chart_rows, start=1):
+        code = clean_import_cell(row.get('code'))
+        name = clean_import_cell(row.get('name'))
+        account_type = account_type_from_import(row.get('type')) or clean_import_cell(row.get('type')).lower()
+        normal = normal_side_from_import(row.get('normal'), account_type)
+        parent = clean_import_cell(row.get('parent'))
+        opening_balance_text = clean_import_cell(row.get('opening_balance')) or '0.00'
+        is_active = 'FALSE' if clean_import_cell(row.get('is_active')).lower() in ('false', '0', 'no', 'n', 'ไม่ใช่', 'inactive') else 'TRUE'
+
+        if not code and not name:
+            continue
+        if not code or not name or account_type not in ACCOUNT_NORMAL_BY_TYPE:
+            raise ValueError(f'แถว {index}: ต้องมี code, name และ type ที่ถูกต้อง')
+        if code in seen_codes:
+            raise ValueError(f'แถว {index}: รหัสบัญชี {code} ซ้ำในไฟล์')
+        try:
+            opening_balance = Decimal(opening_balance_text.replace(',', ''))
+        except Exception as exc:
+            raise ValueError(f'แถว {index}: ยอดยกมาไม่ถูกต้อง') from exc
+
+        seen_codes.add(code)
+        output_rows.append([code, name, account_type, normal, parent, opening_balance, is_active])
+
+    if len(output_rows) == 1:
+        raise ValueError('กรุณาเพิ่มบัญชีอย่างน้อย 1 รายการ')
+
+    if chart_path.suffix.lower() == '.csv':
+        with open(chart_path, 'w', newline='', encoding='utf-8-sig') as destination:
+            writer = csv.writer(destination)
+            writer.writerows(output_rows)
+        return len(output_rows) - 1
+
+    import openpyxl
+    from openpyxl.styles import Font, PatternFill
+
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = 'Chart of Accounts'
+    for output_row in output_rows:
+        ws.append(output_row)
+    for cell in ws[1]:
+        cell.fill = PatternFill('solid', fgColor='17385D')
+        cell.font = Font(color='FFFFFF', bold=True)
+    for column_cells in ws.columns:
+        ws.column_dimensions[column_cells[0].column_letter].width = min(
+            max(len(str(cell.value or '')) for cell in column_cells) + 3,
+            42,
+        )
+    wb.save(chart_path)
+    return len(output_rows) - 1
+
+
+def import_chart_of_accounts(uploaded_file, tenant, replace_active=False):
+    rows = read_chart_of_accounts_rows(uploaded_file)
+    if not rows:
+        raise ValueError('ไฟล์ไม่มีข้อมูล')
+
+    column_map = account_import_column_map(rows[0])
+    missing_columns = [field for field in ('code', 'name', 'type') if field not in column_map]
+    if missing_columns:
+        raise ValueError('ไฟล์ต้องมีคอลัมน์ code, name, type หรือหัวตารางไทย เลขที่บัญชี, ชื่อบัญชี, หมวด')
+
+    created_count = 0
+    updated_count = 0
+    skipped_count = 0
+    errors = []
+    account_payloads = []
+
+    for row_number, row in enumerate(rows[1:], start=2):
+        code = clean_import_cell(row[column_map['code']] if len(row) > column_map['code'] else '')
+        name = clean_import_cell(row[column_map['name']] if len(row) > column_map['name'] else '')
+        raw_type = row[column_map['type']] if len(row) > column_map['type'] else ''
+        account_type = account_type_from_import(raw_type)
+
+        if not code and not name:
+            continue
+        if not code or not name or not account_type:
+            errors.append(f'แถว {row_number}: ต้องมี code, name และ type ที่ถูกต้อง')
+            skipped_count += 1
+            continue
+
+        parent = ''
+        if 'parent' in column_map and len(row) > column_map['parent']:
+            parent = clean_import_cell(row[column_map['parent']])
+        normal = normal_side_from_import(
+            row[column_map['normal']] if 'normal' in column_map and len(row) > column_map['normal'] else '',
+            account_type,
+        )
+        opening_balance = Decimal('0.00')
+        if 'opening_balance' in column_map and len(row) > column_map['opening_balance']:
+            opening_value = clean_import_cell(row[column_map['opening_balance']])
+            if opening_value:
+                try:
+                    opening_balance = Decimal(opening_value.replace(',', ''))
+                except Exception:
+                    errors.append(f'แถว {row_number}: ยอดยกมาไม่ถูกต้อง')
+                    skipped_count += 1
+                    continue
+        is_active = active_from_import(
+            row[column_map['is_active']] if 'is_active' in column_map and len(row) > column_map['is_active'] else ''
+        )
+
+        account_payloads.append({
+            'code': code,
+            'name': name,
+            'type': account_type,
+            'normal': normal,
+            'parent': parent,
+            'opening_balance': opening_balance,
+            'is_active': is_active,
+        })
+
+    if replace_active and not account_payloads:
+        raise ValueError('ไม่พบบัญชีที่นำเข้าได้ในไฟล์')
+
+    with transaction.atomic():
+        if replace_active:
+            Account.objects.filter(tenant=tenant).update(is_active=False)
+
+        for account_payload in account_payloads:
+            code = account_payload.pop('code')
+            account, created = Account.objects.update_or_create(
+                tenant=tenant,
+                code=code,
+                defaults=account_payload,
+            )
+            if created:
+                created_count += 1
+            else:
+                updated_count += 1
+
+    return created_count, updated_count, skipped_count, errors
+
+def build_account_ledger(account_code, tenant=None):
+    selected_account = get_object_or_404(Account, code=account_code, tenant=tenant) if tenant else get_object_or_404(Account, code=account_code)
+    child_accounts = Account.objects.filter(parent=account_code, is_active=True).values_list('code', flat=True)
+    account_codes = [account_code] + list(child_accounts)
+    lines = JournalLine.objects.select_related('journal', 'account').filter(account__code__in=account_codes).order_by('journal__jdate', 'journal_id', 'id')
+    if tenant:
+        lines = lines.filter(journal__tenant=tenant)
+    ledger_rows = []
+    balance = Decimal('0.00')
+    for line in lines:
+        balance += line.debit - line.credit if selected_account.normal == 'debit' else line.credit - line.debit
+        ledger_rows.append({'line': line, 'running_balance': balance})
+    return selected_account, ledger_rows
+
+
+def build_reverse_journal_preview(journal_id, tenant=None):
+    journal = get_object_or_404(Journal.objects.prefetch_related('lines__account'), pk=journal_id, tenant=tenant) if tenant else get_object_or_404(Journal.objects.prefetch_related('lines__account'), pk=journal_id)
+    lines = []
+    for line in journal.lines.all().order_by('id'):
+        lines.append({
+            'account': line.account,
+            'description': line.description,
+            'debit': line.credit,
+            'credit': line.debit,
+        })
+    return {
+        'journal': journal,
+        'description': f'Reverse entry of {journal.entry_no}: {journal.description}',
+        'lines': lines,
+    }
+
+
+def create_sales_invoice(request):
+    customer = get_object_or_404(Customer, pk=request.POST.get('customer_id'))
+    sale_date = request.POST.get('idate')
+    due_date = request.POST.get('due_date') or sale_date
+    discount = Decimal(request.POST.get('discount', '0') or '0')
+    use_vat = request.POST.get('use_vat') == 'on'
+    vat_type = request.POST.get('vat_type', 'exclusive')
+    note = request.POST.get('note', '')
+    sale_mode = request.POST.get('sale_mode', 'credit')
+    product_ids = request.POST.getlist('product_id')
+    descriptions = request.POST.getlist('item_description')
+    qtys = request.POST.getlist('qty')
+    prices = request.POST.getlist('price')
+    subtotal_before_discount = Decimal('0.00')
+    vat_rate = get_tenant_vat_rate(request.tenant)
+    item_rows = []
+    for product_id, line_desc, qty, price in zip(product_ids, descriptions, qtys, prices):
+        if not product_id:
+            continue
+        product = get_object_or_404(Product, pk=product_id)
+        qty_value = Decimal(qty or '0')
+        price_value = Decimal(price or '0')
+        if qty_value <= 0:
+            continue
+        if vat_type == 'inclusive' and use_vat:
+            net_price = price_value / (Decimal('1') + vat_rate)
+            amount = qty_value * net_price
+        else:
+            amount = qty_value * price_value
+        subtotal_before_discount += amount
+        item_rows.append((product, line_desc or product.name, qty_value, price_value, amount))
+    if not item_rows:
+        raise ValueError('กรุณาเลือกรายการสินค้าอย่างน้อย 1 รายการ')
+    subtotal = subtotal_before_discount - discount
+    vat = subtotal * vat_rate if use_vat else Decimal('0.00')
+    total = subtotal + vat
+    withholding_tax, _wht_rate = _parse_sales_withholding(request.POST, subtotal)
+    other_fees = _parse_sales_other_fees(request.POST)
+    if withholding_tax + other_fees > total:
+        raise ValueError('ภาษีหัก ณ ที่จ่ายและค่าธรรมเนียมรวมกันต้องไม่เกินยอดรวมใบกำกับ')
+    status = 'issued' if sale_mode == 'credit' else 'paid'
+    tenant = request.tenant
+    job_order = None
+    job_order_id = request.POST.get('job_order_id')
+    if job_order_id:
+        from .models import JobOrder
+        job_order = JobOrder.objects.filter(pk=job_order_id, tenant=tenant).first()
+    invoice = Invoice.objects.create(
+        tenant=tenant,
+        inv_no=next_no('INV', Invoice, 'inv_no', tenant),
+        idate=sale_date,
+        due_date=due_date,
+        customer=customer,
+        job_order=job_order,
+        subtotal=subtotal_before_discount,
+        discount=discount,
+        vat=vat,
+        total=total,
+        withholding_tax=withholding_tax,
+        other_fees=other_fees,
+        status=status,
+        note=note,
+        payment_date=sale_date if status == 'paid' else None,
+    )
+    for product, line_desc, qty_value, price_value, amount in item_rows:
+        InvoiceItem.objects.create(invoice=invoice, product=product, description=line_desc, qty=qty_value, price=price_value, amount=amount)
+        product.qty = (product.qty or Decimal('0.00')) - qty_value
+        product.save(update_fields=['qty'])
+        StockMove.objects.create(
+            tenant=tenant,
+            sdate=sale_date,
+            product=product,
+            move_type='out',
+            qty=qty_value,
+            cost=product.cost,
+            ref_type='sale',
+            ref_id=invoice.inv_no,
+        )
+    lines = _build_sales_journal_lines(
+        tenant, invoice, subtotal, post_data=request.POST, sale_mode=sale_mode,
+        withholding_tax=withholding_tax, other_fees=other_fees,
+    )
+    journal = post_journal(sale_date, f'ขาย: {customer.name} | {invoice.inv_no}', lines, 'sale', invoice.inv_no, tenant=tenant)
+    invoice.journal = journal
+    invoice.save(update_fields=['journal'])
+    receipt = None
+    if sale_mode in ['cash', 'transfer']:
+        receipt_method = 'เงินสด' if sale_mode == 'cash' else 'โอนเงิน'
+        receipt = Receipt.objects.create(
+            tenant=tenant,
+            rec_no=next_no('REC', Receipt, 'rec_no', tenant),
+            rdate=sale_date,
+            invoice=invoice,
+            customer=customer,
+            amount=total,
+            withholding_tax=withholding_tax,
+            other_fees=other_fees,
+            method=receipt_method,
+            note=f'รับชำระจากการขาย {invoice.inv_no}',
+            journal=journal,
+        )
+    cogs_total = sum((row[0].cost or Decimal('0.00')) * row[2] for row in item_rows)
+    if cogs_total > 0:
+        cogs_code = pick_account_code(tenant, 'journal_cogs_account', request.POST, _resolve_cogs_account, ['cogs'])
+        inv_code = pick_account_code(tenant, 'journal_inventory_cogs_account', request.POST, _resolve_inventory_account, ['asset'])
+        if not cogs_code or not inv_code:
+            raise ValueError('กรุณาเลือกบัญชีต้นทุนขายและสินค้าคงเหลือ')
+        post_journal(
+            sale_date,
+            f'ต้นทุนขาย: {invoice.inv_no}',
+            [
+                (cogs_code, '', cogs_total, Decimal('0.00')),
+                (inv_code, '', Decimal('0.00'), cogs_total),
+            ],
+            'cogs',
+            invoice.inv_no,
+            tenant=tenant,
+        )
+    return invoice, receipt
+
+
+def fiscal_years_view(request):
+    if not hasattr(request, 'tenant') or not request.tenant:
+        return HttpResponse('Tenant not found', status=404)
+    tenant = request.tenant
+    is_admin = is_tenant_admin_user(request.user, tenant)
+
+    if request.method == 'POST':
+        action = request.POST.get('action')
+        if action == 'create':
+            FiscalYear.objects.filter(tenant=tenant).update(is_active=False)
+            fy = FiscalYear.objects.create(
+                tenant=tenant,
+                year_label=request.POST['year_label'],
+                start_date=request.POST['start_date'],
+                end_date=request.POST['end_date'],
+                is_active=True,
+            )
+            request.session['fiscal_year_id'] = fy.id
+            messages.success(request, f'สร้างปีงบประมาณ {fy.year_label} แล้ว')
+        elif action == 'edit':
+            fy = get_object_or_404(FiscalYear, pk=request.POST.get('fy_id'), tenant=tenant)
+            if fy.is_closed or fy.year_end_status == 'posted':
+                messages.error(request, 'ไม่สามารถแก้ไขปีงบประมาณที่ปิดบัญชีแล้ว')
+            else:
+                year_label = (request.POST.get('year_label') or '').strip()
+                start_date = request.POST.get('start_date')
+                end_date = request.POST.get('end_date')
+                if not year_label or not start_date or not end_date:
+                    messages.error(request, 'กรุณากรอกชื่องวด วันเริ่มต้น และวันสิ้นสุดให้ครบ')
+                elif start_date > end_date:
+                    messages.error(request, 'วันเริ่มต้นต้องไม่เกินวันสิ้นสุด')
+                elif FiscalYear.objects.filter(tenant=tenant, year_label=year_label).exclude(pk=fy.pk).exists():
+                    messages.error(request, f'ชื่องวด "{year_label}" มีอยู่แล้ว')
+                else:
+                    fy.year_label = year_label
+                    fy.start_date = start_date
+                    fy.end_date = end_date
+                    fy.save(update_fields=['year_label', 'start_date', 'end_date'])
+                    messages.success(request, f'แก้ไขปีงบประมาณ {fy.year_label} แล้ว')
+        elif action == 'activate':
+            fy_id = request.POST.get('fy_id')
+            fy = get_object_or_404(FiscalYear, pk=fy_id, tenant=tenant)
+            if fy.is_closed or fy.year_end_status == 'posted':
+                messages.error(request, 'ไม่สามารถเปิดใช้งานปีงบประมาณที่ปิดบัญชีแล้ว')
+            else:
+                FiscalYear.objects.filter(tenant=tenant).update(is_active=False)
+                FiscalYear.objects.filter(pk=fy_id, tenant=tenant).update(is_active=True)
+                request.session['fiscal_year_id'] = int(fy_id)
+                messages.success(request, 'เปลี่ยนปีงบประมาณแล้ว')
+        elif action == 'request_year_end_close':
+            fy = get_object_or_404(FiscalYear, pk=request.POST.get('fy_id'), tenant=tenant)
+            if fy.is_closed or fy.year_end_status == 'posted':
+                messages.error(request, 'ปีงบประมาณนี้ปิดบัญชีไปแล้ว')
+            elif fy.year_end_status == 'pending_approval':
+                messages.warning(request, 'รอ Tenant Admin อนุมัติปิดบัญชีอยู่แล้ว')
+            else:
+                try:
+                    prepare_year_end_close(tenant, fy)
+                    fy.year_end_status = 'pending_approval'
+                    fy.save(update_fields=['year_end_status'])
+                    messages.success(
+                        request,
+                        f'ส่งคำขอปิดบัญชีปี {fy.year_label} แล้ว — รอ Tenant Admin อนุมัติ Post'
+                    )
+                except Exception as exc:
+                    messages.error(request, f'เตรียมปิดบัญชีไม่สำเร็จ: {exc}')
+        elif action == 'cancel_year_end_close':
+            if not is_admin:
+                messages.error(request, 'เฉพาะ Tenant Admin เท่านั้นที่จัดการคำขอปิดบัญชีได้')
+            else:
+                fy = get_object_or_404(FiscalYear, pk=request.POST.get('fy_id'), tenant=tenant)
+                if fy.year_end_status == 'pending_approval':
+                    fy.year_end_status = 'open'
+                    fy.save(update_fields=['year_end_status'])
+                    messages.success(request, f'ยกเลิกคำขอปิดบัญชีปี {fy.year_label} แล้ว')
+                else:
+                    messages.warning(request, 'ไม่มีคำขอที่รออนุมัติ')
+        elif action == 'approve_year_end_close':
+            if not is_admin:
+                messages.error(request, 'เฉพาะ Tenant Admin เท่านั้นที่อนุมัติ Post บัญชีสิ้นปีได้')
+            else:
+                fy = get_object_or_404(FiscalYear, pk=request.POST.get('fy_id'), tenant=tenant)
+                next_fy_id = request.POST.get('next_fy_id')
+                if not next_fy_id:
+                    messages.error(request, 'กรุณาเลือกปีงบประมาณถัดไปสำหรับยกยอด')
+                elif fy.year_end_status not in ('open', 'pending_approval'):
+                    messages.error(request, 'ปีงบประมาณนี้ไม่พร้อมสำหรับอนุมัติปิดบัญชี')
+                else:
+                    next_fy = get_object_or_404(FiscalYear, pk=next_fy_id, tenant=tenant)
+                    try:
+                        result = post_year_end_close(tenant, fy, next_fy, request.user)
+                        request.session['fiscal_year_id'] = next_fy.id
+                        profit = result['net_profit']
+                        profit_label = f'กำไรสุทธิ {profit:,.2f}' if profit >= 0 else f'ขาดทุนสุทธิ {abs(profit):,.2f}'
+                        messages.success(
+                            request,
+                            f'ปิดบัญชีปี {fy.year_label} สำเร็จ — {profit_label} บาท '
+                            f'ถูกยกเข้าบัญชีกำไรสะสม และยกยอดไปปี {next_fy.year_label} แล้ว'
+                        )
+                    except Exception as exc:
+                        messages.error(request, f'อนุมัติปิดบัญชีไม่สำเร็จ: {exc}')
+        return tenant_redirect(request, 'accounting:fiscal_years')
+
+    fiscal_years = list(
+        FiscalYear.objects.filter(tenant=tenant)
+        .select_related('next_fiscal_year')
+        .order_by('-start_date')
+    )
+    year_end_previews = {}
+    year_end_preview_json = {}
+    for fy in fiscal_years:
+        if fy.is_closed or fy.year_end_status == 'posted':
+            continue
+        try:
+            preview = prepare_year_end_close(tenant, fy)
+            year_end_previews[fy.id] = preview
+            year_end_preview_json[str(fy.id)] = {
+                'net_profit': str(preview['net_profit']),
+                'revenue_total': str(preview['revenue_total']),
+                'cogs_total': str(preview['cogs_total']),
+                'expense_total': str(preview['expense_total']),
+                'retained_earnings_code': preview['retained_earnings_code'],
+                'closing_lines': [
+                    {
+                        'code': row['code'],
+                        'name': row['name'],
+                        'debit': str(row['debit']),
+                        'credit': str(row['credit']),
+                        'note': row['note'],
+                    }
+                    for row in preview['closing_lines']
+                ],
+                'carry_rows': [
+                    {
+                        'code': row['code'],
+                        'name': row['name'],
+                        'ending_balance': str(row['ending_balance']),
+                    }
+                    for row in preview['carry_rows'][:30]
+                ],
+                'carry_count': len(preview['carry_rows']),
+                'error': '',
+            }
+        except Exception as exc:
+            year_end_previews[fy.id] = {'error': str(exc), 'can_close': False}
+            year_end_preview_json[str(fy.id)] = {'error': str(exc)}
+
+    return render(request, 'accounting/fiscal_years.html', {
+        'section': 'fiscal_years',
+        'fiscal_years': fiscal_years,
+        'is_tenant_admin': is_admin,
+        'year_end_previews': year_end_previews,
+        'year_end_preview_json': year_end_preview_json,
+        'open_next_years': [fy for fy in fiscal_years if not fy.is_closed and fy.year_end_status != 'posted'],
+        'thb': thb,
+    })
+
+
+def select_fiscal_year_view(request, fy_id):
+    fy = get_object_or_404(FiscalYear, pk=fy_id, tenant=request.tenant)
+    request.session['fiscal_year_id'] = fy.id
+    messages.success(request, f'เปลี่ยนเป็นปีงบประมาณ {fy.year_label} แล้ว')
+    return redirect(request.META.get('HTTP_REFERER', '/'))
+
+
+def payroll_view(request):
+    if not hasattr(request, 'tenant') or not request.tenant:
+        return HttpResponse('Tenant not found', status=404)
+    tenant = request.tenant
+    ssf_rate = get_tenant_social_security_rate(tenant)
+    ssf_max = get_tenant_social_security_max(tenant)
+    
+    if request.method == 'POST' and request.POST.get('action') == 'add_employee':
+        dist_raw = request.POST.get('commute_distance_km', '').strip()
+        v_age_raw = request.POST.get('vehicle_age', '').strip()
+        emp_no = (request.POST.get('emp_no') or '').strip()
+        if not emp_no:
+            emp_no = next_no('WK-', Employee, 'emp_no', tenant)
+        if Employee.objects.filter(tenant=tenant, emp_no=emp_no).exists():
+            messages.error(request, f'รหัสพนักงาน {emp_no} มีอยู่แล้วในระบบ')
+            return tenant_redirect(request, 'accounting:payroll')
+        Employee.objects.create(
+            tenant=tenant,
+            emp_no=emp_no,
+            name=request.POST.get('name'),
+            position=request.POST.get('position'),
+            department=request.POST.get('department', ''),
+            employment_type=request.POST.get('employment_type', 'monthly'),
+            salary=Decimal(request.POST.get('salary')),
+            tax_id=request.POST.get('tax_id', ''),
+            bank_name=request.POST.get('bank_name', ''),
+            bank_account=request.POST.get('bank_account', ''),
+            start_date=request.POST.get('start_date'),
+            address=request.POST.get('address', ''),
+            phone=request.POST.get('phone', ''),
+            commute_type=request.POST.get('commute_type', ''),
+            vehicle_brand=request.POST.get('vehicle_brand', ''),
+            vehicle_age=int(v_age_raw) if v_age_raw else None,
+            fuel_type=request.POST.get('fuel_type', ''),
+            commute_distance_km=Decimal(dist_raw) if dist_raw else None,
+            annual_allowance=Decimal(request.POST.get('annual_allowance') or '60000'),
+        )
+        messages.success(request, 'เพิ่มพนักงานเรียบร้อยแล้ว')
+        return tenant_redirect(request, 'accounting:payroll')
+    
+    if request.method == 'POST' and request.POST.get('action') == 'edit_employee':
+        try:
+            employee = get_object_or_404(Employee, pk=request.POST.get('employee_id'), tenant=tenant)
+            dist_raw = request.POST.get('commute_distance_km', '').strip()
+            v_age_raw = request.POST.get('vehicle_age', '').strip()
+            new_emp_no = (request.POST.get('emp_no') or '').strip()
+            if Employee.objects.filter(tenant=tenant, emp_no=new_emp_no).exclude(pk=employee.pk).exists():
+                messages.error(request, f'รหัสพนักงาน {new_emp_no} มีอยู่แล้วในระบบ')
+                return tenant_redirect(request, 'accounting:payroll')
+            employee.emp_no = new_emp_no
+            employee.name = request.POST.get('name')
+            employee.position = request.POST.get('position')
+            employee.department = request.POST.get('department', '')
+            employee.employment_type = request.POST.get('employment_type', 'monthly')
+            employee.salary = Decimal(request.POST.get('salary'))
+            employee.tax_id = request.POST.get('tax_id', '')
+            employee.bank_name = request.POST.get('bank_name', '')
+            employee.bank_account = request.POST.get('bank_account', '')
+            employee.start_date = request.POST.get('start_date')
+            employee.address = request.POST.get('address', '')
+            employee.phone = request.POST.get('phone', '')
+            employee.commute_type = request.POST.get('commute_type', '')
+            employee.vehicle_brand = request.POST.get('vehicle_brand', '')
+            employee.vehicle_age = int(v_age_raw) if v_age_raw else None
+            employee.fuel_type = request.POST.get('fuel_type', '')
+            employee.commute_distance_km = Decimal(dist_raw) if dist_raw else None
+            employee.annual_allowance = Decimal(request.POST.get('annual_allowance') or '60000')
+            employee.save()
+            messages.success(request, 'แก้ไขพนักงานเรียบร้อยแล้ว')
+        except Exception as exc:
+            messages.error(request, f'เกิดข้อผิดพลาด: {str(exc)}')
+        return tenant_redirect(request, 'accounting:payroll')
+    
+    if request.method == 'POST' and request.POST.get('action') == 'delete_employee':
+        try:
+            employee = get_object_or_404(Employee, pk=request.POST.get('employee_id'), tenant=tenant)
+            employee_name = employee.name
+            employee.delete()
+            messages.success(request, f'ลบพนักงาน {employee_name} สำเร็จ')
+        except Exception as exc:
+            messages.error(request, f'เกิดข้อผิดพลาด: {str(exc)}')
+        return tenant_redirect(request, 'accounting:payroll')
+    
+    if request.method == 'POST' and request.POST.get('action') == 'calculate_salary':
+        try:
+            period = get_object_or_404(PayrollPeriod, pk=request.POST.get('period_id'), tenant=tenant)
+            emp_ids = request.POST.getlist('emp_ids')
+            if emp_ids:
+                selected_employees = Employee.objects.filter(tenant=tenant, id__in=emp_ids, is_active=True)
+            else:
+                selected_employees = Employee.objects.filter(tenant=tenant, employment_type='monthly', is_active=True)
+            count = 0
+            for emp in selected_employees:
+                wht = calc_monthly_wht(emp.salary, emp.annual_allowance)
+                ssf = calc_social_security(emp.salary, tenant)
+                PayrollPayment.objects.create(
+                    tenant=tenant,
+                    period=period,
+                    employee=emp,
+                    payment_type='salary',
+                    amount=emp.salary,
+                    days_worked=0,
+                    withholding_tax=wht,
+                    social_security_deduction=ssf,
+                    note=f'เงินเดือน {period.month}/{period.year}'
+                )
+                count += 1
+            period.status = 'calculated'
+            period.save(update_fields=['status'])
+            messages.success(request, f'คิดเงินเดือนสำหรับ {count} พนักงานสำเร็จ')
+        except Exception as exc:
+            messages.error(request, f'เกิดข้อผิดพลาด: {str(exc)}')
+        return tenant_redirect(request, 'accounting:payroll')
+    
+    if request.method == 'POST' and request.POST.get('action') == 'edit_payment':
+        try:
+            pay = get_object_or_404(PayrollPayment, pk=request.POST.get('payment_id'), tenant=tenant)
+            pay.amount = Decimal(request.POST.get('amount'))
+            pay.days_worked = int(request.POST.get('days_worked') or 0)
+            pay.note = request.POST.get('note', '')
+            wht_raw = request.POST.get('withholding_tax', '').strip()
+            ssf_raw = request.POST.get('social_security_deduction', '').strip()
+            pay.withholding_tax = Decimal(wht_raw) if wht_raw else calc_monthly_wht(pay.amount, pay.employee.annual_allowance)
+            pay.social_security_deduction = Decimal(ssf_raw) if ssf_raw else calc_social_security(pay.amount, tenant)
+            pay.save(update_fields=['amount', 'days_worked', 'note', 'withholding_tax', 'social_security_deduction'])
+            messages.success(request, 'แก้ไขรายการสำเร็จ')
+        except Exception as exc:
+            messages.error(request, f'เกิดข้อผิดพลาด: {str(exc)}')
+        return tenant_redirect(request, 'accounting:payroll')
+    
+    if request.method == 'POST' and request.POST.get('action') == 'delete_payment':
+        try:
+            pay = get_object_or_404(PayrollPayment, pk=request.POST.get('payment_id'), tenant=tenant)
+            pay.delete()
+            messages.success(request, 'ลบรายการสำเร็จ')
+        except Exception as exc:
+            messages.error(request, f'เกิดข้อผิดพลาด: {str(exc)}')
+        return tenant_redirect(request, 'accounting:payroll')
+    
+    if request.method == 'POST' and request.POST.get('action') == 'calculate_wage':
+        try:
+            period = get_object_or_404(PayrollPeriod, pk=request.POST.get('period_id'), tenant=tenant)
+            daily_employees = Employee.objects.filter(tenant=tenant, employment_type='daily', is_active=True)
+            count = 0
+            for emp in daily_employees:
+                days = int(request.POST.get(f'days_{emp.id}', 0) or 0)
+                if days > 0:
+                    amount = emp.salary * days
+                    wht = calc_monthly_wht(amount, emp.annual_allowance)
+                    ssf = calc_social_security(amount, tenant)
+                    PayrollPayment.objects.create(
+                        tenant=tenant,
+                        period=period,
+                        employee=emp,
+                        payment_type='wage',
+                        amount=amount,
+                        days_worked=days,
+                        withholding_tax=wht,
+                        social_security_deduction=ssf,
+                        note=f'ค่าแรง {days} วัน - {period.month}/{period.year}'
+                    )
+                    count += 1
+            if count > 0:
+                period.status = 'calculated'
+                period.save(update_fields=['status'])
+            messages.success(request, f'คิดค่าแรงสำหรับ {count} พนักงานสำเร็จ')
+        except Exception as exc:
+            messages.error(request, f'เกิดข้อผิดพลาด: {str(exc)}')
+        return tenant_redirect(request, 'accounting:payroll')
+    
+    if request.method == 'POST' and request.POST.get('action') == 'create_period':
+        PayrollPeriod.objects.create(
+            tenant=tenant,
+            month=int(request.POST.get('month')),
+            year=int(request.POST.get('year')),
+            status='draft',
+        )
+        messages.success(request, 'สร้างรอบจ่ายเงินเดือนเรียบร้อยแล้ว')
+        return tenant_redirect(request, 'accounting:payroll')
+    
+    from django.db.models import Sum as _Sum
+    employees = Employee.objects.filter(tenant=tenant).order_by('emp_no')
+    periods = PayrollPeriod.objects.filter(tenant=tenant).order_by('-year', '-month')
+    payments = PayrollPayment.objects.filter(tenant=tenant).select_related('period', 'employee').order_by('-calculation_date')[:100]
+    for payment in payments:
+        saved_ssf = payment.social_security_deduction or Decimal('0.00')
+        payment.ssf_amount = saved_ssf if saved_ssf > 0 else calc_social_security(payment.amount, tenant)
+        payment.net_pay = (payment.amount - payment.withholding_tax - payment.ssf_amount).quantize(Decimal('0.01'))
+    total_wht = PayrollPayment.objects.filter(tenant=tenant, is_paid=False).aggregate(t=_Sum('withholding_tax'))['t'] or Decimal('0')
+
+    context = {
+        'section': 'payroll',
+        'employees': employees,
+        'periods': periods,
+        'payments': payments,
+        'total_wht': total_wht,
+        'thb': thb,
+        'social_security_rate': ssf_rate,
+        'social_security_max': ssf_max,
+        'today': date.today(),
+        'next_employee_no': next_no('WK-', Employee, 'emp_no', tenant),
+    }
+    return render(request, 'accounting/payroll.html', context)
+
+
+def contacts_view(request):
+    """List all customers and suppliers for the tenant."""
+    if not hasattr(request, 'tenant') or not request.tenant:
+        return HttpResponse('Tenant not found', status=404)
+    tenant = request.tenant
+    def _back():
+        from django.urls import reverse
+        base = reverse('accounting:contacts')
+        return redirect(request.META.get('HTTP_REFERER') or f'/{request.tenant.slug}{base}')
+    if request.method == 'GET':
+        return render(request, 'accounting/contacts.html', {
+            'section': 'contacts',
+            'customers': Customer.objects.filter(tenant=tenant).order_by('name'),
+            'suppliers': Supplier.objects.filter(tenant=tenant).order_by('name'),
+        })
+    action = request.POST.get('action', 'create_contact')
+    contact_type = request.POST.get('contact_type', 'customer')
+
+    if action == 'import_contacts':
+        uploaded_file = request.FILES.get('contact_file')
+        if not uploaded_file:
+            messages.error(request, 'กรุณาเลือกไฟล์ Excel สำหรับนำเข้า')
+            return _back()
+        try:
+            summary = import_contacts_from_excel(uploaded_file, tenant)
+            messages.success(
+                request,
+                f'นำเข้าเรียบร้อย: เพิ่ม {summary["created"]} รายการ, '
+                f'อัปเดต {summary["updated"]} รายการ, ข้าม {summary["skipped"]} รายการ'
+            )
+            if summary['errors']:
+                messages.warning(request, ' / '.join(summary['errors'][:5]))
+        except Exception as exc:
+            messages.error(request, f'นำเข้าไฟล์ไม่สำเร็จ: {exc}')
+        return _back()
+
+    if action == 'delete_contact':
+        model = Supplier if contact_type == 'supplier' else Customer
+        contact = get_object_or_404(model, pk=request.POST.get('contact_id'), tenant=tenant)
+        contact_name = contact.name
+        try:
+            contact.delete()
+            messages.success(request, f'ลบ "{contact_name}" เรียบร้อยแล้ว')
+        except ProtectedError:
+            messages.error(request, f'ไม่สามารถลบ "{contact_name}" ได้ เพราะมีเอกสารหรือรายการที่ใช้งานอยู่')
+        return _back()
+
+    if action == 'bulk_delete_contacts':
+        model = Supplier if contact_type == 'supplier' else Customer
+        selected_ids = request.POST.getlist('contact_ids')
+        if not selected_ids:
+            messages.warning(request, 'กรุณาเลือกรายการที่ต้องการลบ')
+            return _back()
+        contacts = list(model.objects.filter(tenant=tenant, id__in=selected_ids))
+        if not contacts:
+            messages.warning(request, 'ไม่พบรายการที่เลือก')
+            return _back()
+
+        deleted_count = 0
+        blocked_names = []
+        for contact in contacts:
+            try:
+                contact.delete()
+                deleted_count += 1
+            except ProtectedError:
+                blocked_names.append(contact.name)
+
+        if deleted_count:
+            messages.success(request, f'ลบข้อมูลสำเร็จ {deleted_count} รายการ')
+        if blocked_names:
+            blocked_preview = ', '.join(blocked_names[:5])
+            if len(blocked_names) > 5:
+                blocked_preview += ' ...'
+            messages.error(
+                request,
+                f'ไม่สามารถลบบางรายการได้เพราะมีเอกสารอ้างอิง: {blocked_preview}'
+            )
+        return _back()
+
+    name = request.POST.get('name', '').strip()
+    if not name:
+        messages.error(request, 'กรุณาระบุชื่อ')
+        return _back()
+    tax_id = request.POST.get('tax_id', '')
+    address = request.POST.get('address', '')
+    phone = request.POST.get('phone', '')
+    credit_days = int(request.POST.get('credit_days') or 30)
+
+    if action == 'edit_contact':
+        model = Supplier if contact_type == 'supplier' else Customer
+        contact = get_object_or_404(model, pk=request.POST.get('contact_id'), tenant=tenant)
+        contact.name = name
+        contact.tax_id = tax_id
+        contact.address = address
+        contact.phone = phone
+        contact.credit_days = credit_days
+        contact.save(update_fields=['name', 'tax_id', 'address', 'phone', 'credit_days'])
+        messages.success(request, f'แก้ไข "{name}" เรียบร้อยแล้ว')
+    elif contact_type == 'supplier':
+        code = f"S{Supplier.objects.filter(tenant=tenant).count() + 1:03d}"
+        Supplier.objects.create(tenant=tenant, code=code, name=name, tax_id=tax_id, address=address, phone=phone, credit_days=credit_days)
+        messages.success(request, f'เพิ่มผู้จำหน่าย "{name}" เรียบร้อยแล้ว')
+    else:
+        code = f"C{Customer.objects.filter(tenant=tenant).count() + 1:03d}"
+        Customer.objects.create(tenant=tenant, code=code, name=name, tax_id=tax_id, address=address, phone=phone, credit_days=credit_days)
+        messages.success(request, f'เพิ่มลูกค้า "{name}" เรียบร้อยแล้ว')
+    return _back()
+
+
+CONTACT_EXPORT_HEADERS = ['code', 'name', 'tax_id', 'phone', 'address', 'credit_days']
+CONTACT_IMPORT_HEADERS = {
+    'code': ['code', 'รหัส', 'รหัสลูกค้า', 'รหัสคู่ค้า', 'รหัสผู้จำหน่าย'],
+    'name': ['name', 'ชื่อ', 'ชื่อลูกค้า', 'ชื่อคู่ค้า', 'ชื่อผู้จำหน่าย', 'บริษัท'],
+    'tax_id': ['tax_id', 'tax id', 'เลขภาษี', 'เลขผู้เสียภาษี', 'เลขประจำตัวผู้เสียภาษี'],
+    'phone': ['phone', 'โทรศัพท์', 'เบอร์โทร', 'เบอร์โทรศัพท์'],
+    'address': ['address', 'ที่อยู่'],
+    'credit_days': ['credit_days', 'credit days', 'เครดิต', 'เครดิตวัน', 'เครดิต (วัน)'],
+}
+
+
+def _contact_import_column_map(headers):
+    normalized_headers = [normalize_import_header(header) for header in headers]
+    column_map = {}
+    for field, aliases in CONTACT_IMPORT_HEADERS.items():
+        normalized_aliases = {normalize_import_header(alias) for alias in aliases}
+        for index, header in enumerate(normalized_headers):
+            if header in normalized_aliases:
+                column_map[field] = index
+                break
+    return column_map
+
+
+def _next_contact_code(model, tenant, prefix):
+    running_no = model.objects.filter(tenant=tenant).count() + 1
+    while True:
+        code = f'{prefix}{running_no:03d}'
+        if not model.objects.filter(tenant=tenant, code=code).exists():
+            return code
+        running_no += 1
+
+
+def _contact_cell(row, column_map, field, default=''):
+    if field not in column_map or len(row) <= column_map[field]:
+        return default
+    return clean_import_cell(row[column_map[field]])
+
+
+def _contact_credit_days(value, row_number):
+    cleaned = clean_import_cell(value)
+    if not cleaned:
+        return 30
+    try:
+        return max(int(float(cleaned.replace(',', ''))), 0)
+    except Exception as exc:
+        raise ValueError(f'แถว {row_number}: เครดิต (วัน) ไม่ถูกต้อง') from exc
+
+
+def export_contacts_excel_view(request):
+    if not hasattr(request, 'tenant') or not request.tenant:
+        return HttpResponse('Tenant not found', status=404)
+
+    import openpyxl
+    from openpyxl.styles import Font, PatternFill
+
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = 'Customers'
+    supplier_ws = wb.create_sheet('Suppliers')
+
+    def write_sheet(sheet, contacts):
+        sheet.append(CONTACT_EXPORT_HEADERS)
+        for contact in contacts:
+            sheet.append([
+                contact.code,
+                contact.name,
+                contact.tax_id,
+                contact.phone,
+                contact.address,
+                contact.credit_days,
+            ])
+        for cell in sheet[1]:
+            cell.fill = PatternFill('solid', fgColor='17385D')
+            cell.font = Font(color='FFFFFF', bold=True)
+        for column_cells in sheet.columns:
+            sheet.column_dimensions[column_cells[0].column_letter].width = min(
+                max(len(str(cell.value or '')) for cell in column_cells) + 3,
+                42,
+            )
+
+    write_sheet(ws, Customer.objects.filter(tenant=request.tenant).order_by('code'))
+    write_sheet(supplier_ws, Supplier.objects.filter(tenant=request.tenant).order_by('code'))
+
+    buf = io.BytesIO()
+    wb.save(buf)
+    buf.seek(0)
+    return file_response(
+        buf.getvalue(),
+        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        f'contacts_{request.tenant.slug}.xlsx',
+    )
+
+
+def import_contacts_from_excel(uploaded_file, tenant):
+    filename = (getattr(uploaded_file, 'name', '') or '').lower()
+    if not filename.endswith('.xlsx'):
+        raise ValueError('รองรับเฉพาะไฟล์ .xlsx')
+
+    import openpyxl
+
+    if hasattr(uploaded_file, 'seek'):
+        uploaded_file.seek(0)
+    wb = openpyxl.load_workbook(uploaded_file, data_only=True)
+
+    sheet_configs = [
+        ('customer', Customer, 'C', ('customers', 'customer', 'ลูกค้า')),
+        ('supplier', Supplier, 'S', ('suppliers', 'supplier', 'คู่ค้า', 'ซัพพลายเออร์', 'ผู้จำหน่าย')),
+    ]
+    created_count = 0
+    updated_count = 0
+    skipped_count = 0
+    errors = []
+
+    with transaction.atomic():
+        for contact_type, model, prefix, sheet_aliases in sheet_configs:
+            sheets = [
+                ws for ws in wb.worksheets
+                if normalize_import_header(ws.title) in {normalize_import_header(alias) for alias in sheet_aliases}
+            ]
+            if not sheets and len(wb.worksheets) == 1 and contact_type == 'customer':
+                sheets = [wb.active]
+            if not sheets:
+                continue
+
+            for ws in sheets:
+                rows = list(ws.iter_rows(values_only=True))
+                if not rows:
+                    continue
+                column_map = _contact_import_column_map(rows[0])
+                if 'name' not in column_map:
+                    skipped_count += max(len(rows) - 1, 0)
+                    errors.append(f'ชีต {ws.title}: ต้องมีคอลัมน์ name หรือ ชื่อ')
+                    continue
+
+                for row_number, row in enumerate(rows[1:], start=2):
+                    code = _contact_cell(row, column_map, 'code')
+                    name = _contact_cell(row, column_map, 'name')
+                    if not code and not name:
+                        continue
+                    if not name:
+                        skipped_count += 1
+                        errors.append(f'ชีต {ws.title} แถว {row_number}: ต้องมีชื่อ')
+                        continue
+
+                    try:
+                        credit_days = _contact_credit_days(_contact_cell(row, column_map, 'credit_days'), row_number)
+                    except ValueError as exc:
+                        skipped_count += 1
+                        errors.append(str(exc))
+                        continue
+
+                    if not code:
+                        code = _next_contact_code(model, tenant, prefix)
+
+                    defaults = {
+                        'name': name,
+                        'tax_id': _contact_cell(row, column_map, 'tax_id'),
+                        'phone': _contact_cell(row, column_map, 'phone'),
+                        'address': _contact_cell(row, column_map, 'address'),
+                        'credit_days': credit_days,
+                    }
+                    _, created = model.objects.update_or_create(
+                        tenant=tenant,
+                        code=code,
+                        defaults=defaults,
+                    )
+                    if created:
+                        created_count += 1
+                    else:
+                        updated_count += 1
+
+    return {'created': created_count, 'updated': updated_count, 'skipped': skipped_count, 'errors': errors}
+
+
+def quotations_view(request):
+    if not hasattr(request, 'tenant') or not request.tenant:
+        return HttpResponse('Tenant not found', status=404)
+    tenant = request.tenant
+    vat_rate = get_tenant_vat_rate(tenant)
+    if request.method == 'POST' and request.POST.get('action') == 'create_quotation':
+        customer = get_object_or_404(Customer, pk=request.POST.get('customer_id'), tenant=tenant)
+        qdate = request.POST.get('qdate')
+        valid_until = request.POST.get('valid_until') or None
+        use_vat = request.POST.get('use_vat') == 'on'
+        vat_type = request.POST.get('vat_type', 'exclusive')
+        discount = Decimal(request.POST.get('discount') or '0')
+        note = request.POST.get('note', '')
+        product_ids = request.POST.getlist('product_id')
+        descriptions = request.POST.getlist('item_description')
+        qtys = request.POST.getlist('qty')
+        prices = request.POST.getlist('unit_price')
+        subtotal = Decimal('0.00')
+        item_rows = []
+        for pid, desc, qty, price in zip(product_ids, descriptions, qtys, prices):
+            qty_v = Decimal(qty or '0')
+            price_v = Decimal(price or '0')
+            amount = qty_v * price_v
+            subtotal += amount
+            product = None
+            if pid:
+                try:
+                    product = Product.objects.get(pk=pid, tenant=tenant)
+                    if not desc:
+                        desc = product.name
+                except Product.DoesNotExist:
+                    pass
+            item_rows.append((product, desc, qty_v, price_v, amount))
+        if use_vat and vat_type == 'inclusive':
+            offered_price = subtotal - discount
+            vat = (offered_price * Decimal('7') / Decimal('107')).quantize(Decimal('0.01'))
+            total = offered_price
+        elif use_vat:
+            subtotal_after_discount = subtotal - discount
+            vat = (subtotal_after_discount * vat_rate).quantize(Decimal('0.01'))
+            total = subtotal_after_discount + vat
+        else:
+            vat = Decimal('0.00')
+            total = subtotal - discount
+        quot = Quotation.objects.create(
+            tenant=tenant,
+            quot_no=next_no('QT', Quotation, 'quot_no', tenant),
+            qdate=qdate, valid_until=valid_until,
+            customer=customer, subtotal=subtotal,
+            discount=discount, vat=vat, total=total,
+            note=note, status='draft', vat_type=vat_type,
+        )
+        for product, desc, qty_v, price_v, amount in item_rows:
+            if qty_v > 0 or desc:
+                QuotationItem.objects.create(quotation=quot, product=product, description=desc, qty=qty_v, unit_price=price_v, amount=amount)
+        messages.success(request, f'สร้างใบเสนอราคา {quot.quot_no} เรียบร้อยแล้ว')
+        return tenant_redirect(request, 'accounting:quotations')
+    if request.method == 'POST' and request.POST.get('action') == 'update_status':
+        quot = get_object_or_404(Quotation, pk=request.POST.get('quot_id'), tenant=tenant)
+        quot.status = request.POST.get('status', quot.status)
+        quot.save(update_fields=['status'])
+        messages.success(request, f'อัปเดตสถานะ {quot.quot_no} แล้ว')
+        return tenant_redirect(request, 'accounting:quotations')
+    if request.method == 'POST' and request.POST.get('action') == 'delete_quotation':
+        quot = get_object_or_404(Quotation, pk=request.POST.get('quot_id'), tenant=tenant)
+        quot_no = quot.quot_no
+        quot.delete()
+        messages.success(request, f'ลบใบเสนอราคา {quot_no} เรียบร้อยแล้ว')
+        return tenant_redirect(request, 'accounting:quotations')
+    quotations = Quotation.objects.filter(tenant=tenant).select_related('customer').prefetch_related('items').order_by('-id')
+    return render(request, 'accounting/quotations.html', {
+        'section': 'quotations',
+        'quotations': quotations,
+        'customers': Customer.objects.filter(tenant=tenant).order_by('name'),
+        'products': Product.objects.filter(tenant=tenant, is_active=True).order_by('code'),
+        'today': date.today(),
+        'line_count': range(3),
+    })
+
+
+def edit_quotation_view(request, quot_id):
+    if not hasattr(request, 'tenant') or not request.tenant:
+        return HttpResponse('Tenant not found', status=404)
+    tenant = request.tenant
+    quot = get_object_or_404(Quotation.objects.select_related('customer').prefetch_related('items__product'), pk=quot_id, tenant=tenant)
+    if request.method == 'POST':
+        customer = get_object_or_404(Customer, pk=request.POST.get('customer_id'), tenant=tenant)
+        qdate = request.POST.get('qdate')
+        valid_until = request.POST.get('valid_until') or None
+        use_vat = request.POST.get('use_vat') == 'on'
+        vat_type = request.POST.get('vat_type', 'exclusive')
+        discount = Decimal(request.POST.get('discount') or '0')
+        note = request.POST.get('note', '')
+        product_ids = request.POST.getlist('product_id')
+        descriptions = request.POST.getlist('item_description')
+        qtys = request.POST.getlist('qty')
+        prices = request.POST.getlist('unit_price')
+        subtotal = Decimal('0.00')
+        item_rows = []
+        for pid, desc, qty, price in zip(product_ids, descriptions, qtys, prices):
+            qty_v = Decimal(qty or '0')
+            price_v = Decimal(price or '0')
+            amount = qty_v * price_v
+            subtotal += amount
+            product = None
+            if pid:
+                try:
+                    product = Product.objects.get(pk=pid, tenant=tenant)
+                    if not desc:
+                        desc = product.name
+                except Product.DoesNotExist:
+                    pass
+            item_rows.append((product, desc, qty_v, price_v, amount))
+        if use_vat and vat_type == 'inclusive':
+            offered_price = subtotal - discount
+            vat = (offered_price * Decimal('7') / Decimal('107')).quantize(Decimal('0.01'))
+            total = offered_price
+        elif use_vat:
+            subtotal_after_discount = subtotal - discount
+            vat = (subtotal_after_discount * vat_rate).quantize(Decimal('0.01'))
+            total = subtotal_after_discount + vat
+        else:
+            vat = Decimal('0.00')
+            total = subtotal - discount
+        quot.customer = customer
+        quot.qdate = qdate
+        quot.valid_until = valid_until
+        quot.subtotal = subtotal
+        quot.discount = discount
+        quot.vat = vat
+        quot.total = total
+        quot.note = note
+        quot.vat_type = vat_type
+        quot.status = request.POST.get('status', quot.status)
+        quot.save()
+        quot.items.all().delete()
+        for product, desc, qty_v, price_v, amount in item_rows:
+            if qty_v > 0 or desc:
+                QuotationItem.objects.create(quotation=quot, product=product, description=desc, qty=qty_v, unit_price=price_v, amount=amount)
+        messages.success(request, f'แก้ไขใบเสนอราคา {quot.quot_no} เรียบร้อยแล้ว')
+        return tenant_redirect(request, 'accounting:quotations')
+    return render(request, 'accounting/quotation_edit.html', {
+        'section': 'quotations',
+        'quot': quot,
+        'customers': Customer.objects.filter(tenant=tenant).order_by('name'),
+        'products': Product.objects.filter(tenant=tenant, is_active=True).order_by('code'),
+        'today': date.today(),
+    })
+
+
+def duplicate_quotation_view(request, quot_id):
+    if not hasattr(request, 'tenant') or not request.tenant:
+        return HttpResponse('Tenant not found', status=404)
+    tenant = request.tenant
+    orig = get_object_or_404(Quotation.objects.prefetch_related('items'), pk=quot_id, tenant=tenant)
+    new_quot = Quotation.objects.create(
+        tenant=tenant,
+        quot_no=next_no('QT', Quotation, 'quot_no', tenant),
+        qdate=date.today(), valid_until=orig.valid_until,
+        customer=orig.customer, subtotal=orig.subtotal,
+        discount=orig.discount, vat=orig.vat, total=orig.total,
+        note=orig.note, status='draft', vat_type=orig.vat_type,
+    )
+    for item in orig.items.all():
+        QuotationItem.objects.create(quotation=new_quot, product=item.product, description=item.description, qty=item.qty, unit_price=item.unit_price, amount=item.amount)
+    messages.success(request, f'คัดลอกใบเสนอราคา → {new_quot.quot_no} เรียบร้อยแล้ว')
+    return tenant_redirect(request, 'accounting:quotations')
+
+
+def convert_quotation_to_invoice_view(request, quot_id):
+    if not hasattr(request, 'tenant') or not request.tenant:
+        return HttpResponse('Tenant not found', status=404)
+    tenant = request.tenant
+    quotation = get_object_or_404(Quotation.objects.prefetch_related('items__product'), pk=quot_id, tenant=tenant)
+
+    try:
+        with transaction.atomic():
+            invoice = Invoice.objects.create(
+                tenant=tenant,
+                inv_no=next_no('INV', Invoice, 'inv_no', tenant),
+                idate=date.today(),
+                due_date=date.today(),
+                customer=quotation.customer,
+                subtotal=quotation.subtotal,
+                discount=quotation.discount,
+                vat=quotation.vat,
+                total=quotation.total,
+                note=f'แปลงจากใบเสนอราคา {quotation.quot_no}. {quotation.note}' if quotation.note else f'แปลงจากใบเสนอราคา {quotation.quot_no}',
+                status='issued',
+            )
+
+            for item in quotation.items.all():
+                InvoiceItem.objects.create(
+                    invoice=invoice,
+                    product=item.product,
+                    description=item.description,
+                    qty=item.qty,
+                    price=item.unit_price,
+                    amount=item.amount,
+                )
+                if item.product and item.product.product_type == 'product':
+                    item.product.qty -= item.qty
+                    item.product.save(update_fields=['qty'])
+                    StockMove.objects.create(
+                        tenant=tenant,
+                        sdate=date.today(),
+                        product=item.product,
+                        move_type='out',
+                        qty=item.qty,
+                        cost=item.product.cost or Decimal('0.00'),
+                        ref_type='sale',
+                        ref_id=invoice.inv_no,
+                    )
+
+            revenue_amount = (invoice.subtotal or Decimal('0.00')) - (invoice.discount or Decimal('0.00'))
+            lines = _build_sales_journal_lines(tenant, invoice, revenue_amount)
+            journal = post_journal(
+                date.today(),
+                f'ขาย: {quotation.customer.name} | {invoice.inv_no}',
+                lines,
+                'invoice',
+                invoice.inv_no,
+                tenant=tenant,
+            )
+            invoice.journal = journal
+            invoice.save(update_fields=['journal'])
+
+            cogs_total = sum(
+                (item.product.cost or Decimal('0.00')) * item.qty
+                for item in quotation.items.all()
+                if item.product
+            )
+            if cogs_total > 0:
+                post_journal(
+                    date.today(),
+                    f'ต้นทุนขาย: {invoice.inv_no}',
+                    [
+                        (_resolve_cogs_account(tenant), '', cogs_total, Decimal('0.00')),
+                        (_resolve_inventory_account(tenant), '', Decimal('0.00'), cogs_total),
+                    ],
+                    'cogs',
+                    invoice.inv_no,
+                    tenant=tenant,
+                )
+
+            quotation.status = 'accepted'
+            quotation.save(update_fields=['status'])
+    except ValueError as exc:
+        messages.error(request, str(exc))
+        return tenant_redirect(request, 'accounting:quotations')
+
+    messages.success(request, f'แปลงใบเสนอราคา {quotation.quot_no} → ใบกำกับภาษี {invoice.inv_no} สำเร็จ')
+    return tenant_redirect(request, 'accounting:sales_history')
+
+
+def quotation_print_view(request, quot_id):
+    if not hasattr(request, 'tenant') or not request.tenant:
+        return HttpResponse('Tenant not found', status=404)
+    tenant = request.tenant
+    quot = get_object_or_404(Quotation.objects.select_related('customer').prefetch_related('items__product'), pk=quot_id, tenant=tenant)
+    return render(request, 'accounting/quotation_print.html', {
+        'quot': quot,
+        'items': quot.items.all(),
+        'thb': thb,
+        'company_settings': get_company_setting_safe(tenant),
+    })
+
+
+@transaction.atomic
+def clear_transactions_view(request, fy_id):
+    if not hasattr(request, 'tenant') or not request.tenant:
+        return HttpResponse('Tenant not found', status=404)
+    if not request.user.is_superuser:
+        return HttpResponse('Forbidden — superuser only', status=403)
+    if request.method != 'POST':
+        return tenant_redirect(request, 'accounting:fiscal_years')
+    tenant = request.tenant
+    fy = get_object_or_404(FiscalYear, pk=fy_id, tenant=tenant)
+    confirm_text = request.POST.get('confirm', '').strip()
+    if confirm_text != fy.year_label:
+        messages.error(request, f'ยืนยันไม่ถูกต้อง — กรุณาพิมพ์ "{fy.year_label}" ให้ตรงกัน')
+        return tenant_redirect(request, 'accounting:fiscal_years')
+    start, end = fy.start_date, fy.end_date
+    # Delete in safe order to respect FK constraints
+    CustomerDepositApplication.objects.filter(deposit__tenant=tenant, adate__range=(start, end)).delete()
+    CustomerDeposit.objects.filter(tenant=tenant, ddate__range=(start, end)).delete()
+    VendorDepositApplication.objects.filter(deposit__tenant=tenant, adate__range=(start, end)).delete()
+    VendorDeposit.objects.filter(tenant=tenant, ddate__range=(start, end)).delete()
+    Receipt.objects.filter(tenant=tenant, rdate__range=(start, end)).delete()
+    Payment.objects.filter(tenant=tenant, pdate__range=(start, end)).delete()
+    WithholdingTaxCertificate.objects.filter(tenant=tenant, certificate_date__range=(start, end)).delete()
+    CreditDebitNote.objects.filter(tenant=tenant, ndate__range=(start, end)).delete()
+    Quotation.objects.filter(tenant=tenant, qdate__range=(start, end)).delete()
+    Invoice.objects.filter(tenant=tenant, idate__range=(start, end)).delete()
+    Purchase.objects.filter(tenant=tenant, pdate__range=(start, end)).delete()
+    PayrollPayment.objects.filter(tenant=tenant, calculation_date__range=(start, end)).delete()
+    ElectricityBill.objects.filter(tenant=tenant, bill_date__range=(start, end)).delete()
+    FixedAsset.objects.filter(tenant=tenant, purchase_date__range=(start, end)).delete()
+    StockMove.objects.filter(tenant=tenant, sdate__range=(start, end)).delete()
+    Journal.objects.filter(tenant=tenant, fiscal_year=fy).delete()
+    Product.objects.filter(tenant=tenant).update(qty=0)
+    messages.success(request, f'✅ ล้างธุรกรรมทั้งหมดของปีงบประมาณ {fy.year_label} เรียบร้อยแล้ว (ยอดสต็อคถูก reset เป็น 0)')
+    return tenant_redirect(request, 'accounting:fiscal_years')
+
+
+@transaction.atomic
+def reset_tenant_data_view(request):
+    if not hasattr(request, 'tenant') or not request.tenant:
+        return HttpResponse('Tenant not found', status=404)
+    if not request.user.is_superuser:
+        return HttpResponse('Forbidden — superuser only', status=403)
+    if request.method != 'POST':
+        return tenant_redirect(request, 'accounting:fiscal_years')
+    tenant = request.tenant
+    confirm_text = request.POST.get('confirm', '').strip()
+    if confirm_text != tenant.slug:
+        messages.error(request, f'ยืนยันไม่ถูกต้อง — กรุณาพิมพ์ "{tenant.slug}" ให้ตรงกัน')
+        return tenant_redirect(request, 'accounting:fiscal_years')
+    reset_tenant_fresh_data(tenant)
+    request.session.pop('fiscal_year_id', None)
+    messages.success(
+        request,
+        f'✅ รีเซ็ตข้อมูล Tenant "{tenant.name}" เรียบร้อยแล้ว — ผังบัญชีเริ่มต้นถูกโหลดใหม่ กรุณาสร้างปีงบประมาณใหม่',
+    )
+    return tenant_redirect(request, 'accounting:fiscal_years')
+
+
+def electricity_bill_view(request):
+    if not hasattr(request, 'tenant') or not request.tenant:
+        return HttpResponse('Tenant not found', status=404)
+    tenant = request.tenant
+    vat_rate = get_tenant_vat_rate(tenant)
+    if request.method == 'POST':
+        action = request.POST.get('action')
+        if action == 'repost_journal':
+            bill = get_object_or_404(ElectricityBill, pk=request.POST.get('bill_id'), tenant=tenant)
+            try:
+                _repost_electricity_journal(tenant, bill)
+                messages.success(request, f'Reset ลงบัญชี {bill.bill_no} สำเร็จ')
+            except ValueError as exc:
+                messages.error(request, str(exc))
+            return tenant_redirect(request, 'accounting:electricity_bills')
+        if action == 'delete':
+            bill_id = request.POST.get('bill_id')
+            bill = get_object_or_404(ElectricityBill, pk=bill_id, tenant=tenant)
+            if bill.journal:
+                bill.journal.delete()
+            bill.delete()
+            messages.success(request, 'ลบรายการค่าไฟฟ้าแล้ว')
+            return tenant_redirect(request, 'accounting:electricity_bills')
+        if action == 'export_selected_bills_pdf':
+            selected_bill_ids = [int(raw_id) for raw_id in request.POST.getlist('selected_bill_ids') if str(raw_id).isdigit()]
+            if not selected_bill_ids:
+                messages.error(request, 'กรุณาเลือกรายการที่ต้องการพิมพ์')
+                return tenant_redirect(request, 'accounting:electricity_bills')
+            bills = list(
+                ElectricityBill.objects.filter(tenant=tenant, id__in=selected_bill_ids)
+                .select_related('journal')
+                .prefetch_related('journal__lines__account')
+                .order_by('bill_date', 'id')
+            )
+            if not bills:
+                messages.error(request, 'ไม่พบรายการที่เลือก')
+                return tenant_redirect(request, 'accounting:electricity_bills')
+            codes = {bill.payment_account for bill in bills if bill.payment_account}
+            payment_account_names = {
+                acc.code: acc.name
+                for acc in Account.objects.filter(tenant=tenant, code__in=codes)
+            }
+            company_setting = get_company_setting_safe(tenant)
+            content = export_electricity_bills_pdf(bills, company_setting, payment_account_names)
+            if not content:
+                messages.error(request, 'ไม่สามารถสร้างไฟล์ PDF ได้')
+                return tenant_redirect(request, 'accounting:electricity_bills')
+            return file_response(content, 'application/pdf', f'electricity_bills_{date.today().isoformat()}.pdf')
+        if action != 'create':
+            return tenant_redirect(request, 'accounting:electricity_bills')
+
+        bill_date_raw = request.POST.get('bill_date')
+        if not bill_date_raw:
+            messages.error(request, 'กรุณาระบุวันที่')
+            return tenant_redirect(request, 'accounting:electricity_bills')
+        bill_date = date.fromisoformat(bill_date_raw)
+        billing_period = request.POST.get('billing_period', '')
+        meter_start = request.POST.get('meter_start') or None
+        meter_end = request.POST.get('meter_end') or None
+        kwh = Decimal(request.POST.get('kwh') or '0')
+        energy_charge = Decimal(request.POST.get('energy_charge') or '0')
+        service_charge = Decimal(request.POST.get('service_charge') or '0')
+        ft_charge = Decimal(request.POST.get('ft_charge') or '0')
+        charge_sum = energy_charge + service_charge + ft_charge
+        vat_type = request.POST.get('vat_type', 'exclusive')
+        if vat_type == 'exclusive':
+            subtotal = charge_sum
+            vat = (subtotal * vat_rate).quantize(Decimal('0.01'))
+            total = subtotal + vat
+        elif vat_type == 'inclusive':
+            # ยอดที่กรอกเป็นยอดรวม VAT — แยกเป็นยอดก่อน VAT แล้วเก็บส่วนประกอบแบบไม่รวม VAT
+            # เพื่อให้ค่าพลังงาน+ค่าบริการ+ค่า Ft = ยอดก่อน VAT บนรายการ/PDF
+            total = charge_sum
+            vat = (total * vat_rate / (1 + vat_rate)).quantize(Decimal('0.01'))
+            subtotal = total - vat
+            if charge_sum:
+                factor = subtotal / charge_sum
+                energy_charge = (energy_charge * factor).quantize(Decimal('0.01'))
+                service_charge = (service_charge * factor).quantize(Decimal('0.01'))
+                ft_charge = (ft_charge * factor).quantize(Decimal('0.01'))
+                rounding_diff = subtotal - (energy_charge + service_charge + ft_charge)
+                energy_charge += rounding_diff
+            else:
+                energy_charge = service_charge = ft_charge = Decimal('0.00')
+        else:
+            subtotal = charge_sum
+            vat = Decimal('0.00')
+            total = subtotal
+        payment_account = request.POST.get('payment_account', '2101')
+        note = request.POST.get('note', '')
+        uploaded_bill = request.FILES.get('bill_file')
+        if uploaded_bill:
+            ok, file_error = _validate_electricity_bill_file(uploaded_bill)
+            if not ok:
+                messages.error(request, file_error)
+                return tenant_redirect(request, 'accounting:electricity_bills')
+        bill_no = next_no('ELEC', ElectricityBill, 'bill_no', tenant)
+        bill = ElectricityBill.objects.create(
+            tenant=tenant,
+            bill_no=bill_no,
+            bill_date=bill_date,
+            billing_period=billing_period,
+            meter_start=meter_start,
+            meter_end=meter_end,
+            kwh=kwh,
+            energy_charge=energy_charge,
+            service_charge=service_charge,
+            ft_charge=ft_charge,
+            subtotal=subtotal,
+            vat=vat,
+            total=total,
+            payment_account=payment_account,
+            note=note,
+            bill_file=uploaded_bill if uploaded_bill else None,
+            bill_file_name=Path(uploaded_bill.name).name if uploaded_bill else '',
+            bill_file_content_type=getattr(uploaded_bill, 'content_type', '') if uploaded_bill else '',
+        )
+        try:
+            lines = [('6008', f'ค่าไฟฟ้า {billing_period} ({kwh} kWh)', subtotal, 0)]
+            if vat > 0:
+                lines.append(('1401', f'VAT ค่าไฟฟ้า {bill_no}', vat, 0))
+            lines.append((payment_account, f'ค่าไฟฟ้า {bill_no}', 0, total))
+            journal = post_journal(bill_date, f'ค่าไฟฟ้า {billing_period} | {bill_no}', lines, 'electricity', bill_no, tenant=tenant)
+            bill.journal = journal
+            bill.save(update_fields=['journal'])
+        except ValueError as e:
+            messages.warning(request, f'บันทึกค่าไฟฟ้าสำเร็จ แต่บันทึกบัญชีไม่ครบ: {e}')
+            return tenant_redirect(request, 'accounting:electricity_bills')
+        messages.success(request, f'บันทึกค่าไฟฟ้า {bill_no} ({kwh} kWh) สำเร็จ')
+        return tenant_redirect(request, 'accounting:electricity_bills')
+
+    bills = ElectricityBill.objects.filter(tenant=tenant).order_by('-bill_date', '-id')
+    pay_accounts = Account.objects.filter(tenant=tenant, is_active=True).filter(
+        Q(type='liability') | Q(type='asset', code__startswith='11')
+    ).order_by('code')
+    return render(request, 'accounting/electricity_bills.html', {
+        'section': 'electricity_bills',
+        'bills': bills,
+        'pay_accounts': pay_accounts,
+        'today': date.today(),
+        'thb': thb,
+        'vat_rate': vat_rate,
+        'vat_rate_percent': (vat_rate * Decimal('100')).quantize(Decimal('0.01')),
+    })
+
+
+def export_electricity_bill_pdf_view(request, bill_id):
+    if not hasattr(request, 'tenant') or not request.tenant:
+        return HttpResponse('Tenant not found', status=404)
+    tenant = request.tenant
+    bill = get_object_or_404(
+        ElectricityBill.objects.select_related('journal').prefetch_related('journal__lines__account'),
+        pk=bill_id,
+        tenant=tenant,
+    )
+    journal_lines = list(bill.journal.lines.all()) if bill.journal_id else []
+    payment_account_name = ''
+    acc = Account.objects.filter(tenant=tenant, code=bill.payment_account).first()
+    if acc:
+        payment_account_name = acc.name
+    company_setting = get_company_setting_safe(tenant)
+    content = export_electricity_bill_pdf(bill, company_setting, journal_lines, payment_account_name)
+    return file_response(content, 'application/pdf', f'electricity_{bill.bill_no}.pdf')
+
+
+def dashboard_view(request):
+    if not hasattr(request, 'tenant') or not request.tenant:
+        return redirect('home')
+    fy = request.session.get('fiscal_year_id')
+    current_fy = FiscalYear.objects.filter(pk=fy, tenant=request.tenant).first() if fy else FiscalYear.objects.filter(tenant=request.tenant, is_active=True).first()
+    metrics = dashboard_metrics(current_fy, tenant=request.tenant)
+    journals_qs = Journal.objects.filter(tenant=request.tenant).order_by('-id')
+    if current_fy:
+        journals_qs = journals_qs.filter(fiscal_year=current_fy)
+    journals = journals_qs[:10]
+    invoices = Invoice.objects.filter(tenant=request.tenant).select_related('customer').filter(status='issued').order_by('due_date')[:10]
+    context = {
+        'section': 'dashboard',
+        'metrics': metrics,
+        'journals': journals,
+        'open_invoices': invoices,
+        'thb': thb,
+    }
+    return render(request, 'accounting/dashboard.html', context)
+
+
+def dashboard_charts_api(request):
+    if not hasattr(request, 'tenant') or not request.tenant:
+        return JsonResponse({'error': 'no tenant'}, status=404)
+    tenant = request.tenant
+    today = date.today()
+    range_param = request.GET.get('range', 'current_month')
+
+    def sub_months(d, n):
+        month = d.month - n
+        year = d.year
+        while month <= 0:
+            month += 12
+            year -= 1
+        return date(year, month, 1)
+
+    def last_day(d):
+        import calendar as cal
+        return d.replace(day=cal.monthrange(d.year, d.month)[1])
+
+    if range_param == 'current_month':
+        date_from = today.replace(day=1)
+        date_to = today
+    elif range_param == 'prev_month':
+        date_from = sub_months(today, 1)
+        date_to = last_day(date_from)
+    elif range_param == '2months':
+        date_from = sub_months(today, 1)
+        date_to = today
+    elif range_param == '3months':
+        date_from = sub_months(today, 2)
+        date_to = today
+    elif range_param == '6months':
+        date_from = sub_months(today, 5)
+        date_to = today
+    elif range_param == '1year':
+        date_from = sub_months(today, 11)
+        date_to = today
+    elif range_param == 'prev_year':
+        date_from = date(today.year - 1, 1, 1)
+        date_to = date(today.year - 1, 12, 31)
+    else:
+        date_from = today.replace(day=1)
+        date_to = today
+
+    def get_buckets(from_d, to_d):
+        buckets = []
+        y, m = from_d.year, from_d.month
+        while (y, m) <= (to_d.year, to_d.month):
+            buckets.append((y, m))
+            m += 1
+            if m > 12:
+                m = 1
+                y += 1
+        return buckets
+
+    buckets = get_buckets(date_from, date_to)
+    TH_MONTHS = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.']
+    labels = [f"{TH_MONTHS[m-1]} {str(y)[-2:]}" for y, m in buckets]
+
+    def bucket_sum(qs, date_field, amount_field):
+        result = {b: 0.0 for b in buckets}
+        rows = (qs.filter(**{f'{date_field}__gte': date_from, f'{date_field}__lte': date_to})
+                  .annotate(month=TruncMonth(date_field))
+                  .values('month')
+                  .annotate(total=Sum(amount_field))
+                  .order_by('month'))
+        for row in rows:
+            key = (row['month'].year, row['month'].month)
+            if key in result:
+                result[key] = float(row['total'] or 0)
+        return [result[b] for b in buckets]
+
+    sales = bucket_sum(Invoice.objects.filter(tenant=tenant), 'idate', 'total')
+    cashflow_in = bucket_sum(Receipt.objects.filter(tenant=tenant), 'rdate', 'amount')
+    cashflow_out = bucket_sum(Payment.objects.filter(tenant=tenant), 'pdate', 'amount')
+
+    expense_rows = (
+        JournalLine.objects
+        .filter(journal__tenant=tenant, account__type='expense',
+                journal__jdate__gte=date_from, journal__jdate__lte=date_to)
+        .values('account__name')
+        .annotate(total=Sum('debit'))
+        .order_by('-total')[:10]
+    )
+    expense_labels = [r['account__name'] for r in expense_rows]
+    expense_data = [float(r['total'] or 0) for r in expense_rows]
+
+    return JsonResponse({
+        'labels': labels,
+        'sales': sales,
+        'cashflow_in': cashflow_in,
+        'cashflow_out': cashflow_out,
+        'collections': cashflow_in,
+        'payments': cashflow_out,
+        'expense_labels': expense_labels,
+        'expense_data': expense_data,
+    })
+
+
+def company_settings_view(request):
+    if not hasattr(request, 'tenant') or not request.tenant:
+        return HttpResponse('Tenant not found', status=404)
+    tenant = request.tenant
+    form = None
+    app_form = None
+    migration_required = False
+    try:
+        settings_obj = CompanySetting.objects.filter(tenant=tenant).first()
+        if not settings_obj:
+            settings_obj = CompanySetting.objects.filter(tenant__isnull=True).first()
+            if settings_obj:
+                settings_obj.tenant = tenant
+                if hasattr(settings_obj, 'business_type') and settings_obj.business_type is None:
+                    settings_obj.business_type = ''
+                settings_obj.save()
+            else:
+                create_kwargs = {'tenant': tenant}
+                if any(f.name == 'business_type' for f in CompanySetting._meta.fields):
+                    create_kwargs['business_type'] = ''
+                settings_obj = CompanySetting.objects.create(**create_kwargs)
+        form = CompanySettingForm(request.POST or None, instance=settings_obj)
+        if request.user.is_superuser:
+            from .models import AppSetting
+            app_form = AppSettingForm(request.POST or None, instance=AppSetting.get_singleton())
+        if request.method == 'POST':
+            forms_valid = form.is_valid()
+            if app_form is not None:
+                forms_valid = forms_valid and app_form.is_valid()
+            if forms_valid:
+                form.save()
+                if app_form is not None:
+                    app_form.save()
+                messages.success(request, 'บันทึกตั้งค่าแล้ว')
+                return tenant_redirect(request, 'accounting:company_settings')
+    except ProgrammingError:
+        migration_required = True
+    context = {
+        'section': 'company_settings',
+        'form': form,
+        'app_form': app_form,
+        'migration_required': migration_required,
+    }
+    return render(request, 'accounting/company_settings.html', context)
+
+
+def chart_change_balance_blockers(tenant):
+    blockers = []
+    accounts = Account.objects.filter(tenant=tenant).order_by('code')
+    for account in accounts:
+        totals = JournalLine.objects.filter(account=account, journal__tenant=tenant).aggregate(
+            debit=Sum('debit'),
+            credit=Sum('credit'),
+        )
+        debit = totals['debit'] or Decimal('0.00')
+        credit = totals['credit'] or Decimal('0.00')
+        line_balance = debit - credit if account.normal == 'debit' else credit - debit
+        balance = (account.opening_balance or Decimal('0.00')) + line_balance
+        if balance != Decimal('0.00'):
+            blockers.append({
+                'code': account.code,
+                'name': account.name,
+                'balance': balance,
+            })
+    return blockers
+
+
+def accounts_view(request):
+    if not hasattr(request, 'tenant') or not request.tenant:
+        return HttpResponse('Tenant not found', status=404)
+    if request.method == 'POST' and request.POST.get('action') == 'seed_accounts':
+        if not Account.objects.filter(tenant=request.tenant).exists():
+            seed_default_accounts(request.tenant)
+            messages.success(request, 'โหลดผังบัญชีมาตรฐานไทยแล้ว')
+        else:
+            messages.warning(request, 'มีผังบัญชีอยู่แล้ว ไม่สามารถโหลดซ้ำได้')
+        return tenant_redirect(request, 'accounting:accounts')
+    if request.method == 'POST' and request.POST.get('action') == 'upload_chart_of_accounts':
+        uploaded_file = request.FILES.get('chart_file')
+        if not uploaded_file:
+            messages.error(request, 'กรุณาเลือกไฟล์ CSV หรือ Excel ผังบัญชี')
+            return tenant_redirect_with_query(request, 'accounting:accounts', {'tab': 'chart_files'})
+        try:
+            saved_filename = _save_chart_of_accounts_file(uploaded_file)
+            messages.success(request, f'บันทึกไฟล์ผังบัญชี {saved_filename} ไว้ในระบบแล้ว')
+        except Exception as exc:
+            messages.error(request, f'บันทึกไฟล์ผังบัญชีไม่สำเร็จ: {exc}')
+            return tenant_redirect_with_query(request, 'accounting:accounts', {'tab': 'chart_files'})
+        return tenant_redirect_with_query(request, 'accounting:accounts', {'tab': 'chart_files', 'chart_file': saved_filename})
+    if request.method == 'POST' and request.POST.get('action') == 'create_chart_of_accounts_file':
+        filename = request.POST.get('new_chart_filename', '').strip()
+        try:
+            safe_name = _validate_chart_of_accounts_filename(filename)
+            chart_dir = _chart_of_accounts_storage_dir(create=True)
+            chart_path = chart_dir / safe_name
+            if chart_path.exists():
+                messages.error(request, f'มีไฟล์ {safe_name} อยู่แล้ว')
+                return tenant_redirect_with_query(request, 'accounting:accounts', {'tab': 'chart_files'})
+            headers = ['code', 'name', 'type', 'normal', 'parent', 'opening_balance', 'is_active']
+            if chart_path.suffix.lower() == '.csv':
+                with open(chart_path, 'w', newline='', encoding='utf-8-sig') as destination:
+                    csv.writer(destination).writerow(headers)
+            else:
+                import openpyxl
+                wb = openpyxl.Workbook()
+                ws = wb.active
+                ws.title = 'Chart of Accounts'
+                ws.append(headers)
+                wb.save(chart_path)
+            messages.success(request, f'สร้างไฟล์ผังบัญชี {safe_name} แล้ว')
+            return tenant_redirect_with_query(request, 'accounting:accounts', {'tab': 'chart_files', 'chart_file': safe_name})
+        except Exception as exc:
+            messages.error(request, f'สร้างไฟล์ผังบัญชีไม่สำเร็จ: {exc}')
+            return tenant_redirect_with_query(request, 'accounting:accounts', {'tab': 'chart_files'})
+    if request.method == 'POST' and request.POST.get('action') == 'delete_chart_of_accounts_file':
+        filename = request.POST.get('chart_filename', '').strip()
+        try:
+            chart_path = _chart_of_accounts_path(filename)
+            chart_path.unlink()
+            if _selected_chart_of_accounts_name(request.tenant) == chart_path.name:
+                selection_path = _chart_selection_path(request.tenant)
+                if selection_path.exists():
+                    selection_path.unlink()
+            messages.success(request, f'ลบไฟล์ผังบัญชี {chart_path.name} แล้ว')
+        except Exception as exc:
+            messages.error(request, f'ลบไฟล์ผังบัญชีไม่สำเร็จ: {exc}')
+        return tenant_redirect_with_query(request, 'accounting:accounts', {'tab': 'chart_files'})
+    if request.method == 'POST' and request.POST.get('action') == 'save_chart_of_accounts_file':
+        filename = request.POST.get('chart_filename', '').strip()
+        chart_rows = []
+        for code, name, account_type, normal, parent, opening_balance, is_active in zip(
+            request.POST.getlist('chart_code'),
+            request.POST.getlist('chart_name'),
+            request.POST.getlist('chart_type'),
+            request.POST.getlist('chart_normal'),
+            request.POST.getlist('chart_parent'),
+            request.POST.getlist('chart_opening_balance'),
+            request.POST.getlist('chart_is_active'),
+        ):
+            chart_rows.append({
+                'code': code,
+                'name': name,
+                'type': account_type,
+                'normal': normal,
+                'parent': parent,
+                'opening_balance': opening_balance,
+                'is_active': is_active,
+            })
+        try:
+            saved_count = write_chart_of_accounts_file(filename, chart_rows)
+            messages.success(request, f'บันทึกไฟล์ผังบัญชี {filename} แล้ว ({saved_count} รายการ)')
+        except Exception as exc:
+            messages.error(request, f'บันทึกไฟล์ผังบัญชีไม่สำเร็จ: {exc}')
+        return tenant_redirect_with_query(request, 'accounting:accounts', {'tab': 'chart_files', 'chart_file': filename})
+    if request.method == 'POST' and request.POST.get('action') == 'import_chart_of_accounts':
+        selected_filename = request.POST.get('chart_filename', '').strip()
+        uploaded_file = request.FILES.get('chart_file')
+        if not selected_filename and not uploaded_file:
+            messages.error(request, 'กรุณาเลือกไฟล์ผังบัญชีจากระบบ หรืออัปโหลดไฟล์ใหม่')
+            return tenant_redirect(request, 'accounting:accounts')
+        balance_blockers = chart_change_balance_blockers(request.tenant)
+        if balance_blockers:
+            preview = ', '.join(f"{item['code']} {item['name']}" for item in balance_blockers[:5])
+            more = f' และอีก {len(balance_blockers) - 5} บัญชี' if len(balance_blockers) > 5 else ''
+            messages.warning(
+                request,
+                f'ไม่สามารถเปลี่ยนผังบัญชีได้ เนื่องจากมีบัญชีที่มียอดคงเหลือ: {preview}{more} กรุณาล้าง/ปรับยอดให้เป็นศูนย์ก่อน',
+            )
+            return tenant_redirect_with_query(request, 'accounting:accounts', {'tab': 'chart_files', 'chart_file': selected_filename})
+        try:
+            if uploaded_file:
+                selected_filename = _save_chart_of_accounts_file(uploaded_file)
+            chart_path = _chart_of_accounts_path(selected_filename)
+            with open(chart_path, 'rb') as chart_file:
+                created_count, updated_count, skipped_count, errors = import_chart_of_accounts(chart_file, request.tenant, replace_active=True)
+            _set_selected_chart_of_accounts_name(request.tenant, chart_path.name)
+            message = f'นำเข้าผังบัญชีสำเร็จ: เพิ่ม {created_count} รายการ, อัปเดต {updated_count} รายการ'
+            if skipped_count:
+                message += f', ข้าม {skipped_count} รายการ'
+            message += f' (ใช้ไฟล์ {chart_path.name})'
+            messages.success(request, message)
+            for error in errors[:5]:
+                messages.warning(request, error)
+            if len(errors) > 5:
+                messages.warning(request, f'มีข้อผิดพลาดเพิ่มเติมอีก {len(errors) - 5} รายการ')
+        except Exception as exc:
+            messages.error(request, f'นำเข้าผังบัญชีไม่สำเร็จ: {exc}')
+        return tenant_redirect(request, 'accounting:accounts')
+    if request.method == 'POST' and request.POST.get('action') == 'set_opening_balance':
+        account_code = request.POST.get('account_code')
+        opening_balance = Decimal(request.POST.get('opening_balance', '0'))
+        account = get_object_or_404(Account, code=account_code, tenant=request.tenant)
+        account.opening_balance = opening_balance
+        account.save(update_fields=['opening_balance'])
+        messages.success(request, f'ตั้งยอดยกมา {account.code} - {account.name} เป็น {opening_balance} บาท แล้ว')
+        return tenant_redirect(request, 'accounting:accounts')
+    if request.method == 'POST' and request.POST.get('action') == 'set_budget':
+        fy = request.session.get('fiscal_year_id')
+        current_fy = FiscalYear.objects.filter(pk=fy, tenant=request.tenant).first() if fy else FiscalYear.objects.filter(tenant=request.tenant, is_active=True).first()
+        account_code = request.POST.get('account_code')
+        budget_amount = Decimal(request.POST.get('budget_amount', '0'))
+        account = get_object_or_404(Account, code=account_code, tenant=request.tenant)
+        Budget.objects.update_or_create(
+            tenant=request.tenant,
+            fiscal_year=current_fy,
+            account=account,
+            defaults={'amount': budget_amount},
+        )
+        messages.success(request, f'ตั้งงบประมาณ {account.code} - {account.name} เป็น {budget_amount:,.2f} บาท แล้ว')
+        return tenant_redirect(request, 'accounting:accounts')
+    if request.method == 'POST' and request.POST.get('action') == 'edit_account':
+        original_code = request.POST.get('original_code', '').strip()
+        account = get_object_or_404(Account, code=original_code, tenant=request.tenant)
+        new_code = request.POST.get('code', '').strip()
+        if not new_code:
+            messages.error(request, 'กรุณาระบุรหัสบัญชี')
+            return tenant_redirect(request, 'accounting:accounts')
+        if new_code != original_code and Account.objects.filter(tenant=request.tenant, code=new_code).exists():
+            messages.error(request, f'รหัสบัญชี {new_code} มีอยู่แล้ว')
+            return tenant_redirect(request, 'accounting:accounts')
+        old_code = account.code
+        account.code = new_code
+        account.name = request.POST.get('name', '').strip()
+        account.type = request.POST.get('type', account.type)
+        account.normal = request.POST.get('normal', account.normal)
+        account.parent = request.POST.get('parent', '').strip()
+        if account.parent == new_code:
+            messages.error(request, 'บัญชีหลักต้องไม่ใช่รหัสเดียวกับบัญชีที่แก้ไข')
+            return tenant_redirect(request, 'accounting:accounts')
+        account.is_active = request.POST.get('is_active') == 'on'
+        account.save()
+        if new_code != old_code:
+            Account.objects.filter(tenant=request.tenant, parent=old_code).update(parent=new_code)
+        messages.success(request, f'แก้ไขบัญชี {account.code} - {account.name} แล้ว')
+        return tenant_redirect(request, 'accounting:accounts')
+    if request.method == 'POST' and request.POST.get('action') == 'delete_account':
+        if not request.user.is_superuser:
+            return HttpResponse('Forbidden — superuser only', status=403)
+        account_code = request.POST.get('account_code', '').strip()
+        account = get_object_or_404(Account, code=account_code, tenant=request.tenant)
+        if JournalLine.objects.filter(account=account).exists():
+            messages.error(request, f'ไม่สามารถลบบัญชี {account.code} ได้ เพราะมีรายการบัญชีใช้งานอยู่')
+        elif Account.objects.filter(tenant=request.tenant, parent=account.code).exists():
+            messages.error(request, f'ไม่สามารถลบบัญชี {account.code} ได้ เพราะมีบัญชีย่อยอยู่')
+        else:
+            account_label = f'{account.code} - {account.name}'
+            account.delete()
+            messages.success(request, f'ลบบัญชี {account_label} แล้ว')
+        return tenant_redirect(request, 'accounting:accounts')
+    if request.method == 'POST' and request.POST.get('action') == 'export_selected_ledgers_pdf':
+        selected_codes = [code.strip() for code in request.POST.getlist('selected_accounts') if code.strip()]
+        if not selected_codes:
+            messages.warning(request, 'กรุณาเลือกบัญชีที่ต้องการพิมพ์สมุดบัญชี')
+            return tenant_redirect(request, 'accounting:accounts')
+        accounts = list(
+            Account.objects.filter(tenant=request.tenant, code__in=selected_codes).order_by('code')
+        )
+        if not accounts:
+            messages.error(request, 'ไม่พบบัญชีที่เลือก')
+            return tenant_redirect(request, 'accounting:accounts')
+        ledger_packs = [build_account_ledger(account.code, tenant=request.tenant) for account in accounts]
+        company_setting = get_company_setting_safe(request.tenant)
+        content = export_account_ledgers_pdf(ledger_packs, company_setting)
+        if not content:
+            messages.error(request, 'ไม่สามารถสร้างไฟล์ PDF ได้')
+            return tenant_redirect(request, 'accounting:accounts')
+        return file_response(
+            content,
+            'application/pdf',
+            f'account_ledgers_{date.today().isoformat()}.pdf',
+        )
+    if request.method == 'POST' and request.POST.get('action') == 'export_selected_ledgers_excel':
+        selected_codes = [code.strip() for code in request.POST.getlist('selected_accounts') if code.strip()]
+        if not selected_codes:
+            messages.warning(request, 'กรุณาเลือกบัญชีที่ต้องการพิมพ์สมุดบัญชี')
+            return tenant_redirect(request, 'accounting:accounts')
+        accounts = list(
+            Account.objects.filter(tenant=request.tenant, code__in=selected_codes).order_by('code')
+        )
+        if not accounts:
+            messages.error(request, 'ไม่พบบัญชีที่เลือก')
+            return tenant_redirect(request, 'accounting:accounts')
+        ledger_packs = [build_account_ledger(account.code, tenant=request.tenant) for account in accounts]
+        content = export_account_ledgers_excel(ledger_packs)
+        if not content:
+            messages.error(request, 'ไม่สามารถสร้างไฟล์ Excel ได้')
+            return tenant_redirect(request, 'accounting:accounts')
+        return file_response(
+            content,
+            'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            f'account_ledgers_{date.today().isoformat()}.xlsx',
+        )
+    if request.method == 'POST' and request.POST.get('action') == 'bulk_delete_accounts':
+        if not request.user.is_superuser:
+            return HttpResponse('Forbidden — superuser only', status=403)
+        selected_codes = [code.strip() for code in request.POST.getlist('selected_accounts') if code.strip()]
+        if not selected_codes:
+            messages.warning(request, 'กรุณาเลือกบัญชีที่ต้องการลบ')
+            return tenant_redirect(request, 'accounting:accounts')
+        selected_accounts = Account.objects.filter(tenant=request.tenant, code__in=selected_codes)
+        protected_codes = set(
+            JournalLine.objects.filter(account__in=selected_accounts)
+            .values_list('account__code', flat=True)
+            .distinct()
+        )
+        if protected_codes:
+            messages.error(request, f'ไม่สามารถลบได้ เพราะบัญชีเหล่านี้มีรายการบัญชีใช้งานอยู่: {", ".join(sorted(protected_codes))}')
+            return tenant_redirect(request, 'accounting:accounts')
+        child_blockers = Account.objects.filter(tenant=request.tenant, parent__in=selected_codes).exclude(code__in=selected_codes)
+        if child_blockers.exists():
+            blocker_codes = ', '.join(child_blockers.values_list('parent', flat=True).distinct())
+            messages.error(request, f'ไม่สามารถลบได้ เพราะบัญชีเหล่านี้ยังมีบัญชีย่อยที่ไม่ได้เลือก: {blocker_codes}')
+            return tenant_redirect(request, 'accounting:accounts')
+        deleted_count = selected_accounts.delete()[0]
+        messages.success(request, f'ลบบัญชีที่เลือกแล้ว {deleted_count} รายการ')
+        return tenant_redirect(request, 'accounting:accounts')
+    if request.method == 'POST' and request.POST.get('action') == 'reset_all_transactions':
+        if not request.user.is_superuser:
+            return HttpResponse('Forbidden — superuser only', status=403)
+        password_1 = request.POST.get('password_1', '')
+        password_2 = request.POST.get('password_2', '')
+        confirm_text = request.POST.get('confirm_text', '').strip()
+        if not request.user.check_password(password_1) or not request.user.check_password(password_2):
+            messages.error(request, 'รหัสผ่าน superuser ไม่ถูกต้อง')
+            return tenant_redirect(request, 'accounting:accounts')
+        if confirm_text != 'ล้างทั้งหมด':
+            messages.error(request, 'ข้อความยืนยันไม่ถูกต้อง กรุณาพิมพ์ "ล้างทั้งหมด"')
+            return tenant_redirect(request, 'accounting:accounts')
+        tenant = request.tenant
+        with transaction.atomic():
+            deleted_counts = {}
+            for model, label in [
+                (WithholdingTaxCertificate, 'หนังสือรับรองหัก ณ ที่จ่าย'),
+                (Receipt, 'ใบเสร็จรับเงิน'),
+                (Payment, 'รายการจ่ายชำระ'),
+                (CreditDebitNote, 'เครดิต/เดบิตโน้ต'),
+                (Invoice, 'ใบกำกับภาษี/ขาย'),
+                (Purchase, 'รายการซื้อ'),
+                (Quotation, 'ใบเสนอราคา'),
+                (ElectricityBill, 'ค่าไฟฟ้า'),
+                (PayrollPayment, 'รายการคำนวณเงินเดือน'),
+                (PayrollRecord, 'รายการเงินเดือน'),
+                (PayrollPeriod, 'รอบเงินเดือน'),
+                (StockMove, 'รายการสต็อก'),
+                (FixedAsset, 'ทะเบียนสินทรัพย์'),
+                (Budget, 'งบประมาณ'),
+                (Journal, 'สมุดรายวัน'),
+            ]:
+                deleted_counts[label] = model.objects.filter(tenant=tenant).delete()[0]
+            Account.objects.filter(tenant=tenant).update(opening_balance=Decimal('0.00'))
+            Product.objects.filter(tenant=tenant).update(qty=Decimal('0.00'))
+        total_deleted = sum(deleted_counts.values())
+        messages.success(request, f'ล้างรายการทั้งหมดแล้ว ({total_deleted} รายการ) และรีเซ็ตยอดบัญชี/สต็อกเป็นศูนย์')
+        return tenant_redirect(request, 'accounting:accounts')
+    if request.method == 'POST' and request.POST.get('action') == 'adjust_balance':
+        account_code = request.POST.get('account_code')
+        adjustment_amount = Decimal(request.POST.get('adjustment_amount', '0'))
+        account = get_object_or_404(Account, code=account_code, tenant=request.tenant)
+        if adjustment_amount != Decimal('0'):
+            entry_no = next_no('JV', Journal, 'entry_no', tenant=request.tenant)
+            lines = []
+            counter_account_code = '3100'
+            if adjustment_amount > 0:
+                lines.append((account.code, f'ปรับยอด {account.code}', adjustment_amount, 0))
+                lines.append((counter_account_code, f'ปรับยอด {account.code}', 0, adjustment_amount))
+            else:
+                lines.append((account.code, f'ปรับยอด {account.code}', 0, abs(adjustment_amount)))
+                lines.append((counter_account_code, f'ปรับยอด {account.code}', abs(adjustment_amount), 0))
+            journal = post_journal(date.today(), f'ปรับยอดคงเหลือ {account.code} {account.name}', lines, 'adjustment', entry_no, tenant=request.tenant)
+            account.opening_balance = Decimal('0.00')
+            account.save(update_fields=['opening_balance'])
+            messages.success(request, f'ปรับยอด {account.code} - {account.name} สำเร็จ (JV: {entry_no}) และล้างยอดยกมาแล้ว')
+        else:
+            messages.warning(request, 'ไม่มีการปรับยอด (ยอดปรับเป็น 0)')
+        return tenant_redirect(request, 'accounting:accounts')
+    form = AccountForm(request.POST or None)
+    if request.method == 'POST' and form.is_valid():
+        account = form.save(commit=False)
+        account.tenant = request.tenant
+        parent = request.POST.get('parent', '').strip()
+        if parent:
+            account.parent = parent
+        else:
+            account.parent = f"{account.code[:1]}000" if account.code else ''
+        try:
+            account.save()
+            messages.success(request, f'เพิ่มบัญชี {account.code} - {account.name} แล้ว')
+            return tenant_redirect(request, 'accounting:accounts')
+        except Exception:
+            messages.error(request, 'รหัสบัญชีซ้ำ')
+    accounts = Account.objects.filter(tenant=request.tenant, is_active=True).order_by('code')
+    account_rows = [{'account': account, 'balance': account_balance(account.code, tenant=request.tenant)} for account in accounts]
+    chart_change_blockers = chart_change_balance_blockers(request.tenant)
+    chart_account_files = _available_chart_of_account_files()
+    selected_chart_file = _selected_chart_of_accounts_name(request.tenant)
+    edit_chart_file = request.GET.get('chart_file', '').strip()
+    active_tab = 'chart_files' if request.GET.get('tab') == 'chart_files' or edit_chart_file else 'accounts'
+    chart_file_rows = []
+    chart_file_error = ''
+    if not edit_chart_file and chart_account_files:
+        edit_chart_file = selected_chart_file or chart_account_files[0]['name']
+    if edit_chart_file:
+        try:
+            chart_file_rows = chart_rows_for_editor(edit_chart_file)
+        except Exception as exc:
+            chart_file_error = str(exc)
+    selected_code = request.GET.get('account')
+    ledger_rows = []
+    selected_account = None
+    if selected_code:
+        selected_account, ledger_rows = build_account_ledger(selected_code, tenant=request.tenant)
+    fy_id = request.session.get('fiscal_year_id')
+    current_fy_for_budget = FiscalYear.objects.filter(pk=fy_id, tenant=request.tenant).first() if fy_id else FiscalYear.objects.filter(tenant=request.tenant, is_active=True).first()
+    budget_map = {b.account_id: b.amount for b in Budget.objects.filter(tenant=request.tenant, fiscal_year=current_fy_for_budget)}
+    for row in account_rows:
+        row['budget'] = budget_map.get(row['account'].id, Decimal('0.00'))
+    context = {
+        'section': 'accounts',
+        'form': form,
+        'account_rows': account_rows,
+        'selected_account': selected_account,
+        'ledger_rows': ledger_rows,
+        'accounts': accounts,
+        'chart_account_files': chart_account_files,
+        'selected_chart_file': selected_chart_file,
+        'edit_chart_file': edit_chart_file,
+        'chart_file_rows': chart_file_rows,
+        'chart_file_error': chart_file_error,
+        'chart_change_blockers': chart_change_blockers,
+        'chart_change_locked': bool(chart_change_blockers),
+        'active_tab': active_tab,
+        'account_type_options': Account._meta.get_field('type').choices,
+        'normal_side_options': Account._meta.get_field('normal').choices,
+        'thb': thb,
+        'has_accounts': Account.objects.filter(tenant=request.tenant).exists(),
+        'current_fy_for_budget': current_fy_for_budget,
+    }
+    return render(request, 'accounting/accounts.html', context)
+
+
+def export_account_ledger_excel_view(request, account_code):
+    if not hasattr(request, 'tenant') or not request.tenant:
+        return HttpResponse('Tenant not found', status=404)
+    account, ledger_rows = build_account_ledger(account_code, tenant=request.tenant)
+    content = export_account_ledger_excel(account, ledger_rows)
+    return file_response(content, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', f'ledger_{account.code}.xlsx')
+
+
+def export_account_ledger_pdf_view(request, account_code):
+    if not hasattr(request, 'tenant') or not request.tenant:
+        return HttpResponse('Tenant not found', status=404)
+    account, ledger_rows = build_account_ledger(account_code, tenant=request.tenant)
+    company_setting = get_company_setting_safe(request.tenant)
+    content = export_account_ledger_pdf(account, ledger_rows, company_setting)
+    return file_response(content, 'application/pdf', f'ledger_{account.code}.pdf')
+
+
+def _stock_move_product_ids_from_request(request):
+    selected_product_ids = []
+    for raw_id in request.GET.getlist('product_id'):
+        if str(raw_id).isdigit():
+            selected_product_ids.append(int(raw_id))
+    if request.GET.get('product_ids'):
+        for raw_id in request.GET.get('product_ids', '').split(','):
+            raw_id = raw_id.strip()
+            if raw_id.isdigit():
+                selected_product_ids.append(int(raw_id))
+    return list(dict.fromkeys(selected_product_ids))
+
+
+def _stock_moves_filter_params(request):
+    date_filter = request.GET.get('moves_date_filter', 'all')
+    move_month = (request.GET.get('move_month') or '').strip()
+    start_date = (request.GET.get('moves_start_date') or '').strip()
+    end_date = (request.GET.get('moves_end_date') or '').strip()
+    filter_start = None
+    filter_end = None
+    filter_end_exclusive = None
+
+    if date_filter == 'month':
+        if not move_month:
+            today = date.today()
+            move_month = f'{today.year:04d}-{today.month:02d}'
+        filter_start, filter_end_exclusive, move_month = parse_monthly_vat_period(move_month)
+    elif date_filter == 'custom':
+        try:
+            if start_date:
+                filter_start = date.fromisoformat(start_date)
+            if end_date:
+                filter_end = date.fromisoformat(end_date)
+            if filter_start and filter_end and filter_start > filter_end:
+                filter_start, filter_end = filter_end, filter_start
+                start_date, end_date = end_date, start_date
+        except ValueError:
+            date_filter = 'all'
+            start_date = ''
+            end_date = ''
+    else:
+        date_filter = 'all'
+
+    return {
+        'moves_date_filter': date_filter,
+        'move_month': move_month,
+        'moves_start_date': start_date,
+        'moves_end_date': end_date,
+        'filter_start': filter_start,
+        'filter_end': filter_end,
+        'filter_end_exclusive': filter_end_exclusive,
+    }
+
+
+def _filter_stock_moves_queryset(qs, filter_params):
+    date_filter = filter_params['moves_date_filter']
+    if date_filter == 'month' and filter_params['filter_start'] and filter_params['filter_end_exclusive']:
+        return qs.filter(
+            sdate__gte=filter_params['filter_start'],
+            sdate__lt=filter_params['filter_end_exclusive'],
+        )
+    if date_filter == 'custom':
+        if filter_params['filter_start']:
+            qs = qs.filter(sdate__gte=filter_params['filter_start'])
+        if filter_params['filter_end']:
+            qs = qs.filter(sdate__lte=filter_params['filter_end'])
+    return qs
+
+
+def _stock_moves_query_dict(selected_product_ids, filter_params, *, include_show_moves=False):
+    from urllib.parse import urlencode
+    query = []
+    if include_show_moves:
+        query.append(('show_moves', '1'))
+    for product_id in selected_product_ids:
+        query.append(('product_id', str(product_id)))
+    if filter_params['moves_date_filter'] != 'all':
+        query.append(('moves_date_filter', filter_params['moves_date_filter']))
+        if filter_params['move_month']:
+            query.append(('move_month', filter_params['move_month']))
+        if filter_params['moves_start_date']:
+            query.append(('moves_start_date', filter_params['moves_start_date']))
+        if filter_params['moves_end_date']:
+            query.append(('moves_end_date', filter_params['moves_end_date']))
+    return urlencode(query)
+
+
+def export_stock_moves_excel_view(request):
+    if not hasattr(request, 'tenant') or not request.tenant:
+        return HttpResponse('Tenant not found', status=404)
+    tenant = request.tenant
+    moves_qs = StockMove.objects.filter(tenant=tenant).select_related('product').order_by('-id')
+    selected_product_ids = _stock_move_product_ids_from_request(request)
+    filter_params = _stock_moves_filter_params(request)
+    if selected_product_ids:
+        moves_qs = moves_qs.filter(product_id__in=selected_product_ids)
+    moves_qs = _filter_stock_moves_queryset(moves_qs, filter_params)
+    moves = moves_qs[:500]
+    content = export_stock_moves_excel(moves)
+    return file_response(content, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', f'stock_moves_{date.today()}.xlsx')
+
+
+PRODUCT_EXPORT_HEADERS = [
+    'code', 'name', 'product_type', 'unit', 'cost', 'price', 'qty',
+    'min_qty', 'description', 'storage_location', 'barcode', 'is_active',
+]
+PRODUCT_IMPORT_HEADERS = {
+    'code': ['code', 'รหัส', 'รหัสสินค้า', 'รหัสบริการ'],
+    'name': ['name', 'ชื่อ', 'ชื่อสินค้า', 'ชื่อบริการ', 'สินค้า'],
+    'product_type': ['product_type', 'type', 'ประเภท', 'ประเภทสินค้า'],
+    'unit': ['unit', 'หน่วย'],
+    'cost': ['cost', 'ต้นทุน', 'ราคาทุน'],
+    'price': ['price', 'ราคาขาย', 'ขาย'],
+    'qty': ['qty', 'quantity', 'คงเหลือ', 'จำนวนคงเหลือ', 'จำนวน'],
+    'min_qty': ['min_qty', 'minimum_qty', 'ขั้นต่ำ', 'ขั้นต่ำสต็อค', 'จุดสั่งซื้อ'],
+    'description': ['description', 'รายละเอียด', 'รายละเอียดสินค้า'],
+    'storage_location': ['storage_location', 'storage', 'ที่เก็บ', 'สถานที่เก็บ'],
+    'barcode': ['barcode', 'บาร์โค้ด', 'รหัสบาร์โค้ด'],
+    'is_active': ['is_active', 'active', 'สถานะ', 'ใช้งาน'],
+}
+PRODUCT_TYPE_IMPORT_MAP = {
+    '': 'product',
+    'product': 'product',
+    'สินค้า': 'product',
+    'service': 'service',
+    'บริการ': 'service',
+}
+
+
+def _product_import_column_map(headers):
+    normalized_headers = [normalize_import_header(header) for header in headers]
+    column_map = {}
+    for field, aliases in PRODUCT_IMPORT_HEADERS.items():
+        normalized_aliases = {normalize_import_header(alias) for alias in aliases}
+        for index, header in enumerate(normalized_headers):
+            if header in normalized_aliases:
+                column_map[field] = index
+                break
+    return column_map
+
+
+def _product_cell(row, column_map, field, default=''):
+    if field not in column_map or len(row) <= column_map[field]:
+        return default
+    return clean_import_cell(row[column_map[field]])
+
+
+def _product_decimal(value, field_label, row_number):
+    cleaned = clean_import_cell(value)
+    if not cleaned:
+        return Decimal('0.00')
+    try:
+        return Decimal(cleaned.replace(',', ''))
+    except Exception as exc:
+        raise ValueError(f'แถว {row_number}: {field_label} ไม่ถูกต้อง') from exc
+
+
+def _product_type_from_import(value, row_number):
+    product_type = PRODUCT_TYPE_IMPORT_MAP.get(clean_import_cell(value).lower())
+    if product_type:
+        return product_type
+    raise ValueError(f'แถว {row_number}: ประเภทต้องเป็น product/service หรือ สินค้า/บริการ')
+
+
+def export_products_excel_view(request):
+    if not hasattr(request, 'tenant') or not request.tenant:
+        return HttpResponse('Tenant not found', status=404)
+
+    import openpyxl
+    from openpyxl.styles import Font, PatternFill
+
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = 'Products'
+    ws.append(PRODUCT_EXPORT_HEADERS)
+    for product in Product.objects.filter(tenant=request.tenant).order_by('code'):
+        ws.append([
+            product.code,
+            product.name,
+            product.product_type,
+            product.unit,
+            float(product.cost or Decimal('0.00')),
+            float(product.price or Decimal('0.00')),
+            float(product.qty or Decimal('0.00')),
+            float(product.min_qty or Decimal('0.00')),
+            product.description,
+            product.storage_location,
+            product.barcode,
+            product.is_active,
+        ])
+    for cell in ws[1]:
+        cell.fill = PatternFill('solid', fgColor='17385D')
+        cell.font = Font(color='FFFFFF', bold=True)
+    for column_cells in ws.columns:
+        ws.column_dimensions[column_cells[0].column_letter].width = min(
+            max(len(str(cell.value or '')) for cell in column_cells) + 3,
+            42,
+        )
+
+    buf = io.BytesIO()
+    wb.save(buf)
+    buf.seek(0)
+    return file_response(
+        buf.getvalue(),
+        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        f'products_{request.tenant.slug}.xlsx',
+    )
+
+
+def import_products_from_excel(uploaded_file, tenant):
+    filename = (getattr(uploaded_file, 'name', '') or '').lower()
+    if not filename.endswith('.xlsx'):
+        raise ValueError('รองรับเฉพาะไฟล์ .xlsx')
+
+    import openpyxl
+
+    if hasattr(uploaded_file, 'seek'):
+        uploaded_file.seek(0)
+    wb = openpyxl.load_workbook(uploaded_file, data_only=True)
+    sheet = wb['Products'] if 'Products' in wb.sheetnames else wb.active
+    rows = list(sheet.iter_rows(values_only=True))
+    if not rows:
+        raise ValueError('ไฟล์ไม่มีข้อมูล')
+
+    column_map = _product_import_column_map(rows[0])
+    missing_columns = [field for field in ('code', 'name') if field not in column_map]
+    if missing_columns:
+        raise ValueError('ไฟล์ต้องมีคอลัมน์ code และ name หรือหัวตารางไทย รหัสสินค้า และ ชื่อสินค้า')
+
+    created_count = 0
+    updated_count = 0
+    skipped_count = 0
+    errors = []
+
+    with transaction.atomic():
+        for row_number, row in enumerate(rows[1:], start=2):
+            code = _product_cell(row, column_map, 'code')
+            name = _product_cell(row, column_map, 'name')
+            if not code and not name:
+                continue
+            if not code or not name:
+                skipped_count += 1
+                errors.append(f'แถว {row_number}: ต้องมี code และ name')
+                continue
+
+            try:
+                product_type = _product_type_from_import(_product_cell(row, column_map, 'product_type'), row_number)
+                cost = _product_decimal(_product_cell(row, column_map, 'cost'), 'ต้นทุน', row_number)
+                price = _product_decimal(_product_cell(row, column_map, 'price'), 'ราคาขาย', row_number)
+                qty = _product_decimal(_product_cell(row, column_map, 'qty'), 'จำนวนคงเหลือ', row_number)
+                min_qty = _product_decimal(_product_cell(row, column_map, 'min_qty'), 'ขั้นต่ำสต็อค', row_number)
+            except ValueError as exc:
+                skipped_count += 1
+                errors.append(str(exc))
+                continue
+
+            defaults = {
+                'name': name,
+                'product_type': product_type,
+                'unit': _product_cell(row, column_map, 'unit', 'ชิ้น') or 'ชิ้น',
+                'cost': cost,
+                'price': price,
+                'qty': qty,
+                'min_qty': min_qty,
+                'description': _product_cell(row, column_map, 'description'),
+                'storage_location': _product_cell(row, column_map, 'storage_location'),
+                'barcode': _product_cell(row, column_map, 'barcode'),
+                'is_active': active_from_import(_product_cell(row, column_map, 'is_active')),
+            }
+            _, created = Product.objects.update_or_create(
+                tenant=tenant,
+                code=code,
+                defaults=defaults,
+            )
+            if created:
+                created_count += 1
+            else:
+                updated_count += 1
+
+    return {'created': created_count, 'updated': updated_count, 'skipped': skipped_count, 'errors': errors}
+
+
+def fixed_assets_view(request):
+    if not hasattr(request, 'tenant') or not request.tenant:
+        return HttpResponse('Tenant not found', status=404)
+    tenant = request.tenant
+    if request.method == 'POST' and request.POST.get('action') == 'delete':
+        asset = get_object_or_404(FixedAsset, pk=request.POST.get('asset_id'), tenant=tenant)
+        asset.delete()
+        messages.success(request, f'ลบสินทรัพย์ {asset.asset_code} แล้ว')
+        return tenant_redirect(request, 'accounting:fixed_assets')
+
+    initial = {
+        'asset_code': next_no('FA', FixedAsset, 'asset_code', tenant=tenant),
+        'purchase_date': date.today(),
+    }
+    form = FixedAssetForm(request.POST or None, initial=initial)
+    if request.method == 'POST' and request.POST.get('action') == 'create' and form.is_valid():
+        asset = form.save(commit=False)
+        asset.tenant = tenant
+        try:
+            asset.save()
+            messages.success(request, f'ลงทะเบียนสินทรัพย์ {asset.asset_code} - {asset.name} แล้ว')
+            return tenant_redirect(request, 'accounting:fixed_assets')
+        except Exception:
+            messages.error(request, 'รหัสสินทรัพย์ซ้ำ กรุณาเปลี่ยนรหัส')
+
+    sort_key = request.GET.get('sort', 'purchase_date')
+    sort_dir = request.GET.get('dir', 'desc')
+    if sort_dir not in {'asc', 'desc'}:
+        sort_dir = 'desc'
+
+    sortable_fields = {
+        'asset_code': ('asset_code', 'รหัส'),
+        'name': ('name', 'สินทรัพย์'),
+        'purchase_date': ('purchase_date', 'วันที่ซื้อ'),
+        'purchase_price': ('purchase_price', 'ราคาซื้อ'),
+        'salvage_value': ('salvage_value', 'มูลค่าซาก'),
+        'useful_life_years': ('useful_life_years', 'อายุ'),
+        'annual_depreciation': ('annual_depreciation', 'ค่าเสื่อม/ปี'),
+        'monthly_depreciation': ('monthly_depreciation', 'ค่าเสื่อม/เดือน'),
+        'accumulated_depreciation': ('accumulated_depreciation', 'ค่าเสื่อมสะสม'),
+        'book_value': ('book_value', 'มูลค่าคงเหลือ'),
+    }
+    if sort_key not in sortable_fields:
+        sort_key = 'purchase_date'
+
+    db_sort_fields = {'asset_code', 'name', 'purchase_date', 'purchase_price', 'salvage_value', 'useful_life_years'}
+    if sort_key in db_sort_fields:
+        ordering = sortable_fields[sort_key][0]
+        if sort_dir == 'desc':
+            ordering = f'-{ordering}'
+        assets = list(FixedAsset.objects.filter(tenant=tenant, is_active=True).order_by(ordering, '-id'))
+    else:
+        assets = list(FixedAsset.objects.filter(tenant=tenant, is_active=True).order_by('-purchase_date', '-id'))
+        assets.sort(key=lambda asset: getattr(asset, sort_key), reverse=(sort_dir == 'desc'))
+
+    sort_links = {}
+    for key, (_, label) in sortable_fields.items():
+        next_dir = 'desc' if sort_key == key and sort_dir == 'asc' else 'asc'
+        sort_links[key] = {
+            'label': label,
+            'url': f'?sort={key}&dir={next_dir}',
+            'active': sort_key == key,
+            'dir': sort_dir if sort_key == key else '',
+            'next_dir': next_dir,
+        }
+    context = {
+        'section': 'fixed_assets',
+        'form': form,
+        'assets': assets,
+        'sort_key': sort_key,
+        'sort_dir': sort_dir,
+        'sort_links': sort_links,
+        'total_purchase_price': sum((asset.purchase_price for asset in assets), Decimal('0.00')),
+        'total_annual_depreciation': sum((asset.annual_depreciation for asset in assets), Decimal('0.00')),
+        'total_accumulated_depreciation': sum((asset.accumulated_depreciation for asset in assets), Decimal('0.00')),
+        'total_book_value': sum((asset.book_value for asset in assets), Decimal('0.00')),
+        'default_life_years': FIXED_ASSET_DEFAULT_LIFE_YEARS,
+        'today': date.today(),
+        'thb': thb,
+    }
+    return render(request, 'accounting/fixed_assets.html', context)
+
+
+def auto_journal_view(request):
+    if not hasattr(request, 'tenant') or not request.tenant:
+        return HttpResponse('Tenant not found', status=404)
+    tenant = request.tenant
+    auto_form = QuickCashEntryForm(
+        request.POST or None,
+        initial={'jdate': date.today(), 'entry_side': 'debit'},
+        tenant=tenant,
+    )
+    preview = None
+    if request.method == 'POST' and auto_form.is_valid():
+        source_account = auto_form.cleaned_data['cash_account']
+        offset_account = auto_form.cleaned_data['offset_account']
+        entry_side = auto_form.cleaned_data['entry_side']
+        amount = auto_form.cleaned_data['amount']
+        description = auto_form.cleaned_data['description']
+        jdate = auto_form.cleaned_data['jdate']
+        if entry_side == 'credit':
+            lines = [
+                {'account': source_account, 'debit': Decimal('0.00'), 'credit': amount},
+                {'account': offset_account, 'debit': amount, 'credit': Decimal('0.00')},
+            ]
+        else:
+            lines = [
+                {'account': source_account, 'debit': amount, 'credit': Decimal('0.00')},
+                {'account': offset_account, 'debit': Decimal('0.00'), 'credit': amount},
+            ]
+        preview = {
+            'jdate': jdate,
+            'description': description,
+            'source_account': source_account,
+            'offset_account': offset_account,
+            'entry_side': entry_side,
+            'amount': amount,
+            'lines': lines,
+        }
+        if request.POST.get('confirm') == 'yes':
+            post_lines = [(line['account'].code, description, line['debit'], line['credit']) for line in lines]
+            post_journal(jdate, description, post_lines, 'quick_cash', entry_side, tenant=tenant)
+            messages.success(request, 'บันทึกรายการสำเร็จ')
+            return tenant_redirect(request, 'accounting:auto_journal')
+    try:
+        fixed_assets = list(FixedAsset.objects.filter(tenant=tenant, is_active=True).order_by('asset_code'))
+    except ProgrammingError:
+        fixed_assets = []
+    accumulated_depreciation_account = Account.objects.filter(
+        tenant=tenant,
+        is_active=True,
+    ).filter(
+        Q(code='1502') | Q(name__icontains='ค่าเสื่อมราคาสะสม')
+    ).order_by('code').first()
+    auto_journal_accounts = list(auto_form.fields['cash_account'].queryset)
+    auto_journal_account_rules = {
+        str(account.id): {
+            'type': account.type,
+            'normal': account.normal,
+            'defaultSide': auto_journal_account_side(account),
+            'isCashOrBank': is_cash_or_bank_account(account),
+        }
+        for account in auto_journal_accounts
+    }
+    context = {
+        'section': 'auto_journal',
+        'form': auto_form,
+        'preview': preview,
+        'fixed_assets': fixed_assets,
+        'accumulated_depreciation_account': accumulated_depreciation_account,
+        'auto_journal_account_rules': auto_journal_account_rules,
+        'thb': thb,
+    }
+    return render(request, 'accounting/auto_journal.html', context)
+
+
+JOURNAL_ATTACHMENT_MAX_SIZE = 10 * 1024 * 1024
+JOURNAL_ATTACHMENT_ALLOWED_TYPES = {
+    'image/jpeg', 'image/png', 'image/gif', 'image/webp', 'image/bmp', 'application/pdf',
+}
+JOURNAL_ATTACHMENT_ALLOWED_EXTENSIONS = {'.jpg', '.jpeg', '.png', '.gif', '.webp', '.bmp', '.pdf'}
+
+ELECTRICITY_BILL_FILE_MAX_SIZE = 10 * 1024 * 1024
+ELECTRICITY_BILL_FILE_ALLOWED_TYPES = {'image/jpeg', 'image/png', 'application/pdf'}
+ELECTRICITY_BILL_FILE_ALLOWED_EXTENSIONS = {'.jpg', '.jpeg', '.png', '.pdf'}
+
+
+def _validate_journal_attachment(uploaded_file):
+    content_type = (getattr(uploaded_file, 'content_type', '') or '').lower()
+    extension = Path(uploaded_file.name).suffix.lower()
+    if content_type not in JOURNAL_ATTACHMENT_ALLOWED_TYPES and extension not in JOURNAL_ATTACHMENT_ALLOWED_EXTENSIONS:
+        return False, 'รองรับเฉพาะไฟล์รูปภาพ (JPG, PNG, GIF, WEBP) หรือ PDF'
+    if uploaded_file.size > JOURNAL_ATTACHMENT_MAX_SIZE:
+        return False, 'ขนาดไฟล์ต้องไม่เกิน 10 MB'
+    return True, ''
+
+
+def _save_journal_attachments(journal, uploaded_files):
+    saved = 0
+    errors = []
+    for uploaded_file in uploaded_files:
+        ok, error_message = _validate_journal_attachment(uploaded_file)
+        if not ok:
+            errors.append(f'{uploaded_file.name}: {error_message}')
+            continue
+        JournalAttachment.objects.create(
+            journal=journal,
+            file=uploaded_file,
+            original_name=Path(uploaded_file.name).name,
+            content_type=getattr(uploaded_file, 'content_type', ''),
+        )
+        saved += 1
+    return saved, errors
+
+
+def _validate_electricity_bill_file(uploaded_file):
+    content_type = (getattr(uploaded_file, 'content_type', '') or '').lower()
+    extension = Path(uploaded_file.name).suffix.lower()
+    if content_type not in ELECTRICITY_BILL_FILE_ALLOWED_TYPES and extension not in ELECTRICITY_BILL_FILE_ALLOWED_EXTENSIONS:
+        return False, 'รองรับเฉพาะไฟล์ PDF, JPG หรือ PNG'
+    if uploaded_file.size > ELECTRICITY_BILL_FILE_MAX_SIZE:
+        return False, 'ขนาดไฟล์ต้องไม่เกิน 10 MB'
+    return True, ''
+
+
+def journals_view(request):
+    if not hasattr(request, 'tenant') or not request.tenant:
+        return HttpResponse('Tenant not found', status=404)
+    tenant = request.tenant
+    header_form = JournalHeaderForm(request.POST or None, initial={'jdate': date.today()})
+    reverse_preview = None
+    action = request.POST.get('action')
+    selected_journal_ids = []
+    if request.method == 'POST':
+        for raw_id in request.POST.getlist('selected_journal_ids'):
+            if str(raw_id).isdigit():
+                selected_journal_ids.append(int(raw_id))
+    if request.method == 'POST' and request.POST.get('action') == 'create_journal' and header_form.is_valid():
+        account_codes = request.POST.getlist('account_code')
+        descriptions = request.POST.getlist('line_description')
+        debits = request.POST.getlist('debit')
+        credits = request.POST.getlist('credit')
+        lines = []
+        total_dr = Decimal('0.00')
+        total_cr = Decimal('0.00')
+        for account_code, line_desc, debit, credit in zip(account_codes, descriptions, debits, credits):
+            dr = Decimal(debit or '0')
+            cr = Decimal(credit or '0')
+            if account_code and (dr > 0 or cr > 0):
+                lines.append((account_code, line_desc, dr, cr))
+                total_dr += dr
+                total_cr += cr
+        if lines and abs(total_dr - total_cr) < Decimal('0.01'):
+            journal = post_journal(header_form.cleaned_data['jdate'], header_form.cleaned_data['description'], lines, tenant=tenant)
+            attachments = request.FILES.getlist('attachments')
+            if attachments:
+                saved_count, attachment_errors = _save_journal_attachments(journal, attachments)
+                if saved_count:
+                    messages.success(request, f'บันทึกรายการสำเร็จ (แนบไฟล์ {saved_count} ไฟล์)')
+                else:
+                    messages.success(request, 'บันทึกรายการสำเร็จ')
+                for error_message in attachment_errors:
+                    messages.warning(request, error_message)
+            else:
+                messages.success(request, 'บันทึกรายการสำเร็จ')
+            return tenant_redirect(request, 'accounting:journals')
+        messages.error(request, 'Journal ไม่สมดุล หรือไม่มีรายการ')
+    if request.method == 'POST' and action == 'export_selected_journals_pdf':
+        if not selected_journal_ids:
+            messages.error(request, 'กรุณาเลือกรายการที่ต้องการพิมพ์')
+            return tenant_redirect(request, 'accounting:journals')
+        journals = list(
+            Journal.objects.filter(tenant=tenant, id__in=selected_journal_ids)
+            .prefetch_related('lines__account', 'attachments')
+            .order_by('jdate', 'id')
+        )
+        if not journals:
+            messages.error(request, 'ไม่พบรายการที่เลือก')
+            return tenant_redirect(request, 'accounting:journals')
+        company_setting = get_company_setting_safe(tenant)
+        content = export_journal_entries_pdf(journals, company_setting)
+        if not content:
+            messages.error(request, 'ไม่สามารถสร้างไฟล์ PDF ได้')
+            return tenant_redirect(request, 'accounting:journals')
+        return file_response(content, 'application/pdf', f'journals_{date.today().isoformat()}.pdf')
+    if request.method == 'POST' and action == 'export_selected_journals_excel':
+        if not selected_journal_ids:
+            messages.error(request, 'กรุณาเลือกรายการที่ต้องการพิมพ์')
+            return tenant_redirect(request, 'accounting:journals')
+        journals = list(
+            Journal.objects.filter(tenant=tenant, id__in=selected_journal_ids)
+            .prefetch_related('lines__account', 'attachments')
+            .order_by('jdate', 'id')
+        )
+        if not journals:
+            messages.error(request, 'ไม่พบรายการที่เลือก')
+            return tenant_redirect(request, 'accounting:journals')
+        company_setting = get_company_setting_safe(tenant)
+        content = export_journal_entries_excel(journals, company_setting)
+        return file_response(
+            content,
+            'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            f'journals_{date.today().isoformat()}.xlsx',
+        )
+    if request.method == 'POST' and action == 'reverse_journal_preview':
+        selected_journal_id = selected_journal_ids[0] if selected_journal_ids else None
+        if len(selected_journal_ids) > 1:
+            messages.error(request, 'Reverse Entry เลือกได้ครั้งละ 1 รายการเท่านั้น')
+        elif selected_journal_id:
+            reverse_preview = build_reverse_journal_preview(selected_journal_id, tenant)
+        else:
+            messages.error(request, 'กรุณาเลือกเลขที่รายการที่ต้องการ reverse')
+    if request.method == 'POST' and action == 'reverse_journal_confirm':
+        selected_journal_id = request.POST.get('selected_journal_id')
+        if selected_journal_id:
+            reverse_preview = build_reverse_journal_preview(selected_journal_id, tenant)
+            reverse_lines = [
+                (line['account'].code, line['description'], line['debit'], line['credit'])
+                for line in reverse_preview['lines']
+            ]
+            post_journal(date.today(), reverse_preview['description'], reverse_lines, 'reverse_entry', str(reverse_preview['journal'].id), tenant=tenant)
+            messages.success(request, f"สร้าง Reverse Entry สำหรับ {reverse_preview['journal'].entry_no} แล้ว")
+            return tenant_redirect(request, 'accounting:journals')
+        messages.error(request, 'กรุณาเลือกเลขที่รายการที่ต้องการ reverse')
+    date_filter = request.GET.get('date_filter', 'all')
+    today = date.today()
+    start_date = request.GET.get('start_date', '')
+    end_date = request.GET.get('end_date', '')
+    filter_start = None
+    filter_end = None
+
+    if date_filter == 'today':
+        filter_start = today
+        filter_end = today
+    elif date_filter == 'week':
+        filter_start = today - timedelta(days=today.weekday())
+        filter_end = today
+    elif date_filter == 'month':
+        filter_start = today.replace(day=1)
+        filter_end = today
+    elif date_filter == 'custom':
+        try:
+            filter_start = date.fromisoformat(start_date) if start_date else None
+            filter_end = date.fromisoformat(end_date) if end_date else None
+        except ValueError:
+            messages.error(request, 'รูปแบบวันที่สำหรับตัวกรองไม่ถูกต้อง')
+            filter_start = None
+            filter_end = None
+    else:
+        date_filter = 'all'
+
+    sort_by = request.GET.get('sort_by', 'jdate')
+    sort_dir = request.GET.get('sort_dir', 'desc')
+    sort_map = {
+        'entry_no': 'journal__entry_no',
+        'jdate': 'journal__jdate',
+        'description': 'journal__description',
+        'account': 'account__code',
+        'debit': 'debit',
+        'credit': 'credit',
+    }
+    sort_field = sort_map.get(sort_by, 'journal__jdate')
+    sort_prefix = '-' if sort_dir == 'desc' else ''
+
+    journal_qs = JournalLine.objects.filter(journal__tenant=tenant).select_related('journal', 'account')
+    if filter_start:
+        journal_qs = journal_qs.filter(journal__jdate__gte=filter_start)
+    if filter_end:
+        journal_qs = journal_qs.filter(journal__jdate__lte=filter_end)
+    journals = journal_qs.order_by(f'{sort_prefix}{sort_field}', f'{sort_prefix}journal_id', f'{sort_prefix}id')[:200]
+    journal_groups = []
+    grouped = {}
+    for line in journals:
+        entry = grouped.setdefault(line.journal_id, {'journal': line.journal, 'lines': []})
+        entry['lines'].append(line)
+    journal_groups = list(grouped.values())
+    journal_ids = [entry['journal'].id for entry in journal_groups]
+    attachments_by_journal = {}
+    if journal_ids:
+        for attachment in JournalAttachment.objects.filter(journal_id__in=journal_ids):
+            attachments_by_journal.setdefault(attachment.journal_id, []).append(attachment)
+    context = {
+        'section': 'journals',
+        'form': header_form,
+        'accounts': Account.objects.filter(tenant=tenant, is_active=True).order_by('code'),
+        'journals': journals,
+        'journal_groups': journal_groups,
+        'attachments_by_journal': attachments_by_journal,
+        'reverse_preview': reverse_preview,
+        'date_filter': date_filter,
+        'start_date': start_date or (filter_start.isoformat() if filter_start and date_filter == 'custom' else ''),
+        'end_date': end_date or (filter_end.isoformat() if filter_end and date_filter == 'custom' else ''),
+        'filter_start': filter_start,
+        'filter_end': filter_end,
+        'sort_by': sort_by,
+        'sort_dir': sort_dir,
+        'thb': thb,
+        'line_count': range(4),
+    }
+    return render(request, 'accounting/journals.html', context)
+
+
+def _get_journal_for_export(request, journal_id):
+    return get_object_or_404(
+        Journal.objects.prefetch_related('lines__account', 'attachments'),
+        pk=journal_id,
+        tenant=request.tenant,
+    )
+
+
+def export_journal_entry_excel_view(request, journal_id):
+    if not hasattr(request, 'tenant') or not request.tenant:
+        return HttpResponse('Tenant not found', status=404)
+    journal = _get_journal_for_export(request, journal_id)
+    lines = list(journal.lines.all())
+    attachments = list(journal.attachments.all())
+    company_setting = get_company_setting_safe(request.tenant)
+    content = export_journal_entry_excel(journal, lines, attachments, company_setting)
+    return file_response(
+        content,
+        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        f'journal_{journal.entry_no}.xlsx',
+    )
+
+
+def export_journal_entry_pdf_view(request, journal_id):
+    if not hasattr(request, 'tenant') or not request.tenant:
+        return HttpResponse('Tenant not found', status=404)
+    journal = _get_journal_for_export(request, journal_id)
+    lines = list(journal.lines.all())
+    attachments = list(journal.attachments.all())
+    company_setting = get_company_setting_safe(request.tenant)
+    content = export_journal_entry_pdf(journal, lines, attachments, company_setting)
+    return file_response(content, 'application/pdf', f'journal_{journal.entry_no}.pdf')
+
+
+def inventory_view(request):
+    if not hasattr(request, 'tenant') or not request.tenant:
+        return HttpResponse('Tenant not found', status=404)
+    tenant = request.tenant
+    product_form = ProductForm(request.POST or None, request.FILES or None, prefix='product')
+    adjustment_form = StockAdjustmentForm(request.POST or None, prefix='adjust')
+    show_moves_modal = request.GET.get('show_moves') == '1'
+    selected_product_ids = _stock_move_product_ids_from_request(request)
+    filter_params = _stock_moves_filter_params(request) if show_moves_modal else {
+        'moves_date_filter': 'all',
+        'move_month': '',
+        'moves_start_date': '',
+        'moves_end_date': '',
+        'filter_start': None,
+        'filter_end': None,
+        'filter_end_exclusive': None,
+    }
+    moves_qs = StockMove.objects.filter(tenant=tenant).select_related('product').order_by('-id')
+    if show_moves_modal and selected_product_ids:
+        moves_qs = moves_qs.filter(product_id__in=selected_product_ids)
+    if show_moves_modal:
+        moves_qs = _filter_stock_moves_queryset(moves_qs, filter_params)
+    selected_move_products = []
+    if selected_product_ids:
+        selected_move_products = list(
+            Product.objects.filter(tenant=tenant, pk__in=selected_product_ids).order_by('code')
+        )
+    moves_limit = 500 if (selected_product_ids or filter_params['moves_date_filter'] != 'all') else 100
+    moves_query_string = _stock_moves_query_dict(selected_product_ids, filter_params, include_show_moves=True)
+    moves_export_query_string = _stock_moves_query_dict(selected_product_ids, filter_params)
+    if request.method == 'POST':
+        if request.POST.get('action') == 'import_products':
+            uploaded_file = request.FILES.get('product_file')
+            if not uploaded_file:
+                messages.error(request, 'กรุณาเลือกไฟล์ Excel สำหรับนำเข้าสินค้า')
+                return tenant_redirect(request, 'accounting:inventory')
+            try:
+                summary = import_products_from_excel(uploaded_file, tenant)
+                messages.success(
+                    request,
+                    f'นำเข้าสินค้าเรียบร้อย: เพิ่ม {summary["created"]} รายการ, '
+                    f'อัปเดต {summary["updated"]} รายการ, ข้าม {summary["skipped"]} รายการ'
+                )
+                if summary['errors']:
+                    messages.warning(request, ' / '.join(summary['errors'][:5]))
+            except Exception as exc:
+                messages.error(request, f'นำเข้าไฟล์สินค้าไม่สำเร็จ: {exc}')
+            return tenant_redirect(request, 'accounting:inventory')
+        if request.POST.get('action') == 'create_product' and product_form.is_valid():
+            product = product_form.save(commit=False)
+            product.tenant = tenant
+            product.save()
+            messages.success(request, 'เพิ่มสินค้าแล้ว')
+            return tenant_redirect(request, 'accounting:inventory')
+        if request.POST.get('action') == 'edit_product':
+            product = get_object_or_404(Product, pk=request.POST.get('product_id'), tenant=tenant)
+            product.name = request.POST.get('name', product.name)
+            product.unit = request.POST.get('unit', product.unit)
+            product.cost = Decimal(request.POST.get('cost') or product.cost)
+            product.price = Decimal(request.POST.get('price') or product.price)
+            product.min_qty = Decimal(request.POST.get('min_qty') or product.min_qty)
+            product.description = request.POST.get('description', product.description)
+            product.storage_location = request.POST.get('storage_location', product.storage_location)
+            product.barcode = request.POST.get('barcode', product.barcode)
+            product.product_type = request.POST.get('product_type', product.product_type)
+            if request.FILES.get('image'):
+                product.image = request.FILES['image']
+            product.save()
+            messages.success(request, f'แก้ไขสินค้า {product.code} แล้ว')
+            return tenant_redirect(request, 'accounting:inventory')
+        if request.POST.get('action') == 'adjust_stock' and adjustment_form.is_valid():
+            product = adjustment_form.cleaned_data['product']
+            move_type = adjustment_form.cleaned_data['move_type']
+            qty = adjustment_form.cleaned_data['qty']
+            cost = adjustment_form.cleaned_data['cost']
+            note = adjustment_form.cleaned_data['note']
+            qty_change = qty if move_type == 'in' else -qty
+            product.qty = (product.qty or Decimal('0.00')) + qty_change
+            product.save(update_fields=['qty'])
+            StockMove.objects.create(tenant=tenant, sdate=date.today(), product=product, move_type=move_type, qty=qty, cost=cost, ref_type='adjust', note=note)
+            amount = qty * cost
+            if amount > 0:
+                try:
+                    inventory_code = _resolve_inventory_account(tenant)
+                    if move_type == 'in':
+                        cash_code = _resolve_cash_account('เงินสด', tenant)
+                        post_journal(
+                            date.today(),
+                            f'รับสินค้า: {product.code}',
+                            [(inventory_code, '', amount, 0), (cash_code, '', 0, amount)],
+                            'stock_in',
+                            str(product.id),
+                            tenant=tenant,
+                        )
+                    else:
+                        cogs_code = _resolve_cogs_account(tenant)
+                        post_journal(
+                            date.today(),
+                            f'จ่ายสินค้า: {product.code}',
+                            [(cogs_code, '', amount, 0), (inventory_code, '', 0, amount)],
+                            'stock_out',
+                            str(product.id),
+                            tenant=tenant,
+                        )
+                except ValueError as exc:
+                    messages.warning(request, f'ปรับสต็อคแล้ว แต่บันทึกบัญชีไม่ครบ: {exc}')
+                    return tenant_redirect(request, 'accounting:inventory')
+            messages.success(request, 'ปรับสต็อคแล้ว')
+            return tenant_redirect(request, 'accounting:inventory')
+    context = {
+        'section': 'inventory',
+        'products': Product.objects.filter(tenant=tenant, is_active=True).order_by('code'),
+        'moves': moves_qs[:moves_limit] if show_moves_modal else [],
+        'suppliers': Supplier.objects.filter(tenant=tenant).order_by('name'),
+        'product_form': product_form,
+        'adjustment_form': adjustment_form,
+        'show_moves_modal': show_moves_modal,
+        'selected_product_ids': selected_product_ids,
+        'selected_move_products': selected_move_products,
+        'moves_date_filter': filter_params['moves_date_filter'],
+        'move_month': filter_params['move_month'],
+        'moves_start_date': filter_params['moves_start_date'],
+        'moves_end_date': filter_params['moves_end_date'],
+        'moves_filter_start': filter_params['filter_start'],
+        'moves_filter_end': filter_params['filter_end'],
+        'moves_query_string': moves_query_string,
+        'moves_export_query_string': moves_export_query_string,
+        'moves_limit': moves_limit,
+        'thb': thb,
+    }
+    return render(request, 'accounting/inventory.html', context)
+
+
+def delete_product_view(request, product_id):
+    if not hasattr(request, 'tenant') or not request.tenant:
+        return HttpResponse('Tenant not found', status=404)
+    tenant = request.tenant
+    product = get_object_or_404(Product, pk=product_id, tenant=tenant)
+    if request.method == 'POST':
+        product.is_active = False
+        product.save(update_fields=['is_active'])
+        messages.success(request, f'ลบสินค้า {product.code} แล้ว')
+    return tenant_redirect(request, 'accounting:inventory')
+
+
+@transaction.atomic
+def edit_purchase_view(request, purchase_id):
+    if not hasattr(request, 'tenant') or not request.tenant:
+        return HttpResponse('Tenant not found', status=404)
+    tenant = request.tenant
+    vat_rate = get_tenant_vat_rate(tenant)
+    purchase = get_object_or_404(
+        Purchase.objects.prefetch_related('items__product').select_related('supplier'),
+        pk=purchase_id, tenant=tenant
+    )
+    if request.method == 'POST':
+        supplier = get_object_or_404(Supplier, pk=request.POST.get('supplier_id'), tenant=tenant)
+        pdate = request.POST.get('pdate')
+        due_date = request.POST.get('due_date')
+        use_vat = request.POST.get('use_vat') == 'on'
+        note = request.POST.get('note', '')
+        product_ids = request.POST.getlist('product_id')
+        qtys = request.POST.getlist('qty')
+        costs = request.POST.getlist('cost')
+        # Reverse old stock
+        for item in purchase.items.all():
+            if item.product:
+                item.product.qty -= item.qty
+                item.product.save(update_fields=['qty'])
+        StockMove.objects.filter(tenant=tenant, ref_type='purchase', ref_id=purchase.pur_no).delete()
+        # Delete old journal
+        old_journal = purchase.journal
+        if old_journal:
+            purchase.journal = None
+            purchase.save(update_fields=['journal'])
+            old_journal.delete()
+        # Delete old items
+        purchase.items.all().delete()
+        # Build new items
+        subtotal = Decimal('0.00')
+        item_rows = []
+        for product_id, qty, cost in zip(product_ids, qtys, costs):
+            if not product_id:
+                continue
+            product = get_object_or_404(Product, pk=product_id, tenant=tenant)
+            qty_value = Decimal(qty or '0')
+            cost_value = Decimal(cost or '0')
+            if qty_value <= 0:
+                continue
+            amount = qty_value * cost_value
+            subtotal += amount
+            item_rows.append((product, qty_value, cost_value, amount))
+        vat = subtotal * vat_rate if use_vat else Decimal('0.00')
+        total = subtotal + vat
+        # Update purchase record
+        purchase.supplier = supplier
+        purchase.pdate = pdate
+        purchase.due_date = due_date
+        purchase.subtotal = subtotal
+        purchase.vat = vat
+        purchase.total = total
+        purchase.note = note
+        purchase.save()
+        # Create new items & stock moves
+        for product, qty_value, cost_value, amount in item_rows:
+            PurchaseItem.objects.create(purchase=purchase, product=product, description=product.name, qty=qty_value, cost=cost_value, amount=amount)
+            product.qty += qty_value
+            product.cost = cost_value
+            product.save(update_fields=['qty', 'cost'])
+            StockMove.objects.create(tenant=tenant, sdate=pdate, product=product, move_type='in', qty=qty_value, cost=cost_value, ref_type='purchase', ref_id=purchase.pur_no)
+        # Create new journal
+        result = _post_purchase_journal(tenant, purchase)
+        if not result['ok']:
+            messages.warning(
+                request,
+                f'แก้ไข {purchase.pur_no} แล้ว — กรุณาเลือกบัญชีเพื่อลงรายการ',
+            )
+            return tenant_redirect_with_query(request, 'accounting:purchases', {'pick_accounts': purchase.id})
+        purchase.journal = result['journal']
+        purchase.save(update_fields=['journal'])
+        messages.success(request, f'แก้ไขใบสั่งซื้อ {purchase.pur_no} สำเร็จ')
+        return tenant_redirect(request, 'accounting:purchases')
+    context = {
+        'section': 'purchases',
+        'purchase': purchase,
+        'suppliers': Supplier.objects.filter(tenant=tenant).order_by('name'),
+        'products': Product.objects.filter(tenant=tenant, is_active=True).order_by('code'),
+        'thb': thb,
+    }
+    return render(request, 'accounting/edit_purchase.html', context)
+
+
+@transaction.atomic
+def invoices_view(request):
+    if not hasattr(request, 'tenant') or not request.tenant:
+        return HttpResponse('Tenant not found', status=404)
+    tenant = request.tenant
+    vat_rate = get_tenant_vat_rate(tenant)
+    customer_form = CustomerForm(request.POST or None, prefix='customer')
+    if request.method == 'POST' and request.POST.get('action') == 'create_customer' and customer_form.is_valid():
+        customer = customer_form.save(commit=False)
+        customer.tenant = tenant
+        customer.code = f"C{Customer.objects.filter(tenant=tenant).count() + 1:03d}"
+        customer.save()
+        messages.success(request, 'เพิ่มลูกค้าแล้ว')
+        return tenant_redirect(request, 'accounting:invoices')
+    if request.method == 'POST' and request.POST.get('action') == 'create_invoice':
+        customer = get_object_or_404(Customer, pk=request.POST.get('customer_id'), tenant=tenant)
+        idate = request.POST.get('idate')
+        due_date = request.POST.get('due_date')
+        discount = Decimal(request.POST.get('discount', '0') or '0')
+        use_vat = request.POST.get('use_vat') == 'on'
+        note = request.POST.get('note', '')
+        product_ids = request.POST.getlist('product_id')
+        descriptions = request.POST.getlist('item_description')
+        qtys = request.POST.getlist('qty')
+        prices = request.POST.getlist('price')
+        subtotal_before_discount = Decimal('0.00')
+        item_rows = []
+        for product_id, line_desc, qty, price in zip(product_ids, descriptions, qtys, prices):
+            product = get_object_or_404(Product, pk=product_id, tenant=tenant)
+            qty_value = Decimal(qty or '0')
+            price_value = Decimal(price or '0')
+            amount = qty_value * price_value
+            subtotal_before_discount += amount
+            item_rows.append((product, line_desc or product.name, qty_value, price_value, amount))
+        subtotal = subtotal_before_discount - discount
+        vat = subtotal * vat_rate if use_vat else Decimal('0.00')
+        total = subtotal + vat
+        invoice = Invoice.objects.create(tenant=tenant, inv_no=next_no('INV', Invoice, 'inv_no', tenant), idate=idate, due_date=due_date, customer=customer, subtotal=subtotal_before_discount, discount=discount, vat=vat, total=total, status='issued', note=note)
+        for product, line_desc, qty_value, price_value, amount in item_rows:
+            InvoiceItem.objects.create(invoice=invoice, product=product, description=line_desc, qty=qty_value, price=price_value, amount=amount)
+            product.qty -= qty_value
+            product.save(update_fields=['qty'])
+            StockMove.objects.create(tenant=tenant, sdate=idate, product=product, move_type='out', qty=qty_value, cost=product.cost, ref_type='invoice', ref_id=invoice.inv_no)
+        lines = _build_sales_journal_lines(tenant, invoice, subtotal, post_data=request.POST, sale_mode='credit')
+        try:
+            journal = post_journal(idate, f'ขาย: {customer.name} | {invoice.inv_no}', lines, 'invoice', invoice.inv_no, tenant=tenant)
+            invoice.journal = journal
+            invoice.save(update_fields=['journal'])
+            cogs_total = sum((row[0].cost or Decimal('0.00')) * row[2] for row in item_rows)
+            if cogs_total > 0:
+                cogs_code = pick_account_code(tenant, 'journal_cogs_account', request.POST, _resolve_cogs_account, ['cogs'])
+                inv_code = pick_account_code(tenant, 'journal_inventory_cogs_account', request.POST, _resolve_inventory_account, ['asset'])
+                if not cogs_code or not inv_code:
+                    raise ValueError('กรุณาเลือกบัญชีต้นทุนขายและสินค้าคงเหลือ')
+                post_journal(idate, f'ต้นทุนขาย: {invoice.inv_no}', [
+                    (cogs_code, '', cogs_total, Decimal('0.00')),
+                    (inv_code, '', Decimal('0.00'), cogs_total),
+                ], 'cogs', invoice.inv_no, tenant=tenant)
+        except ValueError as e:
+            messages.warning(request, f'ออกใบกำกับ {invoice.inv_no} สำเร็จ แต่บันทึกบัญชีไม่ครบ: {e}')
+            return tenant_redirect(request, 'accounting:invoices')
+        messages.success(request, f'ออกใบกำกับ {invoice.inv_no} สำเร็จ')
+        return tenant_redirect(request, 'accounting:invoices')
+    context = {
+        'section': 'invoices',
+        'customer_form': customer_form,
+        'customers': Customer.objects.filter(tenant=tenant).order_by('name'),
+        'products': Product.objects.filter(tenant=tenant, is_active=True).order_by('code'),
+        'invoices': Invoice.objects.filter(tenant=tenant).select_related('customer').order_by('-id'),
+        'line_count': range(3),
+        'thb': thb,
+        'today': date.today(),
+        'sales_form_account_fields': _sales_form_account_fields(tenant),
+    }
+    return render(request, 'accounting/invoices.html', context)
+
+
+@never_cache
+@transaction.atomic
+def purchases_view(request):
+    if not hasattr(request, 'tenant') or not request.tenant:
+        return HttpResponse('Tenant not found', status=404)
+    tenant = request.tenant
+    vat_rate = get_tenant_vat_rate(tenant)
+    if request.method == 'POST' and request.POST.get('action') == 'post_purchase_journal':
+        purchase = get_object_or_404(Purchase, pk=request.POST.get('purchase_id'), tenant=tenant)
+        if purchase.journal_id:
+            messages.warning(request, f'{purchase.pur_no} มีรายการบัญชีแล้ว')
+            return tenant_redirect(request, 'accounting:purchases')
+        result = _post_purchase_journal(tenant, purchase, post_data=request.POST)
+        if result['ok']:
+            purchase.journal = result['journal']
+            purchase.save(update_fields=['journal'])
+            if purchase.job_order_id:
+                from .cost_accounting import record_purchase_job_costs
+                product_subtotal, service_subtotal = _purchase_amounts(purchase)
+                record_purchase_job_costs(
+                    tenant, purchase, purchase.job_order,
+                    product_subtotal, service_subtotal, purchase.pdate,
+                )
+            messages.success(request, f'บันทึกบัญชี {purchase.pur_no} สำเร็จ')
+            return tenant_redirect(request, 'accounting:purchases')
+        messages.error(request, f'กรุณาเลือกบัญชีให้ครบทุกรายการสำหรับ {purchase.pur_no}')
+        return tenant_redirect_with_query(request, 'accounting:purchases', {'pick_accounts': purchase.id})
+    if request.method == 'POST' and request.POST.get('action') == 'edit_purchase':
+        purchase = get_object_or_404(Purchase, pk=request.POST.get('purchase_id'), tenant=tenant)
+        purchase.pdate = request.POST.get('pdate') or purchase.pdate
+        purchase.due_date = request.POST.get('due_date') or purchase.due_date
+        supplier_id = request.POST.get('supplier_id')
+        if supplier_id:
+            purchase.supplier = get_object_or_404(Supplier, pk=supplier_id, tenant=tenant)
+        purchase.status = request.POST.get('status', purchase.status)
+        purchase.note = request.POST.get('note', purchase.note)
+        purchase.save()
+        messages.success(request, f'แก้ไขใบสั่งซื้อ {purchase.pur_no} แล้ว')
+        return tenant_redirect(request, 'accounting:purchases')
+    if request.method == 'POST' and request.POST.get('action') == 'create_purchase':
+        supplier = get_object_or_404(Supplier, pk=request.POST.get('supplier_id'), tenant=tenant)
+        pdate = request.POST.get('pdate')
+        due_date = request.POST.get('due_date')
+        use_vat = request.POST.get('use_vat') == 'on'
+        note = request.POST.get('note', '')
+        payment_type = request.POST.get('payment_type', 'credit')
+        cash_account_code = request.POST.get('cash_account_code') or _resolve_cash_account(payment_type, tenant)
+        product_ids = request.POST.getlist('product_id')
+        descriptions = request.POST.getlist('description')
+        qtys = request.POST.getlist('qty')
+        costs = request.POST.getlist('cost')
+        product_subtotal = Decimal('0.00')
+        service_subtotal = Decimal('0.00')
+        item_rows = []
+        for product_id, description, qty, cost in zip(product_ids, descriptions, qtys, costs):
+            product = get_object_or_404(Product, pk=product_id, tenant=tenant)
+            qty_value = Decimal(qty or '0')
+            cost_value = Decimal(cost or '0')
+            amount = qty_value * cost_value
+            if product.product_type == 'service':
+                service_subtotal += amount
+            else:
+                product_subtotal += amount
+            item_rows.append((product, description or product.name, qty_value, cost_value, amount))
+        subtotal = product_subtotal + service_subtotal
+        vat_type = request.POST.get('vat_type', 'exclusive')
+        if use_vat:
+            if vat_type == 'inclusive':
+                total = subtotal
+                vat = total * vat_rate / (Decimal('1.00') + vat_rate)
+                subtotal = total - vat
+            else:
+                vat = subtotal * vat_rate
+                total = subtotal + vat
+        else:
+            vat = Decimal('0.00')
+            total = subtotal
+        is_immediate = payment_type != 'credit'
+        job_order = None
+        job_order_id = request.POST.get('job_order_id')
+        if job_order_id:
+            from .models import JobOrder
+            job_order = JobOrder.objects.filter(pk=job_order_id, tenant=tenant).first()
+        purchase = Purchase.objects.create(
+            tenant=tenant, pur_no=next_no('PO', Purchase, 'pur_no', tenant),
+            pdate=pdate, due_date=due_date, supplier=supplier,
+            job_order=job_order,
+            subtotal=subtotal, vat=vat, total=total, vat_type=vat_type,
+            status='paid' if is_immediate else 'issued',
+            payment_date=pdate if is_immediate else None,
+            note=note,
+        )
+        for product, description, qty_value, cost_value, amount in item_rows:
+            PurchaseItem.objects.create(purchase=purchase, product=product, description=description, qty=qty_value, cost=cost_value, amount=amount)
+            if product.product_type == 'product':
+                product.qty += qty_value
+                product.cost = cost_value
+                product.save(update_fields=['qty', 'cost'])
+                StockMove.objects.create(tenant=tenant, sdate=pdate, product=product, move_type='in', qty=qty_value, cost=cost_value, ref_type='purchase', ref_id=purchase.pur_no)
+        result = _post_purchase_journal(tenant, purchase, post_data=request.POST, cash_account_code=cash_account_code)
+        if result['ok']:
+            purchase.journal = result['journal']
+            purchase.save(update_fields=['journal'])
+            if job_order:
+                from .cost_accounting import record_purchase_job_costs
+                record_purchase_job_costs(tenant, purchase, job_order, product_subtotal, service_subtotal, pdate)
+            messages.success(request, f'บันทึกซื้อ {purchase.pur_no} สำเร็จ')
+            return tenant_redirect(request, 'accounting:purchases')
+        messages.warning(
+            request,
+            f'บันทึกซื้อ {purchase.pur_no} สำเร็จ — ระบบหาบัญชีอัตโนมัติไม่ครบ กรุณาเลือกบัญชีเพื่อลงรายการ',
+        )
+        return tenant_redirect_with_query(request, 'accounting:purchases', {'pick_accounts': purchase.id})
+    wht_dict = {}
+    if withholding_tax_certificate_ready(tenant):
+        for c in WithholdingTaxCertificate.objects.filter(tenant=tenant, purchase__isnull=False).values('purchase_id', 'withheld_amount'):
+            wht_dict[c['purchase_id']] = c['withheld_amount']
+    purchases = list(Purchase.objects.filter(tenant=tenant).select_related('supplier', 'journal').prefetch_related('items__product').order_by('-id'))
+    for p in purchases:
+        p.wht_amount = wht_dict.get(p.id, Decimal('0.00'))
+        p.net_payment = p.total - p.wht_amount
+    from .cost_accounting import get_open_job_orders
+    pending_purchase = None
+    pending_journal_roles = []
+    pick_accounts_id = request.GET.get('pick_accounts')
+    if pick_accounts_id:
+        pending_purchase = Purchase.objects.filter(
+            pk=pick_accounts_id, tenant=tenant, journal__isnull=True,
+        ).select_related('supplier').prefetch_related('items__product').first()
+        if pending_purchase:
+            pending_journal_roles, _, _ = _prepare_purchase_journal_picker(tenant, pending_purchase)
+    context = {
+        'section': 'purchases',
+        'suppliers': Supplier.objects.filter(tenant=tenant).order_by('name'),
+        'products': Product.objects.filter(tenant=tenant, is_active=True).order_by('code'),
+        'cash_accounts': Account.objects.filter(tenant=tenant, type='asset', is_active=True),
+        'purchases': purchases,
+        'wht_purchase_ids': set(wht_dict.keys()),
+        'line_count': range(3),
+        'thb': thb,
+        'today': date.today(),
+        'open_purchase_modal': request.GET.get('open_purchase') == '1',
+        'selected_supplier_id': request.GET.get('supplier_id', ''),
+        'open_job_orders': get_open_job_orders(tenant),
+        'purchase_account_fields': _purchase_form_account_fields(tenant),
+        'pending_purchase': pending_purchase,
+        'pending_journal_roles': pending_journal_roles,
+        'open_pick_accounts_modal': bool(pending_purchase),
+    }
+    return render(request, 'accounting/purchases.html', context)
+
+
+def print_purchase_view(request, purchase_id):
+    if not hasattr(request, 'tenant') or not request.tenant:
+        return HttpResponse('Tenant not found', status=404)
+    tenant = request.tenant
+    purchase = get_object_or_404(
+        Purchase.objects.prefetch_related('items__product').select_related('supplier'),
+        pk=purchase_id, tenant=tenant
+    )
+    company_settings = CompanySetting.objects.filter(tenant=tenant).first()
+    context = {
+        'purchase': purchase,
+        'company_settings': company_settings,
+        'thb': thb,
+    }
+    return render(request, 'accounting/print_purchase.html', context)
+
+
+@transaction.atomic
+def delete_purchase_view(request, purchase_id):
+    if not hasattr(request, 'tenant') or not request.tenant:
+        return HttpResponse('Tenant not found', status=404)
+    tenant = request.tenant
+    purchase = get_object_or_404(Purchase, pk=purchase_id, tenant=tenant)
+    if request.method == 'POST':
+        pur_no = purchase.pur_no
+        for item in purchase.items.select_related('product'):
+            if item.product:
+                item.product.qty -= item.qty
+                item.product.save(update_fields=['qty'])
+        StockMove.objects.filter(tenant=tenant, ref_type='purchase', ref_id=pur_no).delete()
+        if purchase.journal:
+            purchase.journal.delete()
+        purchase.delete()
+        messages.success(request, f'ลบใบสั่งซื้อ {pur_no} เรียบร้อยแล้ว')
+    return tenant_redirect(request, 'accounting:purchases')
+
+
+def _resolve_cash_account(method, tenant):
+    """Return account code for cash/bank based on payment method, using tenant's chart of accounts."""
+    if method == 'เงินสด':
+        keywords = ['เงินสด', 'cash']
+    else:
+        keywords = ['ธนาคาร', 'bank', 'เงินฝาก']
+    for kw in keywords:
+        acc = Account.objects.filter(tenant=tenant, type='asset', is_active=True, name__icontains=kw).first()
+        if acc:
+            return acc.code
+    # Last resort fallback
+    acc = Account.objects.filter(tenant=tenant, type='asset', is_active=True).first()
+    return acc.code if acc else ('1100' if method == 'เงินสด' else '1110')
+
+
+def _get_postable_accounts(tenant, *account_types):
+    active_accounts = Account.objects.filter(tenant=tenant, type__in=account_types, is_active=True).order_by('code')
+    parent_codes = active_accounts.exclude(parent='').values_list('parent', flat=True).distinct()
+    return active_accounts.exclude(code__in=parent_codes)
+
+
+def _default_payroll_expense_account(tenant, payment_type):
+    preferred_codes = ['6201', '6001'] if payment_type == 'salary' else ['50011', '5001']
+    for code in preferred_codes:
+        if Account.objects.filter(tenant=tenant, code=code, is_active=True).exists():
+            return code
+    fallback_type = 'expense' if payment_type == 'salary' else 'cogs'
+    account = _get_postable_accounts(tenant, fallback_type).first()
+    return account.code if account else ('6001' if payment_type == 'salary' else '50011')
+
+
+def _find_liability_account(tenant, keywords, preferred_codes=None, exclude_keywords=None):
+    accounts = Account.objects.filter(tenant=tenant, type='liability', is_active=True).order_by('code')
+    if exclude_keywords:
+        for word in exclude_keywords:
+            accounts = accounts.exclude(name__icontains=word)
+    for keyword in keywords:
+        account = accounts.filter(name__icontains=keyword).first()
+        if account:
+            return account.code
+    if preferred_codes:
+        keyword_checks = [keyword.lower() for keyword in keywords]
+        for code in preferred_codes:
+            account = accounts.filter(code=code).first()
+            if account and any(keyword in account.name.lower() for keyword in keyword_checks):
+                return account.code
+    return None
+
+
+def _ensure_liability_account(tenant, keywords, default_name, preferred_codes, exclude_keywords=None):
+    code = _find_liability_account(tenant, keywords, preferred_codes, exclude_keywords)
+    if code:
+        return code
+    parent_code = '2200' if Account.objects.filter(tenant=tenant, code='2200').exists() else '2100'
+    for candidate in preferred_codes:
+        if not Account.objects.filter(tenant=tenant, code=candidate).exists():
+            Account.objects.create(
+                tenant=tenant,
+                code=candidate,
+                name=default_name,
+                type='liability',
+                normal='credit',
+                parent=parent_code,
+                is_active=True,
+            )
+            return candidate
+    next_code = preferred_codes[-1]
+    Account.objects.create(
+        tenant=tenant,
+        code=next_code,
+        name=default_name,
+        type='liability',
+        normal='credit',
+        parent=parent_code,
+        is_active=True,
+    )
+    return next_code
+
+
+def _resolve_wht_payable_account(tenant):
+    return _ensure_liability_account(
+        tenant,
+        keywords=['ภาษีหัก ณ ที่จ่าย', 'หัก ณ ที่จ่ายค้าง', 'ภงด', 'withholding'],
+        default_name='ภาษีหัก ณ ที่จ่ายค้างจ่าย',
+        preferred_codes=['2202', '2210', '2105'],
+        exclude_keywords=['รอเครดิต', 'ถูกหัก', 'ซื้อ'],
+    )
+
+
+def _resolve_ssf_payable_account(tenant):
+    return _ensure_liability_account(
+        tenant,
+        keywords=['ประกันสังคม', 'social security'],
+        default_name='ประกันสังคมรอนำส่ง',
+        preferred_codes=['2204', '2211'],
+        exclude_keywords=['ประกันผลงาน', 'ผลงาน'],
+    )
+
+
+def _resolve_account_code(tenant, preferred_codes, keywords=None, account_types=None, exclude_keywords=None):
+    accounts = Account.objects.filter(tenant=tenant, is_active=True)
+    if account_types:
+        accounts = accounts.filter(type__in=account_types)
+    if exclude_keywords:
+        for word in exclude_keywords:
+            accounts = accounts.exclude(name__icontains=word)
+    if keywords:
+        for keyword in keywords:
+            match = accounts.filter(name__icontains=keyword).order_by('code').first()
+            if match:
+                return match.code
+    for code in preferred_codes:
+        if accounts.filter(code=code).exists():
+            return code
+    if account_types:
+        fallback = _get_postable_accounts(tenant, *account_types).first()
+        if fallback:
+            return fallback.code
+    raise ValueError(
+        f'ไม่พบบัญชีที่ใช้ลงรายการ ({", ".join(preferred_codes)}) — กรุณาเพิ่มในผังบัญชีก่อน'
+    )
+
+
+def _resolve_ar_account(tenant):
+    return _resolve_account_code(
+        tenant,
+        preferred_codes=['1201', '1200'],
+        keywords=['ลูกหนี้การค้า', 'ลูกหนี้', 'accounts receivable'],
+        account_types=['asset'],
+    )
+
+
+def _resolve_revenue_account(tenant):
+    return _resolve_account_code(
+        tenant,
+        preferred_codes=['4001', '4100', '4000'],
+        keywords=['รายได้จากการขาย', 'รายได้'],
+        account_types=['revenue'],
+    )
+
+
+def _resolve_vat_output_account(tenant):
+    return _resolve_account_code(
+        tenant,
+        preferred_codes=['2201', '2200'],
+        keywords=['ภาษีมูลค่าเพิ่มขาย', 'ภาษีขายรอนำส่ง', 'ภาษีขาย'],
+        account_types=['liability'],
+        exclude_keywords=['ซื้อ', 'รอเครดิต'],
+    )
+
+
+def _resolve_cogs_account(tenant):
+    return _resolve_account_code(
+        tenant,
+        preferred_codes=['5001', '5100', '5000'],
+        keywords=['ต้นทุนขาย'],
+        account_types=['cogs'],
+    )
+
+
+def _resolve_inventory_account(tenant):
+    return _resolve_account_code(
+        tenant,
+        preferred_codes=['1301', '1300'],
+        keywords=['สินค้าคงเหลือ', 'inventory'],
+        account_types=['asset'],
+        exclude_keywords=['ลูกหนี้', 'เงินสด', 'ธนาคาร'],
+    )
+
+
+def _resolve_ap_account(tenant):
+    return _resolve_account_code(
+        tenant,
+        preferred_codes=['2101', '2100'],
+        keywords=['เจ้าหนี้การค้า', 'เจ้าหนี้', 'accounts payable'],
+        account_types=['liability'],
+        exclude_keywords=['ภาษี', 'เงินเดือน', 'ประกัน', 'มัดจำ', 'รอนำส่ง'],
+    )
+
+
+def _resolve_vat_input_account(tenant):
+    return _resolve_account_code(
+        tenant,
+        preferred_codes=['1401', '1133', '1600'],
+        keywords=['ภาษีมูลค่าเพิ่มซื้อ', 'ภาษีซื้อ', 'vat input'],
+        account_types=['asset'],
+        exclude_keywords=['หัก ณ ที่จ่าย', 'ลูกหนี้', 'เงินสด'],
+    )
+
+
+def _resolve_purchase_expense_account(tenant):
+    return _resolve_account_code(
+        tenant,
+        preferred_codes=['6007', '6006', '6005'],
+        keywords=['ค่าใช้จ่าย', 'บริการ'],
+        account_types=['expense'],
+    )
+
+
+def _resolve_other_expense_account(tenant):
+    return _resolve_account_code(
+        tenant,
+        preferred_codes=['6007', '6006'],
+        keywords=['ค่าใช้จ่ายอื่น', 'other expense'],
+        account_types=['expense'],
+        exclude_keywords=['ขาย', 'บริหาร', 'เสื่อม', 'เงินเดือน', 'บุคคลากร'],
+    )
+
+
+def _purchase_form_account_fields(tenant):
+    return [
+        account_field(tenant, 'journal_inventory_account', 'สินค้าคงเหลือ (เดบิต)', ['asset'], _resolve_inventory_account, 'product'),
+        account_field(tenant, 'journal_expense_account', 'ค่าใช้จ่าย / บริการ (เดบิต)', ['expense'], _resolve_purchase_expense_account, 'service'),
+        account_field(tenant, 'journal_vat_input_account', 'ภาษีซื้อ (เดบิต)', ['asset'], _resolve_vat_input_account, 'vat'),
+        account_field(tenant, 'journal_credit_account', 'เจ้าหนี้ / จ่ายเงิน (เครดิต)', ['asset', 'liability'], _resolve_ap_account, 'credit'),
+    ]
+
+
+def _sales_form_account_fields(tenant):
+    return [
+        account_field(tenant, 'journal_debit_account', 'รับ / ลูกหนี้ (เดบิต)', ['asset'], _resolve_ar_account, 'debit'),
+        account_field(tenant, 'journal_revenue_account', 'รายได้ (เครดิต)', ['revenue'], _resolve_revenue_account, 'revenue'),
+        account_field(tenant, 'journal_vat_output_account', 'ภาษีขาย (เครดิต)', ['liability'], _resolve_vat_output_account, 'vat'),
+        account_field(
+            tenant, 'journal_wht_receivable_account', 'ภาษีหัก ณ ที่จ่ายรอเครดิต (เดบิต)',
+            ['asset'], _resolve_wht_receivable_account, 'wht', required=False,
+        ),
+        account_field(
+            tenant, 'journal_other_expense_account', 'ค่าใช้จ่ายอื่น ๆ (เดบิต)',
+            ['expense'], _resolve_other_expense_account, 'fee', required=False,
+        ),
+        account_field(tenant, 'journal_cogs_account', 'ต้นทุนขาย (เดบิต)', ['cogs'], _resolve_cogs_account, 'cogs', required=False),
+        account_field(tenant, 'journal_inventory_cogs_account', 'สินค้าคงเหลือ — COGS (เครดิต)', ['asset'], _resolve_inventory_account, 'cogs_inv', required=False),
+    ]
+
+
+def _parse_sales_withholding(post_data, subtotal):
+    """Return (withholding_amount, rate_or_none) from sales form POST data."""
+    if post_data.get('use_wht') != 'on':
+        return Decimal('0.00'), None
+    rate_choice = (post_data.get('wht_rate_choice') or '').strip()
+    if rate_choice == 'amount':
+        raw = (post_data.get('wht_amount') or '').strip()
+        if not raw:
+            raise ValueError('กรุณาระบุจำนวนเงินภาษีหัก ณ ที่จ่าย')
+        amt = Decimal(raw).quantize(Decimal('0.01'))
+        if amt < 0:
+            raise ValueError('จำนวนเงินภาษีหัก ณ ที่จ่ายต้องไม่ติดลบ')
+        return amt, None
+    if rate_choice == 'custom':
+        raw_rate = (post_data.get('wht_rate') or '').strip()
+        if not raw_rate:
+            raise ValueError('กรุณาระบุอัตราภาษีหัก ณ ที่จ่าย')
+        rate = Decimal(raw_rate)
+    elif rate_choice:
+        rate = Decimal(rate_choice)
+    else:
+        raise ValueError('กรุณาเลือกอัตราหรือระบุจำนวนเงินภาษีหัก ณ ที่จ่าย')
+    if rate <= 0:
+        raise ValueError('อัตราภาษีหัก ณ ที่จ่ายต้องมากกว่า 0')
+    amt = (subtotal * rate / Decimal('100')).quantize(Decimal('0.01'))
+    return amt, rate
+
+
+def _parse_sales_other_fees(post_data):
+    raw = (post_data.get('other_fees') or '').strip()
+    if not raw:
+        return Decimal('0.00')
+    amt = Decimal(raw).quantize(Decimal('0.01'))
+    if amt < 0:
+        raise ValueError('ค่าดำเนินการ/ค่าธรรมเนียมต้องไม่ติดลบ')
+    return amt
+
+
+def _resolve_wht_receivable_account(tenant):
+    return _resolve_account_code(
+        tenant,
+        preferred_codes=['1402'],
+        keywords=['หัก', 'รอเครดิต'],
+        account_types=['asset'],
+    )
+
+
+def _payment_form_account_fields(tenant):
+    return {
+        'ar': account_field(tenant, 'journal_ar_account', 'ลูกหนี้การค้า (เครดิต)', ['asset'], _resolve_ar_account),
+        'ap': account_field(tenant, 'journal_ap_account', 'เจ้าหนี้การค้า (เดบิต)', ['liability'], _resolve_ap_account),
+        'wht_payable': account_field(
+            tenant, 'journal_wht_payable_account', 'ภาษีหัก ณ ที่จ่ายรอนำส่ง (เดบิต)',
+            ['liability'], _resolve_wht_payable_account, required=False,
+        ),
+        'wht_receivable': account_field(
+            tenant, 'journal_wht_receivable_account', 'ภาษีหัก ณ ที่จ่ายรอเครดิต (เครดิต)',
+            ['asset'], _resolve_wht_receivable_account, required=False,
+        ),
+    }
+
+
+def _note_form_account_fields(tenant):
+    return [
+        account_field(tenant, 'journal_ar_account', 'ลูกหนี้การค้า', ['asset'], _resolve_ar_account),
+        account_field(tenant, 'journal_revenue_account', 'รายได้', ['revenue'], _resolve_revenue_account),
+        account_field(tenant, 'journal_vat_output_account', 'ภาษีขาย', ['liability'], _resolve_vat_output_account, required=False),
+    ]
+
+
+def _account_values_from_post(tenant, fields, post_data):
+    values = {}
+    resolvers = {
+        'journal_debit_account': _resolve_ar_account,
+        'journal_revenue_account': _resolve_revenue_account,
+        'journal_vat_output_account': _resolve_vat_output_account,
+        'journal_cogs_account': _resolve_cogs_account,
+        'journal_inventory_cogs_account': _resolve_inventory_account,
+        'journal_inventory_account': _resolve_inventory_account,
+        'journal_expense_account': _resolve_purchase_expense_account,
+        'journal_vat_input_account': _resolve_vat_input_account,
+        'journal_credit_account': _resolve_ap_account,
+        'journal_ar_account': _resolve_ar_account,
+        'journal_ap_account': _resolve_ap_account,
+        'journal_wht_receivable_account': _resolve_wht_receivable_account,
+        'journal_other_expense_account': _resolve_other_expense_account,
+    }
+    for field in fields:
+        fname = field['field_name'] if isinstance(field, dict) else field.field_name
+        types = field.get('account_types') if isinstance(field, dict) else field['account_types']
+        resolver = resolvers.get(fname)
+        values[fname] = pick_account_code(tenant, fname, post_data, resolver, types) or ''
+    return values
+
+
+def _purchase_amounts(purchase):
+    product_subtotal = Decimal('0.00')
+    service_subtotal = Decimal('0.00')
+    for item in purchase.items.select_related('product'):
+        if item.product.product_type == 'service':
+            service_subtotal += item.amount
+        else:
+            product_subtotal += item.amount
+    return product_subtotal, service_subtotal
+
+
+def _get_purchase_journal_plan(purchase):
+    product_subtotal, service_subtotal = _purchase_amounts(purchase)
+    is_immediate = purchase.status == 'paid'
+    roles = []
+    if product_subtotal > 0:
+        roles.append({
+            'key': 'inventory',
+            'label': 'สินค้าคงเหลือ (เดบิต)',
+            'amount': product_subtotal,
+            'account_types': ['asset'],
+            'field_name': 'journal_inventory_account',
+        })
+    if service_subtotal > 0:
+        roles.append({
+            'key': 'expense',
+            'label': 'ค่าใช้จ่าย / บริการ (เดบิต)',
+            'amount': service_subtotal,
+            'account_types': ['expense'],
+            'field_name': 'journal_expense_account',
+        })
+    if purchase.vat > 0:
+        roles.append({
+            'key': 'vat_input',
+            'label': 'ภาษีซื้อ (เดบิต)',
+            'amount': purchase.vat,
+            'account_types': ['asset'],
+            'field_name': 'journal_vat_input_account',
+        })
+    roles.append({
+        'key': 'credit',
+        'label': 'เงินสด / ธนาคาร (เครดิต)' if is_immediate else 'เจ้าหนี้การค้า (เครดิต)',
+        'amount': purchase.total,
+        'account_types': ['asset'] if is_immediate else ['liability'],
+        'field_name': 'journal_credit_account',
+    })
+    return roles
+
+
+def _enrich_journal_roles_with_accounts(tenant, roles):
+    accounts = list(Account.objects.filter(tenant=tenant, is_active=True).order_by('code'))
+    enriched = []
+    for role in roles:
+        role_copy = dict(role)
+        allowed = set(role['account_types'])
+        role_copy['accounts'] = [acc for acc in accounts if acc.type in allowed]
+        enriched.append(role_copy)
+    return enriched
+
+
+def _try_resolve_role_account(tenant, role_key, purchase=None, cash_account_code=None):
+    try:
+        if role_key == 'inventory':
+            return _resolve_inventory_account(tenant)
+        if role_key == 'expense':
+            return _resolve_purchase_expense_account(tenant)
+        if role_key == 'vat_input':
+            return _resolve_vat_input_account(tenant)
+        if role_key == 'credit':
+            if purchase and purchase.status == 'paid':
+                return cash_account_code or _resolve_cash_account('เงินสด', tenant)
+            return _resolve_ap_account(tenant)
+    except ValueError:
+        return None
+    return None
+
+
+def _resolve_purchase_journal_codes(tenant, purchase, post_data=None, cash_account_code=None):
+    roles = _get_purchase_journal_plan(purchase)
+    codes = {}
+    missing_roles = []
+    for role in roles:
+        field = role['field_name']
+        code = None
+        if role['key'] == 'credit' and purchase.status == 'paid' and cash_account_code:
+            if Account.objects.filter(tenant=tenant, code=cash_account_code, is_active=True).exists():
+                codes[role['key']] = cash_account_code
+                continue
+        manual = post_data.get(field) if post_data else None
+        if manual and Account.objects.filter(tenant=tenant, code=manual, is_active=True).exists():
+            code = manual
+        if not code:
+            code = _try_resolve_role_account(tenant, role['key'], purchase, cash_account_code)
+        if code:
+            codes[role['key']] = code
+        else:
+            missing_roles.append(role)
+    return codes, missing_roles
+
+
+def _build_purchase_journal_lines(purchase, codes):
+    product_subtotal, service_subtotal = _purchase_amounts(purchase)
+    lines = []
+    if product_subtotal > 0:
+        lines.append((codes['inventory'], f'PO {purchase.pur_no}', product_subtotal, 0))
+    if service_subtotal > 0:
+        lines.append((codes['expense'], f'PO {purchase.pur_no}', service_subtotal, 0))
+    if purchase.vat > 0:
+        lines.append((codes['vat_input'], f'VAT {purchase.pur_no}', purchase.vat, 0))
+    lines.append((codes['credit'], f'PO {purchase.pur_no}', 0, purchase.total))
+    return lines
+
+
+def _prepare_purchase_journal_picker(tenant, purchase, post_data=None, cash_account_code=None):
+    roles = _get_purchase_journal_plan(purchase)
+    codes, missing_roles = _resolve_purchase_journal_codes(tenant, purchase, post_data, cash_account_code)
+    enriched = _enrich_journal_roles_with_accounts(tenant, roles)
+    for role in enriched:
+        role['suggested_code'] = codes.get(role['key'], '')
+    return enriched, missing_roles, codes
+
+
+def _post_purchase_journal(tenant, purchase, post_data=None, cash_account_code=None):
+    roles, missing_roles, codes = _prepare_purchase_journal_picker(
+        tenant, purchase, post_data, cash_account_code,
+    )
+    if missing_roles:
+        return {'ok': False, 'roles': roles, 'purchase': purchase}
+    lines = _build_purchase_journal_lines(purchase, codes)
+    journal = post_journal(
+        purchase.pdate,
+        f'ซื้อ: {purchase.supplier.name} | {purchase.pur_no}',
+        lines,
+        'purchase',
+        purchase.pur_no,
+        tenant=tenant,
+    )
+    return {'ok': True, 'journal': journal}
+
+
+def _build_sales_journal_lines(
+    tenant, invoice, revenue_amount, debit_account=None, post_data=None, sale_mode='credit',
+    withholding_tax=None, other_fees=None,
+):
+    wht = withholding_tax
+    if wht is None:
+        if post_data is not None:
+            wht, _ = _parse_sales_withholding(post_data, revenue_amount)
+        else:
+            wht = getattr(invoice, 'withholding_tax', None) or Decimal('0.00')
+    wht = (wht or Decimal('0.00')).quantize(Decimal('0.01'))
+    fees = other_fees
+    if fees is None:
+        if post_data is not None:
+            fees = _parse_sales_other_fees(post_data)
+        else:
+            fees = getattr(invoice, 'other_fees', None) or Decimal('0.00')
+    fees = (fees or Decimal('0.00')).quantize(Decimal('0.01'))
+    debit_total = (invoice.total - wht - fees).quantize(Decimal('0.01'))
+    if post_data is not None:
+        if sale_mode == 'cash':
+            debit_resolver = lambda t: _resolve_cash_account('เงินสด', t)
+        elif sale_mode == 'transfer':
+            debit_resolver = lambda t: _resolve_cash_account('โอนเงิน', t)
+        else:
+            debit_resolver = _resolve_ar_account
+        debit_account = pick_account_code(tenant, 'journal_debit_account', post_data, debit_resolver, ['asset'])
+        revenue_account = pick_account_code(tenant, 'journal_revenue_account', post_data, _resolve_revenue_account, ['revenue'])
+        if not debit_account or not revenue_account:
+            raise ValueError('กรุณาเลือกบัญชีรับ/ลูกหนี้ และบัญชีรายได้')
+        lines = [
+            (debit_account, f'INV {invoice.inv_no}', debit_total, Decimal('0.00')),
+            (revenue_account, f'INV {invoice.inv_no}', Decimal('0.00'), revenue_amount),
+        ]
+        if invoice.vat > 0:
+            vat_account = pick_account_code(tenant, 'journal_vat_output_account', post_data, _resolve_vat_output_account, ['liability'])
+            if not vat_account:
+                raise ValueError('กรุณาเลือกบัญชีภาษีขาย')
+            lines.append((vat_account, f'VAT {invoice.inv_no}', Decimal('0.00'), invoice.vat))
+        if wht > 0:
+            wht_account = pick_account_code(
+                tenant, 'journal_wht_receivable_account', post_data, _resolve_wht_receivable_account, ['asset'],
+            )
+            if not wht_account:
+                raise ValueError('กรุณาเลือกบัญชีภาษีหัก ณ ที่จ่ายรอเครดิต')
+            lines.append((wht_account, f'WHT {invoice.inv_no}', wht, Decimal('0.00')))
+        if fees > 0:
+            fee_account = pick_account_code(
+                tenant, 'journal_other_expense_account', post_data, _resolve_other_expense_account, ['expense'],
+            )
+            if not fee_account:
+                raise ValueError('กรุณาเลือกบัญชีค่าใช้จ่ายอื่น ๆ')
+            lines.append((fee_account, f'Fee {invoice.inv_no}', fees, Decimal('0.00')))
+        return lines
+    ar_account = debit_account or _resolve_ar_account(tenant)
+    revenue_account = _resolve_revenue_account(tenant)
+    lines = [
+        (ar_account, f'INV {invoice.inv_no}', debit_total, Decimal('0.00')),
+        (revenue_account, f'INV {invoice.inv_no}', Decimal('0.00'), revenue_amount),
+    ]
+    if invoice.vat > 0:
+        lines.append((_resolve_vat_output_account(tenant), f'VAT {invoice.inv_no}', Decimal('0.00'), invoice.vat))
+    if wht > 0:
+        lines.append((_resolve_wht_receivable_account(tenant), f'WHT {invoice.inv_no}', wht, Decimal('0.00')))
+    if fees > 0:
+        lines.append((_resolve_other_expense_account(tenant), f'Fee {invoice.inv_no}', fees, Decimal('0.00')))
+    return lines
+
+
+def _repost_invoice_journal(tenant, invoice):
+    """Create journal for an invoice that was saved without a successful journal post."""
+    if invoice.journal_id:
+        raise ValueError(f'{invoice.inv_no} มีรายการบัญชีแล้ว')
+    revenue_amount = (invoice.total - invoice.vat).quantize(Decimal('0.01'))
+    lines = _build_sales_journal_lines(
+        tenant,
+        invoice,
+        revenue_amount,
+        withholding_tax=invoice.withholding_tax,
+        other_fees=invoice.other_fees,
+    )
+    journal = post_journal(
+        invoice.idate,
+        f'ขาย: {invoice.customer.name} | {invoice.inv_no}',
+        lines,
+        'invoice',
+        invoice.inv_no,
+        tenant=tenant,
+    )
+    invoice.journal = journal
+    invoice.save(update_fields=['journal'])
+    return journal
+
+
+def _repost_electricity_journal(tenant, bill):
+    if bill.journal_id:
+        raise ValueError(f'{bill.bill_no} มีรายการบัญชีแล้ว')
+    lines = [
+        ('6008', f'ค่าไฟฟ้า {bill.billing_period} ({bill.kwh} kWh)', bill.subtotal, 0),
+    ]
+    if bill.vat > 0:
+        lines.append(('1401', f'VAT ค่าไฟฟ้า {bill.bill_no}', bill.vat, 0))
+    lines.append((bill.payment_account or '2101', f'ค่าไฟฟ้า {bill.bill_no}', 0, bill.total))
+    journal = post_journal(
+        bill.bill_date,
+        f'ค่าไฟฟ้า {bill.billing_period} | {bill.bill_no}',
+        lines,
+        'electricity',
+        bill.bill_no,
+        tenant=tenant,
+    )
+    bill.journal = journal
+    bill.save(update_fields=['journal'])
+    return journal
+
+
+def _repost_receipt_journal(tenant, receipt):
+    if receipt.journal_id:
+        raise ValueError(f'{receipt.rec_no} มีรายการบัญชีแล้ว')
+    amount = Decimal(str(receipt.amount or 0))
+    withholding_tax = Decimal(str(receipt.withholding_tax or 0))
+    other_fees = Decimal(str(receipt.other_fees or 0))
+    net_amount = (amount - withholding_tax - other_fees).quantize(Decimal('0.01'))
+    cash_account = _resolve_cash_account(receipt.method, tenant)
+    ar_account = _resolve_ar_account(tenant)
+    lines = [(cash_account, receipt.rec_no, net_amount, Decimal('0.00'))]
+    if withholding_tax > 0:
+        lines.append((_resolve_wht_receivable_account(tenant), f'WHT {receipt.rec_no}', withholding_tax, Decimal('0.00')))
+    if other_fees > 0:
+        lines.append((_resolve_other_expense_account(tenant), f'Fee {receipt.rec_no}', other_fees, Decimal('0.00')))
+    lines.append((ar_account, receipt.rec_no, Decimal('0.00'), amount))
+    inv_no = receipt.invoice.inv_no if receipt.invoice_id else receipt.rec_no
+    journal = post_journal(
+        receipt.rdate,
+        f'รับชำระ: {inv_no} | {receipt.rec_no}',
+        lines,
+        'receipt',
+        receipt.rec_no,
+        tenant=tenant,
+    )
+    receipt.journal = journal
+    receipt.save(update_fields=['journal'])
+    return journal
+
+
+def _repost_payment_journal(tenant, payment):
+    if payment.journal_id:
+        raise ValueError(f'{payment.pay_no} มีรายการบัญชีแล้ว')
+    cash_account = _resolve_cash_account(payment.method, tenant)
+    ap_account = _resolve_ap_account(tenant)
+    amount = Decimal(str(payment.amount or 0))
+    lines = [
+        (ap_account, payment.pay_no, amount, Decimal('0.00')),
+        (cash_account, payment.pay_no, Decimal('0.00'), amount),
+    ]
+    if payment.purchase_id:
+        wht_cert = payment.purchase.withholdingtaxcertificate_set.first()
+        wht_amt = wht_cert.withheld_amount if wht_cert else Decimal('0.00')
+        if wht_amt > 0:
+            lines.append((_resolve_wht_payable_account(tenant), payment.pay_no, wht_amt, Decimal('0.00')))
+            lines.append((_resolve_wht_receivable_account(tenant), payment.pay_no, Decimal('0.00'), wht_amt))
+    pur_no = payment.purchase.pur_no if payment.purchase_id else payment.pay_no
+    journal = post_journal(
+        payment.pdate,
+        f'จ่ายชำระ: {pur_no} | {payment.pay_no}',
+        lines,
+        'payment',
+        payment.pay_no,
+        tenant=tenant,
+    )
+    payment.journal = journal
+    payment.save(update_fields=['journal'])
+    return journal
+
+
+def _ensure_deposit_account(tenant):
+    if not Account.objects.filter(tenant=tenant, code='2205', is_active=True).exists():
+        parent_code = '2200' if Account.objects.filter(tenant=tenant, code='2200').exists() else '2100'
+        Account.objects.create(
+            tenant=tenant,
+            code='2205',
+            name='เงินมัดจำจากลูกค้า',
+            type='liability',
+            normal='credit',
+            parent=parent_code,
+            is_active=True,
+        )
+    return '2205'
+
+
+def _invoice_deposit_applied_total(invoice):
+    return (
+        invoice.deposit_applications.aggregate(t=Sum('amount'))['t']
+        or Decimal('0.00')
+    )
+
+
+def _ensure_deposit_receipt_for_invoice(invoice, tenant, rdate=None, journal=None):
+    if invoice.receipt_set.exists():
+        return invoice.receipt_set.first()
+    deposit_total = _invoice_deposit_applied_total(invoice)
+    if deposit_total <= 0 or deposit_total < invoice.total:
+        return None
+    applications = list(
+        invoice.deposit_applications.select_related('deposit').order_by('adate', 'id')
+    )
+    if not applications:
+        return None
+    latest = applications[-1]
+    dep_nos = ', '.join(app.deposit.dep_no for app in applications)
+    return Receipt.objects.create(
+        tenant=tenant,
+        rec_no=next_no('REC', Receipt, 'rec_no', tenant),
+        rdate=rdate or latest.adate,
+        invoice=invoice,
+        customer=invoice.customer,
+        amount=deposit_total,
+        method='มัดจำ',
+        note=f'รับชำระจากเงินมัดจำ {dep_nos} | {invoice.inv_no}',
+        journal=journal or latest.journal,
+    )
+
+
+@transaction.atomic
+def customer_deposits_view(request):
+    if not hasattr(request, 'tenant') or not request.tenant:
+        return HttpResponse('Tenant not found', status=404)
+    tenant = request.tenant
+    deposit_account_code = _ensure_deposit_account(tenant)
+
+    if request.method == 'POST' and request.POST.get('action') == 'create_deposit':
+        form = CustomerDepositForm(request.POST)
+        if form.is_valid():
+            customer = get_object_or_404(Customer, pk=form.cleaned_data['customer_id'], tenant=tenant)
+            deposit = CustomerDeposit.objects.create(
+                tenant=tenant,
+                dep_no=next_no('DEP', CustomerDeposit, 'dep_no', tenant),
+                ddate=form.cleaned_data['ddate'],
+                customer=customer,
+                amount=form.cleaned_data['amount'],
+                method=form.cleaned_data['method'],
+                note=form.cleaned_data['note'],
+            )
+            cash_account = request.POST.get('cash_account_code') or _resolve_cash_account(deposit.method, tenant)
+            deposit.journal = post_journal(
+                deposit.ddate,
+                f'รับเงินมัดจำ: {customer.name} | {deposit.dep_no}',
+                [
+                    (cash_account, deposit.dep_no, deposit.amount, Decimal('0.00')),
+                    (deposit_account_code, deposit.dep_no, Decimal('0.00'), deposit.amount),
+                ],
+                'customer_deposit',
+                deposit.dep_no,
+                tenant=tenant,
+            )
+            deposit.save(update_fields=['journal'])
+            messages.success(request, f'บันทึกรับเงินมัดจำ {deposit.dep_no} สำเร็จ')
+            return tenant_redirect(request, 'accounting:customer_deposits')
+
+    if request.method == 'POST' and request.POST.get('action') == 'apply_deposit':
+        form = ApplyCustomerDepositForm(request.POST)
+        if form.is_valid():
+            deposit = get_object_or_404(CustomerDeposit, pk=form.cleaned_data['deposit_id'], tenant=tenant)
+            invoice = get_object_or_404(Invoice, pk=form.cleaned_data['invoice_id'], tenant=tenant, status='issued')
+            if deposit.customer_id != invoice.customer_id:
+                messages.error(request, 'เงินมัดจำและใบกำกับต้องเป็นของลูกค้ารายเดียวกัน')
+                return tenant_redirect(request, 'accounting:customer_deposits')
+            apply_amount = form.cleaned_data['amount'].quantize(Decimal('0.01'))
+            if apply_amount > deposit.balance:
+                messages.error(request, f'ยอดนำไปหักเกินยอดมัดจำคงเหลือ ({deposit.balance:,.2f} บาท)')
+                return tenant_redirect(request, 'accounting:customer_deposits')
+            already_applied = _invoice_deposit_applied_total(invoice)
+            if already_applied + apply_amount > invoice.total:
+                remaining = (invoice.total - already_applied).quantize(Decimal('0.01'))
+                messages.error(request, f'ยอดนำไปหักเกินยอดใบกำกับคงเหลือ ({remaining:,.2f} บาท)')
+                return tenant_redirect(request, 'accounting:customer_deposits')
+            journal = post_journal(
+                form.cleaned_data['adate'],
+                f'ตัดมัดจำเข้าใบกำกับ: {invoice.inv_no} | {deposit.dep_no}',
+                [
+                    (deposit_account_code, deposit.dep_no, apply_amount, Decimal('0.00')),
+                    ('1200', deposit.dep_no, Decimal('0.00'), apply_amount),
+                ],
+                'deposit_apply',
+                deposit.dep_no,
+                tenant=tenant,
+            )
+            CustomerDepositApplication.objects.create(
+                deposit=deposit,
+                invoice=invoice,
+                adate=form.cleaned_data['adate'],
+                amount=apply_amount,
+                journal=journal,
+            )
+            deposit.applied_amount = (deposit.applied_amount + apply_amount).quantize(Decimal('0.01'))
+            deposit.refresh_status()
+            deposit.save(update_fields=['applied_amount', 'status'])
+            applied_total = already_applied + apply_amount
+            if applied_total >= invoice.total:
+                invoice.status = 'paid'
+                invoice.payment_date = form.cleaned_data['adate']
+                invoice.save(update_fields=['status', 'payment_date'])
+                _ensure_deposit_receipt_for_invoice(invoice, tenant, form.cleaned_data['adate'], journal)
+            messages.success(request, f'ตัดมัดจำ {apply_amount:,.2f} บาท เข้าใบกำกับ {invoice.inv_no} สำเร็จ')
+            return tenant_redirect(request, 'accounting:customer_deposits')
+
+    if request.method == 'POST' and request.POST.get('action') == 'refund_deposit':
+        form = RefundCustomerDepositForm(request.POST)
+        if form.is_valid():
+            deposit = get_object_or_404(CustomerDeposit, pk=form.cleaned_data['deposit_id'], tenant=tenant)
+            refund_amount = form.cleaned_data['amount'].quantize(Decimal('0.01'))
+            if refund_amount > deposit.balance:
+                messages.error(request, f'ยอดคืนเงินเกินยอดมัดจำคงเหลือ ({deposit.balance:,.2f} บาท)')
+                return tenant_redirect(request, 'accounting:customer_deposits')
+            cash_account = request.POST.get('cash_account_code') or _resolve_cash_account(form.cleaned_data['method'], tenant)
+            deposit.refund_journal = post_journal(
+                form.cleaned_data['rdate'],
+                f'คืนเงินมัดจำ: {deposit.customer.name} | {deposit.dep_no}',
+                [
+                    (deposit_account_code, deposit.dep_no, refund_amount, Decimal('0.00')),
+                    (cash_account, deposit.dep_no, Decimal('0.00'), refund_amount),
+                ],
+                'deposit_refund',
+                deposit.dep_no,
+                tenant=tenant,
+            )
+            deposit.refunded_amount = (deposit.refunded_amount + refund_amount).quantize(Decimal('0.01'))
+            deposit.refresh_status()
+            deposit.save(update_fields=['refunded_amount', 'status', 'refund_journal'])
+            messages.success(request, f'คืนเงินมัดจำ {refund_amount:,.2f} บาท ({deposit.dep_no}) สำเร็จ')
+            return tenant_redirect(request, 'accounting:customer_deposits')
+
+    deposits = CustomerDeposit.objects.filter(tenant=tenant).select_related('customer').prefetch_related('applications__invoice').order_by('-id')
+    open_deposits = [deposit for deposit in deposits if deposit.balance > 0]
+    open_invoices = Invoice.objects.filter(tenant=tenant, status='issued').select_related('customer').order_by('due_date')
+    customers = Customer.objects.filter(tenant=tenant).order_by('name')
+    context = {
+        'section': 'customer_deposits',
+        'deposits': deposits[:100],
+        'open_deposits': open_deposits,
+        'open_invoices': open_invoices,
+        'customers': customers,
+        'cash_accounts': Account.objects.filter(tenant=tenant, type='asset', is_active=True),
+        'today': date.today(),
+        'thb': thb,
+    }
+    return render(request, 'accounting/customer_deposits.html', context)
+
+
+def customer_deposit_print_view(request, deposit_id):
+    if not hasattr(request, 'tenant') or not request.tenant:
+        return HttpResponse('Tenant not found', status=404)
+    tenant = request.tenant
+    deposit = get_object_or_404(
+        CustomerDeposit.objects.select_related('customer'),
+        pk=deposit_id,
+        tenant=tenant,
+    )
+    back_url = f'/{tenant.slug}/customer-deposits/'
+    return render(request, 'accounting/customer_deposit_print.html', {
+        'deposit': deposit,
+        'thb': thb,
+        'back_url': back_url,
+        'company_settings': get_company_setting_safe(tenant),
+        'copy_labels': ['ต้นฉบับ', 'สำเนา'],
+    })
+
+
+def _ensure_vendor_deposit_account(tenant):
+    if not Account.objects.filter(tenant=tenant, code='1403', is_active=True).exists():
+        parent_code = '1400' if Account.objects.filter(tenant=tenant, code='1400').exists() else '1100'
+        Account.objects.create(
+            tenant=tenant,
+            code='1403',
+            name='เงินมัดจำจ่าย',
+            type='asset',
+            normal='debit',
+            parent=parent_code,
+            is_active=True,
+        )
+    return '1403'
+
+
+def _purchase_deposit_applied_total(purchase):
+    return (
+        purchase.deposit_applications.aggregate(t=Sum('amount'))['t']
+        or Decimal('0.00')
+    )
+
+
+def _mark_purchase_paid_if_deposit_covers(purchase, payment_date=None):
+    if purchase.status != 'issued':
+        return False
+    applied_total = _purchase_deposit_applied_total(purchase)
+    if applied_total >= purchase.total:
+        purchase.status = 'paid'
+        purchase.payment_date = payment_date or date.today()
+        purchase.save(update_fields=['status', 'payment_date'])
+        return True
+    return False
+
+
+@transaction.atomic
+def vendor_deposits_view(request):
+    if not hasattr(request, 'tenant') or not request.tenant:
+        return HttpResponse('Tenant not found', status=404)
+    tenant = request.tenant
+    deposit_account_code = _ensure_vendor_deposit_account(tenant)
+
+    if request.method == 'POST' and request.POST.get('action') == 'create_deposit':
+        form = VendorDepositForm(request.POST)
+        if form.is_valid():
+            supplier = get_object_or_404(Supplier, pk=form.cleaned_data['supplier_id'], tenant=tenant)
+            deposit = VendorDeposit.objects.create(
+                tenant=tenant,
+                dep_no=next_no('VDEP', VendorDeposit, 'dep_no', tenant),
+                ddate=form.cleaned_data['ddate'],
+                supplier=supplier,
+                amount=form.cleaned_data['amount'],
+                method=form.cleaned_data['method'],
+                note=form.cleaned_data['note'],
+            )
+            cash_account = request.POST.get('cash_account_code') or _resolve_cash_account(deposit.method, tenant)
+            deposit.journal = post_journal(
+                deposit.ddate,
+                f'จ่ายเงินมัดจำ: {supplier.name} | {deposit.dep_no}',
+                [
+                    (deposit_account_code, deposit.dep_no, deposit.amount, Decimal('0.00')),
+                    (cash_account, deposit.dep_no, Decimal('0.00'), deposit.amount),
+                ],
+                'vendor_deposit',
+                deposit.dep_no,
+                tenant=tenant,
+            )
+            deposit.save(update_fields=['journal'])
+            messages.success(request, f'บันทึกจ่ายเงินมัดจำ {deposit.dep_no} สำเร็จ')
+            return tenant_redirect(request, 'accounting:vendor_deposits')
+
+    if request.method == 'POST' and request.POST.get('action') == 'apply_deposit':
+        form = ApplyVendorDepositForm(request.POST)
+        if form.is_valid():
+            deposit = get_object_or_404(VendorDeposit, pk=form.cleaned_data['deposit_id'], tenant=tenant)
+            purchase = get_object_or_404(Purchase, pk=form.cleaned_data['purchase_id'], tenant=tenant, status='issued')
+            if deposit.supplier_id != purchase.supplier_id:
+                messages.error(request, 'เงินมัดจำและใบซื้อต้องเป็นของผู้ขายรายเดียวกัน')
+                return tenant_redirect(request, 'accounting:vendor_deposits')
+            apply_amount = form.cleaned_data['amount'].quantize(Decimal('0.01'))
+            if apply_amount > deposit.balance:
+                messages.error(request, f'ยอดนำไปหักเกินยอดมัดจำคงเหลือ ({deposit.balance:,.2f} บาท)')
+                return tenant_redirect(request, 'accounting:vendor_deposits')
+            already_applied = _purchase_deposit_applied_total(purchase)
+            if already_applied + apply_amount > purchase.total:
+                remaining = (purchase.total - already_applied).quantize(Decimal('0.01'))
+                messages.error(request, f'ยอดนำไปหักเกินยอดใบซื้อคงเหลือ ({remaining:,.2f} บาท)')
+                return tenant_redirect(request, 'accounting:vendor_deposits')
+            ap_account = pick_account_code(tenant, 'journal_ap_account', request.POST, _resolve_ap_account, ['liability']) or '2101'
+            journal = post_journal(
+                form.cleaned_data['adate'],
+                f'ตัดมัดจำเข้าใบซื้อ: {purchase.pur_no} | {deposit.dep_no}',
+                [
+                    (ap_account, deposit.dep_no, apply_amount, Decimal('0.00')),
+                    (deposit_account_code, deposit.dep_no, Decimal('0.00'), apply_amount),
+                ],
+                'vendor_deposit_apply',
+                deposit.dep_no,
+                tenant=tenant,
+            )
+            VendorDepositApplication.objects.create(
+                deposit=deposit,
+                purchase=purchase,
+                adate=form.cleaned_data['adate'],
+                amount=apply_amount,
+                journal=journal,
+            )
+            deposit.applied_amount = (deposit.applied_amount + apply_amount).quantize(Decimal('0.01'))
+            deposit.refresh_status()
+            deposit.save(update_fields=['applied_amount', 'status'])
+            _mark_purchase_paid_if_deposit_covers(purchase, form.cleaned_data['adate'])
+            messages.success(request, f'ตัดมัดจำ {apply_amount:,.2f} บาท เข้าใบซื้อ {purchase.pur_no} สำเร็จ')
+            return tenant_redirect(request, 'accounting:vendor_deposits')
+
+    if request.method == 'POST' and request.POST.get('action') == 'refund_deposit':
+        form = RefundVendorDepositForm(request.POST)
+        if form.is_valid():
+            deposit = get_object_or_404(VendorDeposit, pk=form.cleaned_data['deposit_id'], tenant=tenant)
+            refund_amount = form.cleaned_data['amount'].quantize(Decimal('0.01'))
+            if refund_amount > deposit.balance:
+                messages.error(request, f'ยอดรับคืนเกินยอดมัดจำคงเหลือ ({deposit.balance:,.2f} บาท)')
+                return tenant_redirect(request, 'accounting:vendor_deposits')
+            cash_account = request.POST.get('cash_account_code') or _resolve_cash_account(form.cleaned_data['method'], tenant)
+            deposit.refund_journal = post_journal(
+                form.cleaned_data['rdate'],
+                f'รับคืนเงินมัดจำ: {deposit.supplier.name} | {deposit.dep_no}',
+                [
+                    (cash_account, deposit.dep_no, refund_amount, Decimal('0.00')),
+                    (deposit_account_code, deposit.dep_no, Decimal('0.00'), refund_amount),
+                ],
+                'vendor_deposit_refund',
+                deposit.dep_no,
+                tenant=tenant,
+            )
+            deposit.refunded_amount = (deposit.refunded_amount + refund_amount).quantize(Decimal('0.01'))
+            deposit.refresh_status()
+            deposit.save(update_fields=['refunded_amount', 'status', 'refund_journal'])
+            messages.success(request, f'รับคืนเงินมัดจำ {refund_amount:,.2f} บาท ({deposit.dep_no}) สำเร็จ')
+            return tenant_redirect(request, 'accounting:vendor_deposits')
+
+    deposits = VendorDeposit.objects.filter(tenant=tenant).select_related('supplier').prefetch_related('applications__purchase').order_by('-id')
+    open_deposits = [deposit for deposit in deposits if deposit.balance > 0]
+    for purchase in Purchase.objects.filter(tenant=tenant, status='issued', deposit_applications__isnull=False).distinct():
+        _mark_purchase_paid_if_deposit_covers(purchase)
+    open_purchases_list = Purchase.objects.filter(tenant=tenant, status='issued').select_related('supplier').order_by('due_date')
+    suppliers = Supplier.objects.filter(tenant=tenant).order_by('name')
+    context = {
+        'section': 'vendor_deposits',
+        'deposits': deposits[:100],
+        'open_deposits': open_deposits,
+        'open_purchases': open_purchases_list,
+        'suppliers': suppliers,
+        'cash_accounts': Account.objects.filter(tenant=tenant, type='asset', is_active=True),
+        'today': date.today(),
+        'thb': thb,
+    }
+    return render(request, 'accounting/vendor_deposits.html', context)
+
+
+def vendor_deposit_print_view(request, deposit_id):
+    if not hasattr(request, 'tenant') or not request.tenant:
+        return HttpResponse('Tenant not found', status=404)
+    tenant = request.tenant
+    deposit = get_object_or_404(
+        VendorDeposit.objects.select_related('supplier'),
+        pk=deposit_id,
+        tenant=tenant,
+    )
+    back_url = f'/{tenant.slug}/vendor-deposits/'
+    return render(request, 'accounting/vendor_deposit_print.html', {
+        'deposit': deposit,
+        'thb': thb,
+        'back_url': back_url,
+        'company_settings': get_company_setting_safe(tenant),
+        'copy_labels': ['ต้นฉบับ', 'สำเนา'],
+    })
+
+
+@transaction.atomic
+def payments_view(request):
+    if not hasattr(request, 'tenant') or not request.tenant:
+        return HttpResponse('Tenant not found', status=404)
+    tenant = request.tenant
+    if request.method == 'POST' and request.POST.get('action') == 'repost_receipt_journal':
+        receipt = get_object_or_404(Receipt, pk=request.POST.get('receipt_id'), tenant=tenant)
+        try:
+            _repost_receipt_journal(tenant, receipt)
+            messages.success(request, f'Reset ลงบัญชีใบเสร็จ {receipt.rec_no} สำเร็จ')
+        except ValueError as exc:
+            messages.error(request, str(exc))
+        return tenant_redirect(request, 'accounting:payments')
+    if request.method == 'POST' and request.POST.get('action') == 'repost_payment_journal':
+        payment = get_object_or_404(Payment, pk=request.POST.get('payment_id'), tenant=tenant)
+        try:
+            _repost_payment_journal(tenant, payment)
+            messages.success(request, f'Reset ลงบัญชีการจ่าย {payment.pay_no} สำเร็จ')
+        except ValueError as exc:
+            messages.error(request, str(exc))
+        return tenant_redirect(request, 'accounting:payments')
+    if request.method == 'POST' and request.POST.get('action') == 'create_receipt':
+        form = ReceiptForm(request.POST)
+        if form.is_valid():
+            try:
+                invoice = get_object_or_404(Invoice, pk=form.cleaned_data['invoice_id'], tenant=tenant)
+                receipt = Receipt.objects.create(tenant=tenant, rec_no=next_no('REC', Receipt, 'rec_no', tenant), rdate=form.cleaned_data['rdate'], invoice=invoice, customer=invoice.customer, amount=form.cleaned_data['amount'], method=form.cleaned_data['method'], note=form.cleaned_data['note'])
+                invoice.status = 'paid'
+                invoice.payment_date = form.cleaned_data['rdate']
+                invoice.save(update_fields=['status', 'payment_date'])
+                cash_account = request.POST.get('cash_account_code') or _resolve_cash_account(receipt.method, tenant)
+                ar_account = pick_account_code(tenant, 'journal_ar_account', request.POST, _resolve_ar_account, ['asset'])
+                if not ar_account:
+                    raise ValueError('กรุณาเลือกบัญชีลูกหนี้การค้า')
+                receipt.journal = post_journal(receipt.rdate, f'รับชำระ: {invoice.inv_no} | {receipt.rec_no}', [(cash_account, receipt.rec_no, receipt.amount, 0), (ar_account, receipt.rec_no, 0, receipt.amount)], 'receipt', receipt.rec_no, tenant=tenant)
+                receipt.save(update_fields=['journal'])
+                messages.success(request, f'รับชำระ {receipt.rec_no} สำเร็จ')
+            except ValueError as exc:
+                messages.error(request, str(exc))
+            return tenant_redirect(request, 'accounting:payments')
+    if request.method == 'POST' and request.POST.get('action') == 'create_payment':
+        form = PaymentForm(request.POST)
+        if form.is_valid():
+            try:
+                purchase = get_object_or_404(Purchase, pk=form.cleaned_data['purchase_id'], tenant=tenant)
+                payment = Payment.objects.create(tenant=tenant, pay_no=next_no('PAY', Payment, 'pay_no', tenant), pdate=form.cleaned_data['pdate'], purchase=purchase, supplier=purchase.supplier, amount=form.cleaned_data['amount'], method=form.cleaned_data['method'], note=form.cleaned_data['note'])
+                purchase.status = 'paid'
+                purchase.payment_date = form.cleaned_data['pdate']
+                purchase.save(update_fields=['status', 'payment_date'])
+                cash_account = request.POST.get('cash_account_code') or _resolve_cash_account(payment.method, tenant)
+                ap_account = pick_account_code(tenant, 'journal_ap_account', request.POST, _resolve_ap_account, ['liability'])
+                if not ap_account:
+                    raise ValueError('กรุณาเลือกบัญชีเจ้าหนี้การค้า')
+                _wht_cert = purchase.withholdingtaxcertificate_set.first()
+                _wht_amt = _wht_cert.withheld_amount if _wht_cert else Decimal('0.00')
+                _pay_lines = [
+                    (ap_account, payment.pay_no, payment.amount, Decimal('0.00')),
+                    (cash_account, payment.pay_no, Decimal('0.00'), payment.amount),
+                ]
+                if _wht_amt > 0:
+                    wht_payable = pick_account_code(tenant, 'journal_wht_payable_account', request.POST, _resolve_wht_payable_account, ['liability'])
+                    wht_receivable = pick_account_code(tenant, 'journal_wht_receivable_account', request.POST, _resolve_wht_receivable_account, ['asset'])
+                    if not wht_payable or not wht_receivable:
+                        raise ValueError('กรุณาเลือกบัญชีภาษีหัก ณ ที่จ่าย')
+                    _pay_lines.append((wht_payable, payment.pay_no, _wht_amt, Decimal('0.00')))
+                    _pay_lines.append((wht_receivable, payment.pay_no, Decimal('0.00'), _wht_amt))
+                payment.journal = post_journal(payment.pdate, f'จ่ายชำระ: {purchase.pur_no} | {payment.pay_no}', _pay_lines, 'payment', payment.pay_no, tenant=tenant)
+                payment.save(update_fields=['journal'])
+                messages.success(request, f'จ่ายชำระ {payment.pay_no} สำเร็จ')
+            except ValueError as exc:
+                messages.error(request, str(exc))
+            return tenant_redirect(request, 'accounting:payments')
+    if request.method == 'POST' and request.POST.get('action') == 'pay_payroll':
+        try:
+            payroll_payment = get_object_or_404(PayrollPayment, pk=request.POST.get('payroll_payment_id'), tenant=tenant)
+            pay_date = request.POST.get('pay_date') or date.today()
+            cash_account_code = request.POST.get('cash_account_code') or _resolve_cash_account('โอนเงิน', tenant)
+            wht_account_code = _resolve_wht_payable_account(tenant)
+            ssf_account_code = _resolve_ssf_payable_account(tenant)
+            expense_account = request.POST.get('expense_account_code') or _default_payroll_expense_account(tenant, payroll_payment.payment_type)
+            if payroll_payment.payment_type == 'salary':
+                desc = f'จ่ายเงินเดือน {payroll_payment.employee.name} {payroll_payment.period.month}/{payroll_payment.period.year}'
+            else:
+                desc = f'จ่ายค่าแรง {payroll_payment.employee.name} {payroll_payment.period.month}/{payroll_payment.period.year}'
+            wht = payroll_payment.withholding_tax or Decimal('0')
+            ssf = payroll_payment.social_security_deduction or calc_social_security(payroll_payment.amount, tenant)
+            net_pay = payroll_payment.amount - wht - ssf
+            lines = [
+                (expense_account, desc, payroll_payment.amount, Decimal('0.00')),
+                (cash_account_code, desc, Decimal('0.00'), net_pay),
+            ]
+            if wht > 0:
+                lines.append((wht_account_code, desc, Decimal('0.00'), wht))
+            if ssf > 0:
+                lines.append((ssf_account_code, desc, Decimal('0.00'), ssf))
+            post_journal(pay_date, desc, lines, 'payroll', str(payroll_payment.id), tenant=tenant)
+            payroll_payment.is_paid = True
+            payroll_payment.save(update_fields=['is_paid'])
+            job_order_id = request.POST.get('job_order_id')
+            if job_order_id:
+                from .models import JobOrder
+                from .cost_accounting import record_labor_job_cost
+                job_order = JobOrder.objects.filter(pk=job_order_id, tenant=tenant).first()
+                if job_order:
+                    record_labor_job_cost(
+                        tenant, job_order, pay_date, payroll_payment.amount,
+                        description=desc, ref_type='payroll', ref_id=str(payroll_payment.id),
+                    )
+            messages.success(request, f'บันทึกการจ่าย {desc} สำเร็จ')
+        except Exception as exc:
+            messages.error(request, f'เกิดข้อผิดพลาด: {str(exc)}')
+        return tenant_redirect(request, 'accounting:payments')
+
+    if request.method == 'POST' and request.POST.get('action') == 'remit_wht':
+        try:
+            pp_ids = request.POST.getlist('pp_ids')
+            pay_date = request.POST.get('pay_date') or date.today()
+            cash_account_code = request.POST.get('cash_account_code') or _resolve_cash_account('โอนเงิน', tenant)
+            wht_account_code = _resolve_wht_payable_account(tenant)
+            pps = PayrollPayment.objects.filter(tenant=tenant, id__in=pp_ids, is_paid=True, wht_remitted=False)
+            total_wht = sum(p.withholding_tax for p in pps)
+            if total_wht > 0:
+                desc = f'นำส่งภาษีหัก ณ ที่จ่าย {pay_date}'
+                post_journal(pay_date, desc, [
+                    (wht_account_code, desc, total_wht, Decimal('0.00')),
+                    (cash_account_code, desc, Decimal('0.00'), total_wht),
+                ], 'wht_remit', '', tenant=tenant)
+                pps.update(wht_remitted=True)
+                messages.success(request, f'นำส่งภาษี {total_wht:,.2f} บาท สำเร็จ')
+            else:
+                messages.warning(request, 'ไม่มีภาษีที่ต้องนำส่ง')
+        except Exception as exc:
+            messages.error(request, f'เกิดข้อผิดพลาด: {str(exc)}')
+        return tenant_redirect(request, 'accounting:payments')
+
+    for purchase in Purchase.objects.filter(tenant=tenant, status='issued', deposit_applications__isnull=False).distinct():
+        _mark_purchase_paid_if_deposit_covers(purchase)
+
+    _purchases_qs = Purchase.objects.filter(tenant=tenant, status='issued').order_by('due_date').prefetch_related('withholdingtaxcertificate_set')
+    open_purchases_data = []
+    for _pur in _purchases_qs:
+        _wht = _pur.withholdingtaxcertificate_set.first()
+        _wht_amt = _wht.withheld_amount if _wht else Decimal('0.00')
+        open_purchases_data.append({
+            'obj': _pur,
+            'wht_amount': _wht_amt,
+            'net_amount': _pur.total - _wht_amt,
+        })
+    pending_payroll = list(
+        PayrollPayment.objects.filter(tenant=tenant, is_paid=False).select_related('employee', 'period').order_by('-calculation_date')
+    )
+    for pp in pending_payroll:
+        pp.ssf_amount = pp.social_security_deduction or calc_social_security(pp.amount, tenant)
+        pp.net_pay = (pp.amount - (pp.withholding_tax or Decimal('0.00')) - pp.ssf_amount).quantize(Decimal('0.01'))
+    paid_payroll = list(
+        PayrollPayment.objects.filter(tenant=tenant, is_paid=True).select_related('employee', 'period').order_by('-calculation_date')
+    )
+    for pp in paid_payroll:
+        pp.ssf_amount = pp.social_security_deduction or calc_social_security(pp.amount, tenant)
+        pp.net_pay = (pp.amount - (pp.withholding_tax or Decimal('0.00')) - pp.ssf_amount).quantize(Decimal('0.01'))
+
+    from .cost_accounting import get_open_job_orders
+    context = {
+        'section': 'payments',
+        'open_invoices': Invoice.objects.filter(tenant=tenant, status='issued').order_by('due_date'),
+        'open_purchases': open_purchases_data,
+        'receipts': Receipt.objects.filter(tenant=tenant).order_by('-id')[:50],
+        'payments': Payment.objects.filter(tenant=tenant).order_by('-id')[:50],
+        'pending_payroll': pending_payroll,
+        'paid_payroll': paid_payroll,
+        'pending_wht': PayrollPayment.objects.filter(tenant=tenant, is_paid=True, wht_remitted=False, withholding_tax__gt=0).select_related('employee', 'period').order_by('-calculation_date'),
+        'cash_accounts': Account.objects.filter(tenant=tenant, type='asset', is_active=True),
+        'payroll_expense_accounts': _get_postable_accounts(tenant, 'expense', 'cogs'),
+        'today': date.today(),
+        'thb': thb,
+        'open_job_orders': get_open_job_orders(tenant),
+        'payment_account_fields': _payment_form_account_fields(tenant),
+    }
+    return render(request, 'accounting/payments.html', context)
+
+
+INVENTORY_STOCK_SORT_FIELDS = {
+    'code': 'รหัสสินค้า',
+    'name': 'ชื่อสินค้า',
+    'storage_location': 'สถานที่จัดเก็บ',
+    'unit': 'หน่วย',
+    'qty': 'คงเหลือ',
+    'stock_value': 'มูลค่าสต็อค',
+    'last_move_date': 'เคลื่อนไหวล่าสุด',
+    'idle_days': 'วันไม่เคลื่อนไหว',
+}
+
+
+def _natural_sort_parts(text):
+    text = (text or '').lower()
+    parts = re.split(r'(\d+)', text)
+    result = []
+    for part in parts:
+        if not part:
+            continue
+        if part.isdigit():
+            result.append((0, int(part)))
+        else:
+            result.append((1, part))
+    return tuple(result) or ((1, ''),)
+
+
+def _inventory_stock_row_sort_key(row, sort_key, sort_dir):
+    product = row['product']
+    if sort_key == 'code':
+        return (_natural_sort_parts(product.code), _natural_sort_parts(product.name))
+    if sort_key == 'name':
+        return ((product.name or '').lower(), (product.code or '').lower())
+    if sort_key == 'storage_location':
+        return ((product.storage_location or '').lower(), (product.code or '').lower())
+    if sort_key == 'unit':
+        return ((product.unit or '').lower(), (product.code or '').lower())
+    if sort_key == 'qty':
+        return row['qty']
+    if sort_key == 'stock_value':
+        return row['stock_value']
+    if sort_key == 'last_move_date':
+        move_date = row['last_move_date']
+        if sort_dir == 'desc':
+            return (move_date is None, -(move_date.toordinal() if move_date else 0))
+        return (move_date is None, move_date.toordinal() if move_date else 0)
+    if sort_key == 'idle_days':
+        idle_days = row['idle_days']
+        if sort_dir == 'desc':
+            return (0 if idle_days is None else 1, -(idle_days or 0))
+        return (1 if idle_days is None else 0, idle_days or 0)
+    return ((product.code or '').lower(), (product.name or '').lower())
+
+
+def _build_inventory_stock_sort_links(code_query, location_query, sort_key, sort_dir):
+    sort_links = {}
+    for key in INVENTORY_STOCK_SORT_FIELDS:
+        next_dir = 'desc' if sort_key == key and sort_dir == 'asc' else 'asc'
+        params = {'sort': key, 'dir': next_dir}
+        if code_query:
+            params['stock_code'] = code_query
+        if location_query:
+            params['storage_location'] = location_query
+        sort_links[key] = {
+            'url': f'?{urlencode(params)}',
+            'active': sort_key == key,
+            'dir': sort_dir if sort_key == key else '',
+            'next_dir': next_dir,
+        }
+    return sort_links
+
+
+def build_inventory_stock_report(tenant, code_query='', location_query='', sort_key='code', sort_dir='asc'):
+    code_query = (code_query or '').strip()
+    location_query = (location_query or '').strip()
+    if sort_key not in INVENTORY_STOCK_SORT_FIELDS:
+        sort_key = 'code'
+    if sort_dir not in {'asc', 'desc'}:
+        sort_dir = 'asc'
+
+    products_qs = Product.objects.filter(tenant=tenant, is_active=True).order_by('code')
+    if code_query:
+        products_qs = products_qs.filter(Q(code__icontains=code_query) | Q(name__icontains=code_query))
+    if location_query:
+        products_qs = products_qs.filter(storage_location__icontains=location_query)
+
+    products = list(products_qs)
+    product_ids = [product.id for product in products]
+    last_move_map = {}
+    if product_ids:
+        move_rows = (
+            StockMove.objects.filter(tenant=tenant, product_id__in=product_ids)
+            .values('product_id')
+            .annotate(last_move_date=Max('sdate'))
+        )
+        last_move_map = {row['product_id']: row['last_move_date'] for row in move_rows}
+
+    today = date.today()
+    detailed_rows = []
+    non_moving_12 = []
+    stale_24 = []
+    aging_buckets = [
+        {'key': '0_30', 'label': '0-30 วัน', 'min_days': 0, 'max_days': 30, 'qty': Decimal('0.00'), 'value': Decimal('0.00'), 'count': 0},
+        {'key': '31_90', 'label': '31-90 วัน', 'min_days': 31, 'max_days': 90, 'qty': Decimal('0.00'), 'value': Decimal('0.00'), 'count': 0},
+        {'key': '91_180', 'label': '91-180 วัน', 'min_days': 91, 'max_days': 180, 'qty': Decimal('0.00'), 'value': Decimal('0.00'), 'count': 0},
+        {'key': '181_365', 'label': '181-365 วัน', 'min_days': 181, 'max_days': 365, 'qty': Decimal('0.00'), 'value': Decimal('0.00'), 'count': 0},
+        {'key': '366_730', 'label': '366-730 วัน', 'min_days': 366, 'max_days': 730, 'qty': Decimal('0.00'), 'value': Decimal('0.00'), 'count': 0},
+        {'key': '731_plus', 'label': 'มากกว่า 730 วัน', 'min_days': 731, 'max_days': None, 'qty': Decimal('0.00'), 'value': Decimal('0.00'), 'count': 0},
+    ]
+    stock_bucket_labels = [(bucket['key'], bucket['label']) for bucket in aging_buckets]
+    stock_bucket_totals = {bucket['key']: Decimal('0.00') for bucket in aging_buckets}
+    stock_summary_rows = []
+    stock_detail_rows = []
+
+    for product in products:
+        qty = Decimal(product.qty or Decimal('0.00'))
+        cost = Decimal(product.cost or Decimal('0.00'))
+        stock_value = (qty * cost).quantize(Decimal('0.01'))
+        last_move_date = last_move_map.get(product.id)
+        if last_move_date:
+            idle_days = (today - last_move_date).days
+        else:
+            idle_days = None
+        row = {
+            'product': product,
+            'qty': qty,
+            'stock_value': stock_value,
+            'last_move_date': last_move_date,
+            'idle_days': idle_days,
+        }
+        detailed_rows.append(row)
+
+        if qty <= 0:
+            continue
+
+        if idle_days is None or idle_days >= 365:
+            non_moving_12.append(row)
+        if idle_days is None or idle_days >= 730:
+            stale_24.append(row)
+
+        bucket_days = idle_days if idle_days is not None else 99999
+        row_bucket_key = None
+        row_bucket_label = 'ไม่ระบุ'
+        for bucket in aging_buckets:
+            if bucket_days < bucket['min_days']:
+                continue
+            if bucket['max_days'] is not None and bucket_days > bucket['max_days']:
+                continue
+            bucket['qty'] += qty
+            bucket['value'] += stock_value
+            bucket['count'] += 1
+            row_bucket_key = bucket['key']
+            row_bucket_label = bucket['label']
+            stock_bucket_totals[bucket['key']] += stock_value
+            break
+
+        row_buckets = {bucket['key']: Decimal('0.00') for bucket in aging_buckets}
+        if row_bucket_key:
+            row_buckets[row_bucket_key] = stock_value
+        stock_summary_rows.append({
+            'party_label': f'{product.code} — {product.name}',
+            'buckets': row_buckets,
+            'total': stock_value,
+            'qty': qty,
+            'storage_location': product.storage_location or '-',
+        })
+        stock_detail_rows.append({
+            'doc_no': product.code,
+            'party_label': product.name,
+            'location': product.storage_location or '-',
+            'bucket_label': row_bucket_label,
+            'days_overdue': idle_days,
+            'amount': stock_value,
+            'qty': qty,
+            'last_move_date': last_move_date,
+        })
+
+    key_func = lambda row: _inventory_stock_row_sort_key(row, sort_key, sort_dir)
+    if sort_key in {'last_move_date', 'idle_days'}:
+        detailed_rows.sort(key=key_func)
+    else:
+        detailed_rows.sort(key=key_func, reverse=(sort_dir == 'desc'))
+    non_moving_12.sort(key=lambda row: row['idle_days'] if row['idle_days'] is not None else 99999, reverse=True)
+    stale_24.sort(key=lambda row: row['idle_days'] if row['idle_days'] is not None else 99999, reverse=True)
+    stock_summary_rows.sort(key=lambda row: row['party_label'])
+    stock_detail_rows.sort(key=lambda row: row['days_overdue'] if row['days_overdue'] is not None else 99999, reverse=True)
+    stock_grand_total = sum(stock_bucket_totals.values(), Decimal('0.00'))
+
+    return {
+        'stock_code': code_query,
+        'storage_location_filter': location_query,
+        'sort_key': sort_key,
+        'sort_dir': sort_dir,
+        'sort_links': _build_inventory_stock_sort_links(code_query, location_query, sort_key, sort_dir),
+        'inventory_stock_rows': detailed_rows,
+        'non_moving_12_rows': non_moving_12,
+        'stale_24_rows': stale_24,
+        'stock_aging_buckets': aging_buckets,
+        'stock_bucket_labels': stock_bucket_labels,
+        'stock_aging_report': {
+            'bucket_totals': stock_bucket_totals,
+            'summary_rows': stock_summary_rows,
+            'detail_rows': stock_detail_rows,
+            'grand_total': stock_grand_total,
+        },
+    }
+
+
+def reports_view(request):
+    if not hasattr(request, 'tenant') or not request.tenant:
+        return HttpResponse('Tenant not found', status=404)
+    if not is_tenant_admin_user(request.user, request.tenant):
+        messages.error(request, 'รายงานการเงินเปิดได้เฉพาะ Tenant admin')
+        return tenant_redirect(request, 'accounting:dashboard')
+    if request.method == 'POST' and request.POST.get('action') == 'set_report_mapping_mode':
+        mode = request.POST.get('report_mapping_mode')
+        request.session['report_mapping_mode'] = 'mapping' if mode == 'mapping' else 'default'
+        label = 'Mapping ที่บันทึกไว้' if request.session['report_mapping_mode'] == 'mapping' else 'Default ที่ระบบแนะนำ'
+        messages.success(request, f'เปลี่ยนรูปแบบรายงานเป็น {label} แล้ว')
+        return tenant_redirect(request, 'accounting:reports')
+    if request.method == 'POST' and request.POST.get('action') == 'save_report_mapping':
+        try:
+            valid_sections = {section['section']: section for section in REPORT_MAPPING_SECTIONS}
+            FinancialStatementMapping.objects.filter(tenant=request.tenant).delete()
+            account_map = {
+                account.code: account
+                for account in Account.objects.filter(tenant=request.tenant, is_active=True)
+            }
+            mappings = []
+            for section_key, section in valid_sections.items():
+                for account_code in request.POST.getlist(f'mapping_{section_key}'):
+                    account = account_map.get(account_code)
+                    if account and account.type in section['allowed_types']:
+                        mappings.append(FinancialStatementMapping(
+                            tenant=request.tenant,
+                            statement=section['statement'],
+                            section=section_key,
+                            account=account,
+                        ))
+            FinancialStatementMapping.objects.bulk_create(mappings, ignore_conflicts=True)
+            request.session['report_mapping_mode'] = 'mapping'
+            messages.success(request, f'บันทึก mapping งบการเงินแล้ว ({len(mappings)} รายการ)')
+        except ProgrammingError:
+            messages.error(request, 'กรุณารัน python manage.py migrate ก่อนใช้งาน mapping งบการเงิน')
+        return tenant_redirect(request, 'accounting:reports')
+    fy = request.session.get('fiscal_year_id')
+    current_fy = FiscalYear.objects.filter(pk=fy, tenant=request.tenant).first() if fy else FiscalYear.objects.filter(tenant=request.tenant, is_active=True).first()
+    report_mapping_mode = request.session.get('report_mapping_mode', 'mapping')
+    use_report_mapping = report_mapping_mode == 'mapping'
+    mapping_accounts, mapping_sections = report_mapping_form_sections(request.tenant)
+    context = {
+        'section': 'reports',
+        'current_fy': current_fy,
+        **build_report_context(current_fy, tenant=request.tenant, use_mapping=use_report_mapping),
+        'mapping_accounts': mapping_accounts,
+        'mapping_sections': mapping_sections,
+        'report_mapping_mode': report_mapping_mode,
+        'use_report_mapping': use_report_mapping,
+        'thb': thb,
+    }
+    return render(request, 'accounting/reports.html', context)
+
+
+def tax_reports_view(request):
+    if not hasattr(request, 'tenant') or not request.tenant:
+        return HttpResponse('Tenant not found', status=404)
+
+    if request.method == 'POST' and request.POST.get('action') == 'save_vat_pdf_layout':
+        try:
+            save_vat_layouts_from_post(request.tenant, request.POST)
+            messages.success(request, 'บันทึกตำแหน่งแบบฟอร์มภาษีซื้อ-ภาษีขายแล้ว')
+        except ValueError:
+            messages.error(request, 'กรุณากรอกตำแหน่งเป็นตัวเลขเท่านั้น')
+        return tenant_redirect_with_query(
+            request,
+            'accounting:tax_reports',
+            {'tax_month': request.POST.get('tax_month') or date.today().strftime('%Y-%m')},
+        )
+
+    if request.method == 'POST' and request.POST.get('action') == 'reset_vat_pdf_layout':
+        reset_tenant_vat_layouts(request.tenant)
+        messages.success(request, 'คืนค่าตำแหน่งแบบฟอร์มภาษีซื้อ-ภาษีขายเป็นค่าเริ่มต้นแล้ว')
+        return tenant_redirect_with_query(
+            request,
+            'accounting:tax_reports',
+            {'tax_month': request.POST.get('tax_month') or date.today().strftime('%Y-%m')},
+        )
+
+    context = {
+        'section': 'tax_reports',
+        **build_monthly_vat_report(request.tenant, request.GET.get('tax_month')),
+        'vat_layout_forms': build_vat_layout_forms(request.tenant),
+    }
+    return render(request, 'accounting/tax_reports.html', context)
+
+
+def wht_reports_view(request):
+    if not hasattr(request, 'tenant') or not request.tenant:
+        return HttpResponse('Tenant not found', status=404)
+
+    month = request.GET.get('tax_month')
+    wht_report = build_monthly_wht_report(request.tenant, month)
+    from .tax_month_close import get_or_init_month_close
+    start = wht_report['tax_period_start']
+    month_close = get_or_init_month_close(request.tenant, start.year, start.month)
+
+    context = {
+        'section': 'wht_reports',
+        **wht_report,
+        'month_close': month_close,
+    }
+    return render(request, 'accounting/wht_reports.html', context)
+
+
+def finance_hub_view(request):
+    if not hasattr(request, 'tenant') or not request.tenant:
+        return HttpResponse('Tenant not found', status=404)
+
+    month = request.GET.get('tax_month') or date.today().strftime('%Y-%m')
+    vat_report = build_monthly_vat_report(request.tenant, month)
+    wht_report = build_monthly_wht_report(request.tenant, month)
+    wht_total_withheld = (
+        wht_report['pnd1_withheld_total']
+        + wht_report['pnd2_withheld_total']
+        + wht_report['pnd3_withheld_total']
+        + wht_report['pnd53_withheld_total']
+        + wht_report['pnd54_withheld_total']
+    )
+    from .tax_month_close import get_or_init_month_close
+    start = vat_report['tax_period_start']
+    month_close = get_or_init_month_close(request.tenant, start.year, start.month)
+
+    context = {
+        'section': 'finance_hub',
+        'tax_month_value': month,
+        'vat_report': vat_report,
+        'wht_report': wht_report,
+        'wht_total_withheld': wht_total_withheld,
+        'month_close': month_close,
+    }
+    return render(request, 'accounting/finance_hub.html', context)
+
+
+def tax_month_close_view(request):
+    """Close monthly tax period: post VAT/WHT summaries to GL."""
+    if not hasattr(request, 'tenant') or not request.tenant:
+        return HttpResponse('Tenant not found', status=404)
+    tenant = request.tenant
+    month = (
+        request.POST.get('tax_month')
+        or request.GET.get('tax_month')
+        or request.GET.get('month')
+        or date.today().strftime('%Y-%m')
+    )
+    vat_report = build_monthly_vat_report(tenant, month)
+    wht_report = build_monthly_wht_report(tenant, month)
+    from .tax_month_close import close_tax_month, get_or_init_month_close
+    start = vat_report['tax_period_start']
+    month_close = get_or_init_month_close(tenant, start.year, start.month)
+
+    if request.method == 'POST' and request.POST.get('action') == 'close_tax_month':
+        try:
+            month_close = close_tax_month(
+                tenant=tenant,
+                year=start.year,
+                month=start.month,
+                user=request.user,
+                note=(request.POST.get('note') or '').strip(),
+                remit_wht=request.POST.get('remit_wht') == 'on',
+                post_vat=request.POST.get('post_vat', 'on') == 'on',
+                vat_report=vat_report,
+                wht_report=wht_report,
+            )
+            log_activity(
+                tenant=tenant, user=request.user, category=CAT_DOCUMENT,
+                action='journal.adjust', object_type='TaxMonthClose',
+                object_id=month_close.pk, object_label=month_close.period_label,
+                reason=(request.POST.get('note') or 'ปิดงวดภาษีรายเดือน'),
+                detail=f'VAT net={month_close.net_vat} WHT={month_close.wht_total}',
+                request=request,
+            )
+            messages.success(
+                request,
+                f'ปิดงวดภาษี {month_close.period_label} สำเร็จ — สรุปยอดเข้าบัญชีแยกประเภทแล้ว',
+            )
+            return tenant_redirect_with_query(
+                request, 'accounting:tax_month_close_print', {'tax_month': month},
+            )
+        except ValueError as exc:
+            messages.error(request, str(exc))
+        except Exception as exc:
+            messages.error(request, f'ปิดงวดไม่สำเร็จ: {exc}')
+
+    context = {
+        'section': 'finance_hub',
+        'tax_month_value': month,
+        'vat_report': vat_report,
+        'wht_report': wht_report,
+        'month_close': month_close,
+        'wht_total_withheld': (
+            wht_report['pnd1_withheld_total']
+            + wht_report['pnd2_withheld_total']
+            + wht_report['pnd3_withheld_total']
+            + wht_report['pnd53_withheld_total']
+            + wht_report['pnd54_withheld_total']
+        ),
+    }
+    return render(request, 'accounting/tax_month_close.html', context)
+
+
+def tax_month_close_print_view(request):
+    """Printable VAT + PND filing pack for a tax month."""
+    if not hasattr(request, 'tenant') or not request.tenant:
+        return HttpResponse('Tenant not found', status=404)
+    month = request.GET.get('tax_month') or request.GET.get('month') or date.today().strftime('%Y-%m')
+    vat_report = build_monthly_vat_report(request.tenant, month)
+    wht_report = build_monthly_wht_report(request.tenant, month)
+    from .tax_month_close import get_or_init_month_close
+    start = vat_report['tax_period_start']
+    month_close = get_or_init_month_close(request.tenant, start.year, start.month)
+    company = get_company_setting_safe(request.tenant)
+    return render(request, 'accounting/tax_month_close_print.html', {
+        'section': 'finance_hub',
+        'tax_month_value': month,
+        'vat_report': vat_report,
+        'wht_report': wht_report,
+        'month_close': month_close,
+        'company_settings': company,
+    })
+
+
+def inventory_reports_view(request):
+    if not hasattr(request, 'tenant') or not request.tenant:
+        return HttpResponse('Tenant not found', status=404)
+
+    context = {
+        'section': 'inventory_reports',
+        **build_inventory_stock_report(
+            request.tenant,
+            code_query=request.GET.get('stock_code', ''),
+            location_query=request.GET.get('storage_location', ''),
+            sort_key=request.GET.get('sort', 'code'),
+            sort_dir=request.GET.get('dir', 'asc'),
+        ),
+    }
+    response = render(request, 'accounting/inventory_reports.html', context)
+    response['Cache-Control'] = 'no-store'
+    return response
+
+
+def export_trial_balance_excel_view(request):
+    if not hasattr(request, 'tenant') or not request.tenant:
+        return HttpResponse('Tenant not found', status=404)
+    if not is_tenant_admin_user(request.user, request.tenant):
+        return HttpResponse('Forbidden - tenant admin only', status=403)
+    fy = request.session.get('fiscal_year_id')
+    current_fy = FiscalYear.objects.filter(pk=fy, tenant=request.tenant).first() if fy else FiscalYear.objects.filter(tenant=request.tenant, is_active=True).first()
+    report = build_report_context(current_fy, tenant=request.tenant, use_mapping=request.session.get('report_mapping_mode', 'mapping') == 'mapping')
+    content = export_trial_balance_excel(report['balances'], report['total_dr'], report['total_cr'])
+    filename = f'trial_balance_{current_fy.year_label if current_fy else date.today()}.xlsx'
+    return file_response(content, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', filename)
+
+
+def export_trial_balance_pdf_view(request):
+    if not hasattr(request, 'tenant') or not request.tenant:
+        return HttpResponse('Tenant not found', status=404)
+    if not is_tenant_admin_user(request.user, request.tenant):
+        return HttpResponse('Forbidden - tenant admin only', status=403)
+    fy = request.session.get('fiscal_year_id')
+    current_fy = FiscalYear.objects.filter(pk=fy, tenant=request.tenant).first() if fy else FiscalYear.objects.filter(tenant=request.tenant, is_active=True).first()
+    report = build_report_context(current_fy, tenant=request.tenant, use_mapping=request.session.get('report_mapping_mode', 'mapping') == 'mapping')
+    content = export_trial_balance_pdf(report['balances'], report['total_dr'], report['total_cr'])
+    filename = f'trial_balance_{current_fy.year_label if current_fy else date.today()}.pdf'
+    return file_response(content, 'application/pdf', filename)
+
+
+def export_income_statement_excel_view(request):
+    if not hasattr(request, 'tenant') or not request.tenant:
+        return HttpResponse('Tenant not found', status=404)
+    if not is_tenant_admin_user(request.user, request.tenant):
+        return HttpResponse('Forbidden - tenant admin only', status=403)
+    fy = request.session.get('fiscal_year_id')
+    current_fy = FiscalYear.objects.filter(pk=fy, tenant=request.tenant).first() if fy else FiscalYear.objects.filter(tenant=request.tenant, is_active=True).first()
+    report = build_report_context(current_fy, tenant=request.tenant, use_mapping=request.session.get('report_mapping_mode', 'mapping') == 'mapping')
+    content = export_income_statement_excel(report)
+    filename = f'income_statement_{current_fy.year_label if current_fy else date.today()}.xlsx'
+    return file_response(content, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', filename)
+
+
+def export_income_statement_pdf_view(request):
+    if not hasattr(request, 'tenant') or not request.tenant:
+        return HttpResponse('Tenant not found', status=404)
+    if not is_tenant_admin_user(request.user, request.tenant):
+        return HttpResponse('Forbidden - tenant admin only', status=403)
+    fy = request.session.get('fiscal_year_id')
+    current_fy = FiscalYear.objects.filter(pk=fy, tenant=request.tenant).first() if fy else FiscalYear.objects.filter(tenant=request.tenant, is_active=True).first()
+    report = build_report_context(current_fy, tenant=request.tenant, use_mapping=request.session.get('report_mapping_mode', 'mapping') == 'mapping')
+    lines = [('รายได้รวม', report['revenue']), ('ต้นทุนขาย', report['cogs']), ('กำไรขั้นต้น', report['gross_profit']), ('ค่าใช้จ่าย', report['expenses'])]
+    content = export_simple_statement_pdf('Income Statement — งบกำไรขาดทุน', lines, 'กำไรสุทธิ', report['net_profit'])
+    filename = f'income_statement_{current_fy.year_label if current_fy else date.today()}.pdf'
+    return file_response(content, 'application/pdf', filename)
+
+
+def export_balance_sheet_excel_view(request):
+    if not hasattr(request, 'tenant') or not request.tenant:
+        return HttpResponse('Tenant not found', status=404)
+    if not is_tenant_admin_user(request.user, request.tenant):
+        return HttpResponse('Forbidden - tenant admin only', status=403)
+    fy = request.session.get('fiscal_year_id')
+    current_fy = FiscalYear.objects.filter(pk=fy, tenant=request.tenant).first() if fy else FiscalYear.objects.filter(tenant=request.tenant, is_active=True).first()
+    report = build_report_context(current_fy, tenant=request.tenant, use_mapping=request.session.get('report_mapping_mode', 'mapping') == 'mapping')
+    content = export_balance_sheet_excel(report['assets'], report['liabilities'], report['equity'], report['net_profit'], report['total_assets'], report['total_liabilities'], report['total_equity'])
+    filename = f'balance_sheet_{current_fy.year_label if current_fy else date.today()}.xlsx'
+    return file_response(content, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', filename)
+
+
+def export_balance_sheet_pdf_view(request):
+    if not hasattr(request, 'tenant') or not request.tenant:
+        return HttpResponse('Tenant not found', status=404)
+    if not is_tenant_admin_user(request.user, request.tenant):
+        return HttpResponse('Forbidden - tenant admin only', status=403)
+    fy = request.session.get('fiscal_year_id')
+    current_fy = FiscalYear.objects.filter(pk=fy, tenant=request.tenant).first() if fy else FiscalYear.objects.filter(tenant=request.tenant, is_active=True).first()
+    report = build_report_context(current_fy, tenant=request.tenant, use_mapping=request.session.get('report_mapping_mode', 'mapping') == 'mapping')
+    lines = [('รวมสินทรัพย์', report['total_assets']), ('รวมหนี้สิน', report['total_liabilities']), ('รวมส่วนของผู้ถือหุ้น', report['total_equity'])]
+    content = export_simple_statement_pdf('Balance Sheet — งบดุล', lines, 'รวมสินทรัพย์เทียบหนี้สินและทุน', report['total_assets'])
+    filename = f'balance_sheet_{current_fy.year_label if current_fy else date.today()}.pdf'
+    return file_response(content, 'application/pdf', filename)
+
+
+def export_cash_flow_excel_view(request):
+    if not hasattr(request, 'tenant') or not request.tenant:
+        return HttpResponse('Tenant not found', status=404)
+    if not is_tenant_admin_user(request.user, request.tenant):
+        return HttpResponse('Forbidden - tenant admin only', status=403)
+    fy = request.session.get('fiscal_year_id')
+    current_fy = FiscalYear.objects.filter(pk=fy, tenant=request.tenant).first() if fy else FiscalYear.objects.filter(tenant=request.tenant, is_active=True).first()
+    report = build_report_context(current_fy, tenant=request.tenant, use_mapping=request.session.get('report_mapping_mode', 'mapping') == 'mapping')
+    content = export_cash_flow_excel(
+        report['cash_accounts'],
+        report['operating_cash_flow'],
+        report['investing_cash_flow'],
+        report['financing_cash_flow'],
+        report['net_cash_flow'],
+        report['total_cash'],
+    )
+    filename = f'cash_flow_{current_fy.year_label if current_fy else date.today()}.xlsx'
+    return file_response(content, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', filename)
+
+
+def export_monthly_vat_excel_view(request):
+    if not hasattr(request, 'tenant') or not request.tenant:
+        return HttpResponse('Tenant not found', status=404)
+    report = build_monthly_vat_report(request.tenant, request.GET.get('month'))
+    content = export_monthly_vat_excel(report)
+    filename = f"monthly_vat_{report['tax_month_value']}.xlsx"
+    return file_response(content, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', filename)
+
+
+VAT_SALES_FORM_PATH = settings.BASE_DIR / 'assets' / 'vat' / 'vat-202-01.pdf'
+VAT_PURCHASE_FORM_PATH = settings.BASE_DIR / 'assets' / 'vat' / 'vat-202-02.pdf'
+
+
+def export_monthly_sales_vat_pdf_view(request):
+    if not hasattr(request, 'tenant') or not request.tenant:
+        return HttpResponse('Tenant not found', status=404)
+    report = build_monthly_vat_report(request.tenant, request.GET.get('month'))
+    content = export_vat_form_pdf(
+        report,
+        get_company_setting_safe(request.tenant),
+        VAT_SALES_FORM_PATH,
+        'sales',
+        get_tenant_vat_layout(request.tenant, 'sales'),
+    )
+    filename = f"sales_vat_{report['tax_month_value']}.pdf"
+    return file_response(content, 'application/pdf', filename)
+
+
+def export_monthly_purchase_vat_pdf_view(request):
+    if not hasattr(request, 'tenant') or not request.tenant:
+        return HttpResponse('Tenant not found', status=404)
+    report = build_monthly_vat_report(request.tenant, request.GET.get('month'))
+    content = export_vat_form_pdf(
+        report,
+        get_company_setting_safe(request.tenant),
+        VAT_PURCHASE_FORM_PATH,
+        'purchase',
+        get_tenant_vat_layout(request.tenant, 'purchase'),
+    )
+    filename = f"purchase_vat_{report['tax_month_value']}.pdf"
+    return file_response(content, 'application/pdf', filename)
+
+
+def _monthly_vat_month_param(request):
+    return request.GET.get('month') or request.GET.get('tax_month')
+
+
+def export_rd_prep_vat_zip_view(request):
+    if not hasattr(request, 'tenant') or not request.tenant:
+        return HttpResponse('Tenant not found', status=404)
+    report = build_monthly_vat_report(request.tenant, _monthly_vat_month_param(request))
+    content = export_rd_prep_vat_zip(report, get_company_setting_safe(request.tenant))
+    filename = f"rdprep_vat_{report['tax_month_value']}.zip"
+    return file_response(content, 'application/zip', filename)
+
+
+def export_rd_prep_vat_summary_txt_view(request):
+    if not hasattr(request, 'tenant') or not request.tenant:
+        return HttpResponse('Tenant not found', status=404)
+    report = build_monthly_vat_report(request.tenant, _monthly_vat_month_param(request))
+    content = export_rd_prep_vat_summary_txt(report, get_company_setting_safe(request.tenant))
+    filename = 'vat_summary_rd_prep.txt'
+    return file_response(content, 'text/plain; charset=utf-8', filename)
+
+
+def export_rd_prep_sales_vat_txt_view(request):
+    if not hasattr(request, 'tenant') or not request.tenant:
+        return HttpResponse('Tenant not found', status=404)
+    report = build_monthly_vat_report(request.tenant, _monthly_vat_month_param(request))
+    content = export_rd_prep_vat_txt(report, 'sales')
+    filename = f"rdprep_sales_vat_{report['tax_month_value']}.txt"
+    return file_response(content, 'text/plain; charset=utf-8', filename)
+
+
+def export_rd_prep_purchase_vat_txt_view(request):
+    if not hasattr(request, 'tenant') or not request.tenant:
+        return HttpResponse('Tenant not found', status=404)
+    report = build_monthly_vat_report(request.tenant, _monthly_vat_month_param(request))
+    content = export_rd_prep_vat_txt(report, 'purchase')
+    filename = f"rdprep_purchase_vat_{report['tax_month_value']}.txt"
+    return file_response(content, 'text/plain; charset=utf-8', filename)
+
+
+def export_rd_prep_sales_vat_csv_view(request):
+    if not hasattr(request, 'tenant') or not request.tenant:
+        return HttpResponse('Tenant not found', status=404)
+    report = build_monthly_vat_report(request.tenant, _monthly_vat_month_param(request))
+    content = export_rd_prep_vat_csv(report, 'sales')
+    filename = f"rdprep_sales_vat_{report['tax_month_value']}.csv"
+    return file_response(content, 'text/csv; charset=utf-8', filename)
+
+
+def export_rd_prep_purchase_vat_csv_view(request):
+    if not hasattr(request, 'tenant') or not request.tenant:
+        return HttpResponse('Tenant not found', status=404)
+    report = build_monthly_vat_report(request.tenant, _monthly_vat_month_param(request))
+    content = export_rd_prep_vat_csv(report, 'purchase')
+    filename = f"rdprep_purchase_vat_{report['tax_month_value']}.csv"
+    return file_response(content, 'text/csv; charset=utf-8', filename)
+
+
+def _monthly_wht_month_param(request):
+    return request.GET.get('month') or request.GET.get('tax_month')
+
+
+def export_rd_prep_wht_zip_view(request):
+    if not hasattr(request, 'tenant') or not request.tenant:
+        return HttpResponse('Tenant not found', status=404)
+    report = build_monthly_wht_report(request.tenant, _monthly_wht_month_param(request))
+    content = export_rd_prep_wht_zip(report)
+    filename = f"rdprep_wht_{report['tax_month_value']}.zip"
+    return file_response(content, 'application/zip', filename)
+
+
+def export_rd_prep_combined_zip_view(request):
+    if not hasattr(request, 'tenant') or not request.tenant:
+        return HttpResponse('Tenant not found', status=404)
+    month = _monthly_wht_month_param(request)
+    vat_report = build_monthly_vat_report(request.tenant, month)
+    wht_report = build_monthly_wht_report(request.tenant, month)
+    content = export_rd_prep_combined_zip(vat_report, wht_report, get_company_setting_safe(request.tenant))
+    filename = f"rdprep_all_{vat_report['tax_month_value']}.zip"
+    return file_response(content, 'application/zip', filename)
+
+
+def export_rd_prep_pnd1_txt_view(request):
+    if not hasattr(request, 'tenant') or not request.tenant:
+        return HttpResponse('Tenant not found', status=404)
+    report = build_monthly_wht_report(request.tenant, _monthly_wht_month_param(request))
+    content = export_rd_prep_pnd1_txt(report)
+    filename = 'pnd1_rd_prep.txt'
+    return file_response(content, 'text/plain; charset=utf-8', filename)
+
+
+def export_rd_prep_pnd1k_txt_view(request):
+    if not hasattr(request, 'tenant') or not request.tenant:
+        return HttpResponse('Tenant not found', status=404)
+    report = build_monthly_wht_report(request.tenant, _monthly_wht_month_param(request))
+    content = export_rd_prep_pnd1k_txt(report)
+    filename = 'pnd1k_rd_prep.txt'
+    return file_response(content, 'text/plain; charset=utf-8', filename)
+
+
+def export_rd_prep_pnd2_txt_view(request):
+    if not hasattr(request, 'tenant') or not request.tenant:
+        return HttpResponse('Tenant not found', status=404)
+    report = build_monthly_wht_report(request.tenant, _monthly_wht_month_param(request))
+    content = export_rd_prep_pnd2_txt(report)
+    filename = 'pnd2_rd_prep.txt'
+    return file_response(content, 'text/plain; charset=utf-8', filename)
+
+
+def export_rd_prep_pnd3_txt_view(request):
+    if not hasattr(request, 'tenant') or not request.tenant:
+        return HttpResponse('Tenant not found', status=404)
+    report = build_monthly_wht_report(request.tenant, _monthly_wht_month_param(request))
+    content = export_rd_prep_pnd3_txt(report)
+    filename = 'pnd3_rd_prep.txt'
+    return file_response(content, 'text/plain; charset=utf-8', filename)
+
+
+def export_rd_prep_pnd53_txt_view(request):
+    if not hasattr(request, 'tenant') or not request.tenant:
+        return HttpResponse('Tenant not found', status=404)
+    report = build_monthly_wht_report(request.tenant, _monthly_wht_month_param(request))
+    content = export_rd_prep_pnd53_txt(report)
+    filename = 'pnd53_rd_prep.txt'
+    return file_response(content, 'text/plain; charset=utf-8', filename)
+
+
+def export_rd_prep_pnd54_txt_view(request):
+    if not hasattr(request, 'tenant') or not request.tenant:
+        return HttpResponse('Tenant not found', status=404)
+    report = build_monthly_wht_report(request.tenant, _monthly_wht_month_param(request))
+    content = export_rd_prep_pnd54_txt(report)
+    filename = 'pnd54_rd_prep.txt'
+    return file_response(content, 'text/plain; charset=utf-8', filename)
+
+
+def get_company_setting_safe(tenant=None):
+    try:
+        qs = CompanySetting.objects
+        if tenant:
+            qs = qs.filter(tenant=tenant)
+        return qs.first()
+    except ProgrammingError:
+        return None
+
+
+def _print_accent_color(doc_type, company_settings):
+    defaults = {
+        'billing_note': '#FFFACD',
+        'delivery_note': '#D2B48C',
+        'tax_invoice': '#2495db',
+        'receipt': '#FFC0CB',
+    }
+    if not company_settings:
+        return defaults.get(doc_type, '#2495db')
+    mapping = {
+        'billing_note': company_settings.billing_note_color,
+        'delivery_note': company_settings.delivery_note_color,
+        'tax_invoice': company_settings.tax_invoice_color,
+        'receipt': company_settings.receipt_color,
+    }
+    return mapping.get(doc_type) or defaults.get(doc_type, '#2495db')
+
+
+def _invoice_print_context(request, tenant, invoice, doc_type):
+    from .print_i18n import company_print_names, doc_title
+    company_settings = get_company_setting_safe(tenant)
+    return {
+        'invoice': invoice,
+        'items': invoice.items.all(),
+        'thb': thb,
+        'back_url': f'/{tenant.slug}/sales/',
+        'company_settings': company_settings,
+        'company_print': company_print_names(company_settings),
+        'doc_type': doc_type,
+        'doc_title_th': doc_title(doc_type, 'th'),
+        'doc_title_en': doc_title(doc_type, 'en'),
+        'accent_color': _print_accent_color(doc_type, company_settings),
+        'show_pricing': doc_type != 'delivery_note',
+        'is_copy': request.GET.get('copy') == '1',
+    }
+
+
+def withholding_tax_certificate_ready(tenant=None):
+    try:
+        WithholdingTaxCertificate._meta.get_field('certificate_no')
+        return True
+    except Exception:
+        return False
+
+
+def invoice_print_view(request, invoice_id):
+    if not hasattr(request, 'tenant') or not request.tenant:
+        return HttpResponse('Tenant not found', status=404)
+    tenant = request.tenant
+    invoice = get_object_or_404(Invoice.objects.select_related('customer').prefetch_related('items__product'), pk=invoice_id, tenant=tenant)
+    return render(request, 'accounting/invoice_print.html', _invoice_print_context(request, tenant, invoice, 'tax_invoice'))
+
+
+def billing_note_print_view(request, invoice_id):
+    if not hasattr(request, 'tenant') or not request.tenant:
+        return HttpResponse('Tenant not found', status=404)
+    tenant = request.tenant
+    invoice = get_object_or_404(Invoice.objects.select_related('customer').prefetch_related('items__product'), pk=invoice_id, tenant=tenant)
+    return render(request, 'accounting/invoice_print.html', _invoice_print_context(request, tenant, invoice, 'billing_note'))
+
+
+def delivery_note_print_view(request, invoice_id):
+    if not hasattr(request, 'tenant') or not request.tenant:
+        return HttpResponse('Tenant not found', status=404)
+    tenant = request.tenant
+    invoice = get_object_or_404(Invoice.objects.select_related('customer').prefetch_related('items__product'), pk=invoice_id, tenant=tenant)
+    return render(request, 'accounting/invoice_print.html', _invoice_print_context(request, tenant, invoice, 'delivery_note'))
+
+
+def receipt_print_view(request, receipt_id):
+    if not hasattr(request, 'tenant') or not request.tenant:
+        return HttpResponse('Tenant not found', status=404)
+    tenant = request.tenant
+    receipt = get_object_or_404(
+        Receipt.objects.select_related('invoice', 'customer').prefetch_related(
+            'invoice__items__product',
+            'invoice__deposit_applications__deposit',
+        ),
+        pk=receipt_id,
+        tenant=tenant,
+    )
+    is_copy = request.GET.get('copy') == '1'
+    back_url = f'/{tenant.slug}/sales/'
+    deposit_applications = []
+    deposit_total = Decimal('0.00')
+    if receipt.invoice:
+        deposit_applications = list(receipt.invoice.deposit_applications.select_related('deposit').order_by('adate', 'id'))
+        deposit_total = sum((app.amount for app in deposit_applications), Decimal('0.00'))
+    company_settings = get_company_setting_safe(tenant)
+    from .print_i18n import company_print_names, doc_title
+    return render(request, 'accounting/receipt_print.html', {
+        'receipt': receipt,
+        'thb': thb,
+        'back_url': back_url,
+        'company_settings': company_settings,
+        'company_print': company_print_names(company_settings),
+        'doc_title_th': doc_title('receipt', 'th'),
+        'doc_title_en': doc_title('receipt', 'en'),
+        'accent_color': _print_accent_color('receipt', company_settings),
+        'is_copy': is_copy,
+        'deposit_applications': deposit_applications,
+        'deposit_total': deposit_total,
+    })
+
+
+def payroll_slip_print_view(request, payment_id):
+    if not hasattr(request, 'tenant') or not request.tenant:
+        return HttpResponse('Tenant not found', status=404)
+    tenant = request.tenant
+    payment = get_object_or_404(
+        PayrollPayment.objects.select_related('employee', 'period'),
+        pk=payment_id,
+        tenant=tenant,
+    )
+    company_settings = get_company_setting_safe(tenant)
+    ssf_rate = get_tenant_social_security_rate(tenant)
+    ssf_max = get_tenant_social_security_max(tenant)
+    saved_ssf = payment.social_security_deduction or Decimal('0.00')
+    ssf_amount = saved_ssf if saved_ssf > 0 else calc_social_security(payment.amount, tenant)
+    wht_amount = payment.withholding_tax or Decimal('0.00')
+    net_pay = (payment.amount - wht_amount - ssf_amount).quantize(Decimal('0.01'))
+    return render(request, 'accounting/payroll_slip_print.html', {
+        'payment': payment,
+        'company_settings': company_settings,
+        'social_security_rate': ssf_rate,
+        'social_security_max': ssf_max,
+        'ssf_amount': ssf_amount,
+        'wht_amount': wht_amount,
+        'net_pay': net_pay,
+        'thb': thb,
+    })
+
+
+@transaction.atomic
+def sales_view(request):
+    if not hasattr(request, 'tenant') or not request.tenant:
+        return HttpResponse('Tenant not found', status=404)
+    tenant = request.tenant
+    customer_form = CustomerForm()
+    product_form = ProductForm(prefix='product')
+    sales_preview = None
+    open_product_modal = False
+    open_customer_modal = False
+    action = request.POST.get('action') if request.method == 'POST' else ''
+    if request.method == 'POST' and action == 'create_customer':
+        customer_form = CustomerForm(request.POST)
+        if customer_form.is_valid():
+            customer = customer_form.save(commit=False)
+            customer.tenant = tenant
+            customer.code = f"C{Customer.objects.filter(tenant=tenant).count() + 1:03d}"
+            customer.save()
+            messages.success(request, 'เพิ่มลูกค้าแล้ว')
+            return tenant_redirect(request, 'accounting:sales')
+        open_customer_modal = True
+    if request.method == 'POST' and action == 'create_product':
+        product_form = ProductForm(request.POST, request.FILES or None, prefix='product')
+        if product_form.is_valid():
+            product = product_form.save(commit=False)
+            product.tenant = tenant
+            product.save()
+            messages.success(request, 'เพิ่มสินค้าแล้ว')
+            return tenant_redirect(request, 'accounting:sales')
+        open_product_modal = True
+    if request.method == 'POST' and request.POST.get('action') == 'create_sale_preview':
+        try:
+            sales_preview = build_sales_preview(request.POST, tenant)
+        except ValueError as exc:
+            messages.error(request, str(exc))
+    if request.method == 'POST' and request.POST.get('action') == 'create_sale_confirm':
+        try:
+            invoice, receipt = create_sales_invoice(request)
+        except ValueError as exc:
+            messages.error(request, str(exc))
+        else:
+            if receipt:
+                messages.success(request, f'บันทึกรายการขาย {invoice.inv_no} และสร้างใบเสร็จ {receipt.rec_no} สำเร็จ')
+            else:
+                messages.success(request, f'บันทึกรายการขาย {invoice.inv_no} สำเร็จ')
+            return tenant_redirect(request, 'accounting:sales')
+    from .cost_accounting import get_open_job_orders
+    context = {
+        'section': 'sales',
+        'customer_form': customer_form,
+        'product_form': product_form,
+        'customers': Customer.objects.filter(tenant=tenant).order_by('name'),
+        'products': Product.objects.filter(tenant=tenant, is_active=True).order_by('code'),
+        'sales_preview': sales_preview,
+        'line_count': range(3),
+        'thb': thb,
+        'today': date.today(),
+        'open_job_orders': get_open_job_orders(tenant),
+        'sales_form_account_fields': _sales_form_account_fields(tenant),
+        'open_product_modal': open_product_modal,
+        'open_customer_modal': open_customer_modal,
+    }
+    return render(request, 'accounting/sales.html', context)
+
+
+def sales_history_view(request):
+    if not hasattr(request, 'tenant') or not request.tenant:
+        return HttpResponse('Tenant not found', status=404)
+    tenant = request.tenant
+    if request.method == 'POST' and request.POST.get('action') == 'repost_invoice_journal':
+        invoice = get_object_or_404(Invoice, pk=request.POST.get('invoice_id'), tenant=tenant)
+        try:
+            _repost_invoice_journal(tenant, invoice)
+            messages.success(request, f'Reset ลงบัญชี {invoice.inv_no} สำเร็จ')
+        except ValueError as exc:
+            messages.error(request, str(exc))
+        return tenant_redirect(request, 'accounting:sales_history')
+    if request.method == 'POST' and request.POST.get('action') == 'repost_receipt_journal':
+        receipt = get_object_or_404(Receipt, pk=request.POST.get('receipt_id'), tenant=tenant)
+        try:
+            _repost_receipt_journal(tenant, receipt)
+            messages.success(request, f'Reset ลงบัญชีใบเสร็จ {receipt.rec_no} สำเร็จ')
+        except ValueError as exc:
+            messages.error(request, str(exc))
+        return tenant_redirect(request, 'accounting:sales_history')
+    if request.method == 'POST' and request.POST.get('action') == 'delete_invoice':
+        try:
+            invoice = get_object_or_404(Invoice, pk=request.POST.get('invoice_id'), tenant=tenant)
+            
+            # Restore stock for invoice items
+            for item in invoice.items.all():
+                if item.product:
+                    item.product.qty += item.qty
+                    item.product.save(update_fields=['qty'])
+            
+            # Delete invoice items
+            invoice.items.all().delete()
+            
+            # Delete associated journals
+            if invoice.journal:
+                invoice.journal.delete()
+            
+            # Delete COGS journals
+            Journal.objects.filter(tenant=tenant, ref_type='cogs', ref_id=invoice.inv_no).delete()
+            
+            # Delete stock moves
+            StockMove.objects.filter(tenant=tenant, ref_type='sale', ref_id=invoice.inv_no).delete()
+            
+            # Delete receipts
+            for receipt in invoice.receipt_set.all():
+                if receipt.journal:
+                    receipt.journal.delete()
+                receipt.delete()
+            
+            # Delete withholding tax certificates
+            WithholdingTaxCertificate.objects.filter(receipt__invoice=invoice, tenant=tenant).delete()
+            
+            inv_no = invoice.inv_no
+            invoice.delete()
+            
+            messages.success(request, f'ลบใบกำกับภาษี {inv_no} สำเร็จ')
+        except Exception as exc:
+            messages.error(request, f'เกิดข้อผิดพลาด: {str(exc)}')
+        return tenant_redirect(request, 'accounting:sales_history')
+    
+    if request.method == 'POST' and request.POST.get('action') == 'create_receipt':
+        try:
+            invoice = get_object_or_404(Invoice, pk=request.POST.get('invoice_id'), tenant=tenant)
+            rdate = request.POST.get('rdate')
+            method = request.POST.get('method', 'โอนเงิน')
+            amount = Decimal(request.POST.get('amount', '0') or '0')
+            withholding_tax = Decimal(request.POST.get('withholding_tax', '0') or '0')
+            other_fees = Decimal(request.POST.get('other_fees', '0') or '0')
+            note = request.POST.get('note', '')
+            if amount <= 0:
+                amount = Decimal(str(invoice.total or 0))
+            # ถ้าฟอร์มยังเป็น 0 แต่ใบกำกับมีค่าหัก ณ ที่จ่าย/ค่าธรรมเนียม ให้ใช้ค่าจากใบกำกับ
+            if withholding_tax == 0 and invoice.withholding_tax:
+                withholding_tax = Decimal(str(invoice.withholding_tax))
+            if other_fees == 0 and invoice.other_fees:
+                other_fees = Decimal(str(invoice.other_fees))
+            
+            receipt = Receipt.objects.create(
+                tenant=tenant,
+                rec_no=next_no('REC', Receipt, 'rec_no', tenant),
+                rdate=rdate,
+                invoice=invoice,
+                customer=invoice.customer,
+                amount=amount,
+                withholding_tax=withholding_tax,
+                other_fees=other_fees,
+                method=method,
+                note=f'รับชำระจากการขาย {invoice.inv_no}. {note}' if note else f'รับชำระจากการขาย {invoice.inv_no}'
+            )
+            
+            net_amount = amount - withholding_tax - other_fees
+            debit_account = '1200'
+            if method == 'เงินสด':
+                debit_account = '1100'
+            elif method == 'โอนเงิน':
+                debit_account = '1110'
+            
+            lines = [(debit_account, f'REC {receipt.rec_no}', net_amount, 0)]
+            if withholding_tax > 0:
+                lines.append(('2200', f'หักภาษี ณ ที่จ่าย {receipt.rec_no}', 0, withholding_tax))
+            if other_fees > 0:
+                lines.append(('6200', f'ค่าธรรมเนียม {receipt.rec_no}', other_fees, 0))
+            lines.append(('4100', f'REC {receipt.rec_no}', 0, amount))
+            
+            journal = post_journal(rdate, f'รับชำระ: {invoice.customer.name} | {receipt.rec_no}', lines, 'receipt', receipt.rec_no, tenant=tenant)
+            receipt.journal = journal
+            receipt.save(update_fields=['journal'])
+            
+            invoice.status = 'paid'
+            invoice.payment_date = rdate
+            invoice.save(update_fields=['status', 'payment_date'])
+            
+            messages.success(request, f'บันทึกการรับชำระ {receipt.rec_no} สำเร็จ')
+        except ValueError as exc:
+            messages.error(request, str(exc))
+        return tenant_redirect(request, 'accounting:sales_history')
+    
+    paid_via_deposit = Invoice.objects.filter(
+        tenant=tenant,
+        status='paid',
+        deposit_applications__isnull=False,
+    ).distinct()
+    for invoice in paid_via_deposit:
+        if not invoice.receipt_set.exists():
+            _ensure_deposit_receipt_for_invoice(invoice, tenant)
+
+    sales_invoices = Invoice.objects.filter(tenant=tenant).select_related('customer').prefetch_related(
+        'items__product', 'receipt_set', 'deposit_applications__deposit',
+    ).order_by('-id')[:200]
+    context = {
+        'section': 'sales_history',
+        'sales_invoices': sales_invoices,
+        'withholding_tax_ready': withholding_tax_certificate_ready(tenant),
+        'thb': thb,
+    }
+    return render(request, 'accounting/sales_history.html', context)
+
+
+def sales_receivables_view(request):
+    if not hasattr(request, 'tenant') or not request.tenant:
+        return HttpResponse('Tenant not found', status=404)
+    tenant = request.tenant
+
+    invoices = (
+        Invoice.objects.filter(tenant=tenant)
+        .select_related('customer')
+        .prefetch_related('receipt_set')
+        .order_by('due_date', 'idate', 'id')
+    )
+
+    receivable_rows = []
+    total_amount_sum = Decimal('0.00')
+    paid_amount_sum = Decimal('0.00')
+    outstanding_sum = Decimal('0.00')
+    today = date.today()
+    for invoice in invoices:
+        total_amount = Decimal(invoice.total or Decimal('0.00'))
+        paid_amount = sum((Decimal(receipt.amount or Decimal('0.00')) for receipt in invoice.receipt_set.all()), Decimal('0.00'))
+        outstanding_amount = (total_amount - paid_amount).quantize(Decimal('0.01'))
+        if outstanding_amount <= 0:
+            continue
+        days_overdue = (today - invoice.due_date).days if invoice.due_date else None
+        receivable_rows.append({
+            'invoice': invoice,
+            'total_amount': total_amount,
+            'paid_amount': paid_amount,
+            'outstanding_amount': outstanding_amount,
+            'days_overdue': days_overdue if days_overdue is not None and days_overdue > 0 else 0,
+        })
+        total_amount_sum += total_amount
+        paid_amount_sum += paid_amount
+        outstanding_sum += outstanding_amount
+
+    context = {
+        'section': 'sales_receivables',
+        'receivable_rows': receivable_rows,
+        'total_amount_sum': total_amount_sum,
+        'paid_amount_sum': paid_amount_sum,
+        'outstanding_sum': outstanding_sum,
+        'today': today,
+        'thb': thb,
+    }
+    return render(request, 'accounting/sales_receivables.html', context)
+
+
+def edit_invoice_view(request, invoice_id):
+    if not hasattr(request, 'tenant') or not request.tenant:
+        return HttpResponse('Tenant not found', status=404)
+    tenant = request.tenant
+    vat_rate = get_tenant_vat_rate(tenant)
+    invoice = get_object_or_404(
+        Invoice.objects.select_related('customer').prefetch_related('items__product'),
+        pk=invoice_id, tenant=tenant
+    )
+    
+    if request.method == 'POST':
+        customer = get_object_or_404(Customer, pk=request.POST.get('customer_id'), tenant=tenant)
+        idate = request.POST.get('idate')
+        due_date = request.POST.get('due_date')
+        discount = Decimal(request.POST.get('discount', '0') or '0')
+        use_vat = request.POST.get('use_vat') == 'on'
+        vat_type = request.POST.get('vat_type', 'exclusive')
+        note = request.POST.get('note', '')
+        product_ids = request.POST.getlist('product_id')
+        descriptions = request.POST.getlist('item_description')
+        qtys = request.POST.getlist('qty')
+        prices = request.POST.getlist('price')
+        
+        # Calculate new totals
+        subtotal_before_discount = Decimal('0.00')
+        item_rows = []
+        for product_id, line_desc, qty, price in zip(product_ids, descriptions, qtys, prices):
+            if not product_id:
+                continue
+            product = get_object_or_404(Product, pk=product_id, tenant=tenant)
+            qty_value = Decimal(qty or '0')
+            price_value = Decimal(price or '0')
+            amount = qty_value * price_value
+            subtotal_before_discount += amount
+            item_rows.append((product, line_desc or product.name, qty_value, price_value, amount))
+        
+        if not item_rows:
+            messages.error(request, 'กรุณาเลือกรายการสินค้าอย่างน้อย 1 รายการ')
+            return tenant_redirect(request, 'accounting:edit_invoice', invoice_id=invoice_id)
+        
+        subtotal = subtotal_before_discount - discount
+        if use_vat:
+            if vat_type == 'exclusive':
+                vat = subtotal * vat_rate
+                total = subtotal + vat
+            else:  # inclusive
+                total = subtotal
+                vat = total - (total / (1 + vat_rate))
+                subtotal = total - vat
+        else:
+            vat = Decimal('0.00')
+            total = subtotal
+        
+        # Update invoice
+        old_items = list(invoice.items.all())
+        
+        # Revert stock for old items
+        for item in old_items:
+            if item.product:
+                item.product.qty += item.qty
+                item.product.save(update_fields=['qty'])
+        
+        # Update invoice fields
+        invoice.customer = customer
+        invoice.idate = idate
+        invoice.due_date = due_date
+        invoice.subtotal = subtotal
+        invoice.discount = discount
+        invoice.vat = vat
+        invoice.total = total
+        invoice.note = note
+        invoice.save()
+        
+        # Delete old items
+        invoice.items.all().delete()
+        
+        # Create new items and update stock
+        for product, line_desc, qty_value, price_value, amount in item_rows:
+            InvoiceItem.objects.create(
+                invoice=invoice, product=product, description=line_desc,
+                qty=qty_value, price=price_value, amount=amount
+            )
+            if product.product_type == 'product':
+                product.qty -= qty_value
+                product.save(update_fields=['qty'])
+                StockMove.objects.filter(tenant=tenant, ref_type='sale', ref_id=invoice.inv_no).delete()
+                StockMove.objects.create(
+                    tenant=tenant, sdate=idate, product=product, move_type='out',
+                    qty=qty_value, cost=product.cost, ref_type='sale', ref_id=invoice.inv_no
+                )
+        
+        # Update journal (delete old and create new)
+        if invoice.journal:
+            invoice.journal.delete()
+        
+        lines = _build_sales_journal_lines(tenant, invoice, subtotal, post_data=request.POST, sale_mode='credit')
+        try:
+            journal = post_journal(idate, f'ขาย: {customer.name} | {invoice.inv_no}', lines, 'invoice', invoice.inv_no, tenant=tenant)
+            invoice.journal = journal
+            invoice.save(update_fields=['journal'])
+            cogs_total = sum((row[0].cost or Decimal('0.00')) * row[2] for row in item_rows)
+            if cogs_total > 0:
+                cogs_code = pick_account_code(tenant, 'journal_cogs_account', request.POST, _resolve_cogs_account, ['cogs'])
+                inv_code = pick_account_code(tenant, 'journal_inventory_cogs_account', request.POST, _resolve_inventory_account, ['asset'])
+                if not cogs_code or not inv_code:
+                    raise ValueError('กรุณาเลือกบัญชีต้นทุนขายและสินค้าคงเหลือ')
+                post_journal(idate, f'ต้นทุนขาย: {invoice.inv_no}', [
+                    (cogs_code, '', cogs_total, Decimal('0.00')),
+                    (inv_code, '', Decimal('0.00'), cogs_total),
+                ], 'cogs', invoice.inv_no, tenant=tenant)
+        except ValueError as e:
+            messages.warning(request, f'แก้ไขใบกำกับ {invoice.inv_no} สำเร็จ แต่บันทึกบัญชีไม่ครบ: {e}')
+            return tenant_redirect(request, 'accounting:sales_history')
+        messages.success(request, f'แก้ไขใบกำกับ {invoice.inv_no} สำเร็จ')
+        return tenant_redirect(request, 'accounting:sales_history')
+    
+    context = {
+        'section': 'sales_history',
+        'invoice': invoice,
+        'customers': Customer.objects.filter(tenant=tenant).order_by('name'),
+        'products': Product.objects.filter(tenant=tenant, is_active=True).order_by('code'),
+        'today': date.today(),
+        'thb': thb,
+        'vat_type': 'inclusive' if invoice.vat > 0 and invoice.subtotal > 0 and invoice.total <= invoice.subtotal else 'exclusive',
+        'sales_form_account_fields': _sales_form_account_fields(tenant),
+    }
+    return render(request, 'accounting/edit_invoice.html', context)
+
+
+def withholding_tax_certificate_form_view(request, receipt_id):
+    if not hasattr(request, 'tenant') or not request.tenant:
+        return HttpResponse('Tenant not found', status=404)
+    tenant = request.tenant
+    if not withholding_tax_certificate_ready(tenant):
+        messages.error(request, 'กรุณารัน migrate ก่อนใช้งานใบหัก ณ ที่จ่าย')
+        return tenant_redirect(request, 'accounting:sales_history')
+    receipt = get_object_or_404(Receipt.objects.select_related('invoice', 'customer'), pk=receipt_id, tenant=tenant)
+    certificate = WithholdingTaxCertificate.objects.filter(receipt=receipt, tenant=tenant).first()
+
+    if request.method == 'POST':
+        form = WithholdingTaxCertificateForm(request.POST)
+        if form.is_valid():
+            certificate = form.save(commit=False)
+            certificate.tenant = tenant
+            certificate.receipt = receipt
+            if not certificate.certificate_no:
+                certificate.certificate_no = next_no('WHT', WithholdingTaxCertificate, 'certificate_no', tenant)
+            certificate.save()
+            messages.success(request, f'บันทึกใบหัก ณ ที่จ่าย {certificate.certificate_no} สำเร็จ')
+            return tenant_redirect(request, 'accounting:sales_history')
+    else:
+        initial = {
+            'certificate_date': receipt.rdate,
+            'gross_amount': receipt.amount,
+            'withheld_amount': receipt.withholding_tax,
+            'payer_name': receipt.customer.name if receipt.customer else '',
+            'payer_tax_id': receipt.customer.tax_id if receipt.customer else '',
+            'payer_address': receipt.customer.address if receipt.customer else '',
+            'payee_name': get_company_setting_safe().company_name if get_company_setting_safe() else '',
+            'payee_tax_id': get_company_setting_safe().tax_id if get_company_setting_safe() else '',
+            'payee_address': get_company_setting_safe().address if get_company_setting_safe() else '',
+            'tax_rate': Decimal('3.00') if receipt.amount else Decimal('0.00'),
+        }
+        form = WithholdingTaxCertificateForm(instance=certificate, initial=initial if not certificate else None)
+
+    return render(request, 'accounting/withholding_tax_certificate_form.html', {
+        'section': 'sales_history',
+        'receipt': receipt,
+        'certificate': certificate,
+        'form': form,
+    })
+
+
+def purchase_withholding_tax_view(request, purchase_id):
+    if not hasattr(request, 'tenant') or not request.tenant:
+        return HttpResponse('Tenant not found', status=404)
+    tenant = request.tenant
+    if not withholding_tax_certificate_ready(tenant):
+        messages.error(request, 'กรุณารัน migrate ก่อนใช้งานใบหัก ณ ที่จ่าย')
+        return tenant_redirect(request, 'accounting:purchases')
+    purchase = get_object_or_404(Purchase.objects.select_related('supplier'), pk=purchase_id, tenant=tenant)
+    certificate = WithholdingTaxCertificate.objects.filter(purchase=purchase, tenant=tenant).first()
+
+    if request.method == 'POST':
+        form = WithholdingTaxCertificateForm(request.POST, instance=certificate)
+        if form.is_valid():
+            cert = form.save(commit=False)
+            cert.tenant = tenant
+            cert.purchase = purchase
+            cert.receipt = None
+            if not cert.certificate_no:
+                cert.certificate_no = next_no('WHT', WithholdingTaxCertificate, 'certificate_no', tenant)
+            cert.save()
+            messages.success(request, f'บันทึกใบหัก ณ ที่จ่าย {cert.certificate_no} สำเร็จ')
+            return tenant_redirect(request, 'accounting:purchases')
+    else:
+        cs = get_company_setting_safe(tenant)
+        initial = {
+            'certificate_date': purchase.pdate,
+            'gross_amount': purchase.total,
+            'withheld_amount': Decimal('0.00'),
+            'payer_name': cs.company_name if cs else '',
+            'payer_tax_id': cs.tax_id if cs else '',
+            'payer_address': cs.address if cs else '',
+            'payee_name': purchase.supplier.name,
+            'payee_tax_id': purchase.supplier.tax_id if purchase.supplier.tax_id else '',
+            'payee_address': purchase.supplier.address if purchase.supplier.address else '',
+            'tax_rate': Decimal('3.00'),
+        }
+        form = WithholdingTaxCertificateForm(instance=certificate, initial=initial if not certificate else None)
+
+    return render(request, 'accounting/withholding_tax_certificate_form.html', {
+        'section': 'purchases',
+        'purchase': purchase,
+        'certificate': certificate,
+        'form': form,
+    })
+
+
+def withholding_tax_certificate_print_view(request, certificate_id):
+    if not hasattr(request, 'tenant') or not request.tenant:
+        return HttpResponse('Tenant not found', status=404)
+    tenant = request.tenant
+    if not withholding_tax_certificate_ready(tenant):
+        messages.error(request, 'กรุณารัน migrate ก่อนใช้งานใบหัก ณ ที่จ่าย')
+        return tenant_redirect(request, 'accounting:sales_history')
+    certificate = get_object_or_404(
+        WithholdingTaxCertificate.objects.select_related('receipt__invoice', 'receipt__customer', 'purchase'),
+        pk=certificate_id,
+        tenant=tenant,
+    )
+    try:
+        from .exports import WHT_EXPORT_REV, _ensure_hashlib_md5_compat, export_wht_certificate_pdf
+        _ensure_hashlib_md5_compat()
+        pdf_bytes = export_wht_certificate_pdf(certificate)
+    except ImportError as exc:
+        messages.error(
+            request,
+            f'พิมพ์ใบหัก ณ ที่จ่ายไม่สำเร็จ (ขาดโมดูลหรือ exports.py เก่า): {exc}',
+        )
+        return tenant_redirect(request, 'accounting:sales_history')
+    except FileNotFoundError:
+        messages.error(request, 'ไม่พบแบบฟอร์มใบหัก ณ ที่จ่าย (assets/wht/wht_form_blank.pdf)')
+        return tenant_redirect(request, 'accounting:sales_history')
+    except Exception as exc:
+        rev = ''
+        try:
+            from .exports import WHT_EXPORT_REV as _rev
+            rev = f' [{_rev}]'
+        except Exception:
+            rev = ' [exports-rev-missing]'
+        messages.error(request, f'พิมพ์ใบหัก ณ ที่จ่ายไม่สำเร็จ{rev}: {exc}')
+        return tenant_redirect(request, 'accounting:sales_history')
+    response = HttpResponse(pdf_bytes, content_type='application/pdf')
+    filename = f'{certificate.certificate_no or "wht"}.pdf'
+    # Default to attachment so browser downloads instead of opening a viewer tab
+    disposition = 'inline' if request.GET.get('inline') else 'attachment'
+    response['Content-Disposition'] = f'{disposition}; filename="{filename}"'
+    return response
+
+
+def build_sales_preview(post_data, tenant=None):
+    customer = get_object_or_404(Customer, pk=post_data.get('customer_id'), tenant=tenant) if tenant else get_object_or_404(Customer, pk=post_data.get('customer_id'))
+    sale_date = post_data.get('idate')
+    due_date = post_data.get('due_date') or sale_date
+    discount = Decimal(post_data.get('discount', '0') or '0')
+    use_vat = post_data.get('use_vat') == 'on'
+    vat_type = post_data.get('vat_type', 'exclusive')
+    note = post_data.get('note', '')
+    sale_mode = post_data.get('sale_mode', 'credit')
+    product_ids = post_data.getlist('product_id')
+    descriptions = post_data.getlist('item_description')
+    qtys = post_data.getlist('qty')
+    prices = post_data.getlist('price')
+    subtotal_before_discount = Decimal('0.00')
+    vat_rate = get_tenant_vat_rate(tenant)
+    item_rows = []
+    stock_rows = []
+    for product_id, line_desc, qty, price in zip(product_ids, descriptions, qtys, prices):
+        if not product_id:
+            continue
+        product = get_object_or_404(Product, pk=product_id, tenant=tenant) if tenant else get_object_or_404(Product, pk=product_id)
+        qty_value = Decimal(qty or '0')
+        price_value = Decimal(price or '0')
+        if qty_value <= 0:
+            continue
+        if vat_type == 'inclusive' and use_vat:
+            net_price = price_value / (Decimal('1') + vat_rate)
+            amount = qty_value * net_price
+        else:
+            amount = qty_value * price_value
+        subtotal_before_discount += amount
+        description = line_desc or product.name
+        item_rows.append({
+            'product': product,
+            'description': description,
+            'qty': qty_value,
+            'price': price_value,
+            'amount': amount,
+        })
+        stock_rows.append({
+            'product': product,
+            'qty': qty_value,
+            'before_qty': product.qty or Decimal('0.00'),
+            'after_qty': (product.qty or Decimal('0.00')) - qty_value,
+        })
+    if not item_rows:
+        raise ValueError('กรุณาเลือกรายการสินค้าอย่างน้อย 1 รายการ')
+    subtotal = subtotal_before_discount - discount
+    vat = subtotal * vat_rate if use_vat else Decimal('0.00')
+    total = subtotal + vat
+    withholding_tax, wht_rate = _parse_sales_withholding(post_data, subtotal)
+    other_fees = _parse_sales_other_fees(post_data)
+    if withholding_tax + other_fees > total:
+        raise ValueError('ภาษีหัก ณ ที่จ่ายและค่าธรรมเนียมรวมกันต้องไม่เกินยอดรวมใบกำกับ')
+    use_wht = post_data.get('use_wht') == 'on'
+    wht_rate_choice = post_data.get('wht_rate_choice', '')
+    wht_amount_input = post_data.get('wht_amount', '')
+    wht_rate_input = post_data.get('wht_rate', '')
+    other_fees_input = post_data.get('other_fees', '')
+    net_receivable = (total - withholding_tax - other_fees).quantize(Decimal('0.01'))
+    fake_invoice = type(
+        'PreviewInvoice', (),
+        {
+            'inv_no': 'PREVIEW', 'total': total, 'vat': vat,
+            'withholding_tax': withholding_tax, 'other_fees': other_fees,
+        },
+    )()
+    lines_raw = _build_sales_journal_lines(
+        tenant, fake_invoice, subtotal, post_data=post_data, sale_mode=sale_mode,
+        withholding_tax=withholding_tax, other_fees=other_fees,
+    )
+    journal_lines = []
+    for code, desc, dr, cr in lines_raw:
+        acc = Account.objects.filter(tenant=tenant, code=code).first()
+        journal_lines.append({
+            'account_code': code,
+            'account_name': acc.name if acc else code,
+            'debit': dr,
+            'credit': cr,
+        })
+    account_values = _account_values_from_post(tenant, _sales_form_account_fields(tenant), post_data)
+    return {
+        'customer': customer,
+        'sale_date': sale_date,
+        'due_date': due_date,
+        'discount': discount,
+        'use_vat': use_vat,
+        'note': note,
+        'sale_mode': sale_mode,
+        'sale_mode_label': {'credit': 'ขายเชื่อ', 'cash': 'ขายสด', 'transfer': 'โอนเงิน'}.get(sale_mode, sale_mode),
+        'items': item_rows,
+        'stock_rows': stock_rows,
+        'subtotal_before_discount': subtotal_before_discount,
+        'subtotal': subtotal,
+        'vat': vat,
+        'total': total,
+        'use_wht': use_wht,
+        'withholding_tax': withholding_tax,
+        'wht_rate': wht_rate,
+        'wht_rate_choice': wht_rate_choice,
+        'wht_amount_input': wht_amount_input,
+        'wht_rate_input': wht_rate_input,
+        'other_fees': other_fees,
+        'other_fees_input': other_fees_input,
+        'net_receivable': net_receivable,
+        'journal_lines': journal_lines,
+        'vat_type': vat_type,
+        'account_values': account_values,
+        'job_order_id': post_data.get('job_order_id', ''),
+    }
+
+
+@transaction.atomic
+def credit_debit_notes_view(request):
+    if not hasattr(request, 'tenant') or not request.tenant:
+        return HttpResponse('Tenant not found', status=404)
+    tenant = request.tenant
+    vat_rate = get_tenant_vat_rate(tenant)
+
+    if request.method == 'POST':
+        note_type = request.POST.get('note_type', 'credit')
+        customer_id = request.POST.get('customer_id')
+        ndate = request.POST.get('ndate')
+        ref_invoice_id = request.POST.get('ref_invoice_id') or None
+        reason = request.POST.get('reason', '')
+        use_vat = request.POST.get('use_vat') == 'on'
+        vat_type = request.POST.get('vat_type', 'exclusive')
+        descriptions = request.POST.getlist('description')
+        qtys = request.POST.getlist('qty')
+        prices = request.POST.getlist('price')
+
+        customer = get_object_or_404(Customer, pk=customer_id, tenant=tenant)
+        ref_invoice = Invoice.objects.filter(pk=ref_invoice_id, tenant=tenant).first() if ref_invoice_id else None
+
+        gross = Decimal('0.00')
+        item_rows = []
+        for desc, qty, price in zip(descriptions, qtys, prices):
+            if not desc.strip():
+                continue
+            qty_val = Decimal(qty or '0')
+            price_val = Decimal(price or '0')
+            amount = qty_val * price_val
+            gross += amount
+            item_rows.append((desc, qty_val, price_val, amount))
+
+        if use_vat:
+            if vat_type == 'inclusive':
+                total = gross
+                vat = (total * vat_rate / (1 + vat_rate)).quantize(Decimal('0.01'))
+                subtotal = total - vat
+            else:
+                subtotal = gross
+                vat = (subtotal * vat_rate).quantize(Decimal('0.01'))
+                total = subtotal + vat
+        else:
+            subtotal = gross
+            vat = Decimal('0.00')
+            total = gross
+
+        prefix = 'CN' if note_type == 'credit' else 'DN'
+        note_no = next_no(prefix, CreditDebitNote, 'note_no', tenant)
+
+        note = CreditDebitNote.objects.create(
+            tenant=tenant, note_no=note_no, note_type=note_type,
+            ndate=ndate, customer=customer, ref_invoice=ref_invoice,
+            reason=reason, subtotal=subtotal, vat=vat, total=total,
+        )
+        for desc, qty_val, price_val, amount in item_rows:
+            CreditDebitNoteItem.objects.create(note=note, description=desc, qty=qty_val, price=price_val, amount=amount)
+
+        ar_account = pick_account_code(tenant, 'journal_ar_account', request.POST, _resolve_ar_account, ['asset'])
+        revenue_account = pick_account_code(tenant, 'journal_revenue_account', request.POST, _resolve_revenue_account, ['revenue'])
+        vat_account = pick_account_code(tenant, 'journal_vat_output_account', request.POST, _resolve_vat_output_account, ['liability']) if vat > 0 else None
+        if not ar_account or not revenue_account or (vat > 0 and not vat_account):
+            messages.error(request, 'กรุณาเลือกบัญชีลูกหนี้ รายได้ และภาษีขายให้ครบ')
+            return tenant_redirect(request, 'accounting:credit_debit_notes')
+
+        if note_type == 'credit':
+            lines = [
+                (revenue_account, f'CN {note_no}', subtotal, Decimal('0.00')),
+                (ar_account, f'CN {note_no}', Decimal('0.00'), total),
+            ]
+            if vat > 0:
+                lines.insert(1, (vat_account, f'VAT CN {note_no}', vat, Decimal('0.00')))
+        else:
+            lines = [
+                (ar_account, f'DN {note_no}', total, Decimal('0.00')),
+                (revenue_account, f'DN {note_no}', Decimal('0.00'), subtotal),
+            ]
+            if vat > 0:
+                lines.insert(1, (vat_account, f'VAT DN {note_no}', Decimal('0.00'), vat))
+
+        desc_label = f"{'เครดิตโน้ต' if note_type == 'credit' else 'เดบิตโน้ต'}: {customer.name} | {note_no}"
+        journal = post_journal(ndate, desc_label, lines, ref_type=note_type, ref_id=str(note.id), tenant=tenant)
+        note.journal = journal
+        note.save(update_fields=['journal'])
+
+        messages.success(request, f'บันทึก {note.get_note_type_display()} {note_no} สำเร็จ')
+        return tenant_redirect(request, 'accounting:credit_debit_notes')
+
+    notes = CreditDebitNote.objects.filter(tenant=tenant).select_related('customer', 'ref_invoice').order_by('-id')
+    customers = Customer.objects.filter(tenant=tenant).order_by('name')
+    invoices = Invoice.objects.filter(tenant=tenant).order_by('-id')[:100]
+    return render(request, 'accounting/credit_debit_notes.html', {
+        'section': 'credit_debit_notes',
+        'notes': notes,
+        'customers': customers,
+        'invoices': invoices,
+        'today': date.today(),
+        'note_form_account_fields': _note_form_account_fields(tenant),
+        'vat_rate': vat_rate,
+        'vat_rate_percent': (vat_rate * Decimal('100')).quantize(Decimal('0.01')),
+    })
+
+
+def credit_debit_note_print_view(request, note_id):
+    if not hasattr(request, 'tenant') or not request.tenant:
+        return HttpResponse('Tenant not found', status=404)
+    note = get_object_or_404(CreditDebitNote, pk=note_id, tenant=request.tenant)
+    items = note.items.all()
+    company_settings = CompanySetting.objects.filter(tenant=request.tenant).first()
+    doc_title = 'เครดิตโน้ต' if note.note_type == 'credit' else 'เดบิตโน้ต'
+    return render(request, 'accounting/credit_debit_note_print.html', {
+        'note': note,
+        'items': items,
+        'company_settings': company_settings,
+        'doc_title': doc_title,
+        'copy_labels': ['ต้นฉบับ', 'สำเนา'],
+    })

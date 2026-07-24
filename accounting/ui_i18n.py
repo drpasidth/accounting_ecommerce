@@ -1,0 +1,248 @@
+"""UI translations — Thai / English (session-based)."""
+
+import threading
+
+SUPPORTED_LANGUAGES = ('th', 'en')
+DEFAULT_LANGUAGE = 'th'
+SESSION_KEY = 'ui_language'
+
+_thread_lang = threading.local()
+
+MESSAGES = {
+    # App chrome
+    'app.title': {'th': 'Managerial Accounting', 'en': 'Managerial Accounting'},
+    'app.subtitle': {'th': 'Management Accounting System', 'en': 'Management Accounting System'},
+    'common.tenant': {'th': 'Tenant', 'en': 'Tenant'},
+    'common.quick_tutorial': {'th': 'Quick Tutorial', 'en': 'Quick Tutorial'},
+    'common.fiscal_year': {'th': 'ปีงบประมาณ', 'en': 'Fiscal Year'},
+    'common.manage': {'th': 'จัดการ', 'en': 'Manage'},
+    'common.select_fy': {'th': '— เลือกปีงบประมาณ —', 'en': '— Select Fiscal Year —'},
+    'common.current': {'th': 'ปัจจุบัน', 'en': 'Current'},
+    'common.create_fy': {'th': '+ สร้างปีงบประมาณ', 'en': '+ Create Fiscal Year'},
+    'common.logout': {'th': '🚪 ออกจากระบบ', 'en': '🚪 Logout'},
+    'common.hide_menu': {'th': 'ซ่อนเมนู', 'en': 'Hide Menu'},
+    'common.show_menu': {'th': 'แสดงเมนู', 'en': 'Show Menu'},
+    'common.loading': {'th': 'กำลังโหลดข้อมูล...', 'en': 'Loading...'},
+    'common.please_wait': {'th': 'กรุณารอสักครู่', 'en': 'Please wait'},
+    'common.lang_th': {'th': 'ไทย', 'en': 'ไทย'},
+    'common.lang_en': {'th': 'English', 'en': 'English'},
+    'unit.baht': {'th': 'บาท', 'en': 'THB'},
+
+    # Nav groups
+    'nav.group.home': {'th': 'หน้าหลัก', 'en': 'Home'},
+    'nav.group.settings': {'th': 'ตั้งค่า', 'en': 'Settings'},
+    'nav.group.journals': {'th': 'บันทึกบัญชี', 'en': 'Journals'},
+    'nav.group.contacts': {'th': 'ลูกค้า & สินค้า', 'en': 'Contacts & Inventory'},
+    'nav.group.sales': {'th': 'การขาย', 'en': 'Sales'},
+    'nav.group.purchases': {'th': 'การซื้อ', 'en': 'Purchases'},
+    'nav.group.costing': {'th': 'ต้นทุนการผลิต', 'en': 'Job Costing'},
+    'nav.group.finance': {'th': 'การเงิน', 'en': 'Finance'},
+    'nav.group.reports': {'th': 'รายงานและการวิเคราะห์', 'en': 'Reports & Analysis'},
+    'nav.group.documents': {'th': 'เอกสารระบบ', 'en': 'System Documents'},
+
+    # Nav links
+    'nav.dashboard': {'th': '📊 Dashboard', 'en': '📊 Dashboard'},
+    'nav.user_management': {'th': '👤 จัดการผู้ใช้และสิทธิ์', 'en': '👤 Users & Permissions'},
+    'nav.activity_log': {'th': '📒 Log Book', 'en': '📒 Log Book'},
+    'nav.audit_trail': {'th': '🛡️ Audit Trail', 'en': '🛡️ Audit Trail'},
+    'nav.company_settings': {'th': '🏢 ตั้งค่าบริษัท', 'en': '🏢 Company Settings'},
+    'nav.accounts': {'th': '📚 ผังบัญชี', 'en': '📚 Chart of Accounts'},
+    'nav.fixed_assets': {'th': '🏗️ ทะเบียนสินทรัพย์', 'en': '🏗️ Fixed Assets'},
+    'nav.journals': {'th': '📝 บันทึกรายการ', 'en': '📝 Journal Entries'},
+    'nav.auto_journal': {'th': '⚡ บันทึกอัตโนมัติ', 'en': '⚡ Auto Journal'},
+    'nav.contacts': {'th': '👥 รายชื่อลูกค้า/คู่ค้า', 'en': '👥 Contacts'},
+    'nav.inventory': {'th': '📦 สต็อคสินค้า', 'en': '📦 Inventory'},
+    'nav.inventory_reports': {'th': '📊 รายงานสินค้า', 'en': '📊 Inventory Reports'},
+    'nav.sales': {'th': '🛒 รายการขาย', 'en': '🛒 Sales'},
+    'nav.sales_receivables': {'th': '💰 ลูกหนี้/ขาย', 'en': '💰 Receivables'},
+    'nav.quotations': {'th': '📄 ใบเสนอราคา', 'en': '📄 Quotations'},
+    'nav.sales_history': {'th': '📜 ประวัติการขาย', 'en': '📜 Sales History'},
+    'nav.credit_debit_notes': {'th': '📋 เครดิต/เดบิตโน้ต', 'en': '📋 Credit/Debit Notes'},
+    'nav.tax_reports_sales': {'th': '🧾 รายงานภาษีขาย', 'en': '🧾 Output VAT Reports'},
+    'nav.purchases': {'th': '🏪 เจ้าหนี้/ซื้อ', 'en': '🏪 Purchases'},
+    'nav.electricity_bills': {'th': '⚡ ค่าไฟฟ้า (KWH)', 'en': '⚡ Electricity (KWH)'},
+    'nav.tax_reports_purchase': {'th': '🧾 รายงานภาษีซื้อ', 'en': '🧾 Input VAT Reports'},
+    'nav.job_orders': {'th': '🏭 ใบสั่งงาน', 'en': '🏭 Job Orders'},
+    'nav.overhead_pools': {'th': '⚙️ ค่าโสหุ้ย', 'en': '⚙️ Overhead Pools'},
+    'nav.overhead_allocate': {'th': '📊 จัดสรรค่าใช้จ่ายทางอ้อม', 'en': '📊 Overhead Allocation'},
+    'nav.finance_hub': {'th': '🏛️ ศูนย์การเงินและภาษี', 'en': '🏛️ Finance & Tax Hub'},
+    'nav.payments': {'th': '💳 รับ-จ่ายชำระ', 'en': '💳 Receipts & Payments'},
+    'nav.customer_deposits': {'th': '💵 เงินมัดจำลูกค้า', 'en': '💵 Customer Deposits'},
+    'nav.vendor_deposits': {'th': '💸 จ่ายเงินมัดจำ', 'en': '💸 Vendor Deposits'},
+    'nav.payroll': {'th': '👥 ค่าจ้าง', 'en': '👥 Payroll'},
+    'nav.wht_reports': {'th': '📋 จัดการภาษีหัก ณ ที่จ่าย', 'en': '📋 Withholding Tax'},
+    'nav.business_analysis': {'th': '📊 ภาพรวมวิเคราะห์', 'en': '📊 Business Overview'},
+    'nav.sales_analysis': {'th': '📈 วิเคราะห์ยอดขาย', 'en': '📈 Sales Analysis'},
+    'nav.ar_aging': {'th': '📋 อายุลูกหนี้', 'en': '📋 AR Aging'},
+    'nav.ap_aging': {'th': '📋 อายุเจ้าหนี้', 'en': '📋 AP Aging'},
+    'nav.budget_analysis': {'th': '🎯 งบประมาณ vs จริง', 'en': '🎯 Budget vs Actual'},
+    'nav.reports': {'th': '📑 งบการเงิน', 'en': '📑 Financial Statements'},
+    'nav.job_cost_report': {'th': '🏭 กำไรต่องาน', 'en': '🏭 Job Profitability'},
+    'nav.manual': {'th': '📘 คู่มือการใช้งาน', 'en': '📘 User Manual'},
+    'nav.doc_download': {'th': '⬇️ Download Document', 'en': '⬇️ Download Document'},
+    'nav.doc_upload': {'th': '⬆️ Upload Document', 'en': '⬆️ Upload Document'},
+    'nav.app_version': {'th': '🏷️ App Version', 'en': '🏷️ App Version'},
+
+    # Permission matrix
+    'perm.feature': {'th': 'ฟีเจอร์', 'en': 'Feature'},
+    'perm.view': {'th': 'ดู', 'en': 'View'},
+    'perm.create': {'th': 'สร้าง', 'en': 'Create'},
+    'perm.update': {'th': 'แก้ไข', 'en': 'Update'},
+    'perm.delete': {'th': 'ลบ', 'en': 'Delete'},
+    'perm.select_all': {'th': 'เลือกทั้งหมด', 'en': 'Select All'},
+    'perm.clear_all': {'th': 'ล้างทั้งหมด', 'en': 'Clear All'},
+    'perm.crud_title': {'th': 'สิทธิ์ต่อฟีเจอร์ (CRUD)', 'en': 'Feature Permissions (CRUD)'},
+    'perm.default_title': {'th': 'สิทธิ์เริ่มต้น', 'en': 'Default Permissions'},
+    'perm.admin_note': {'th': 'Tenant Admin มีสิทธิ์เต็มทุกฟีเจอร์โดยอัตโนมัติ', 'en': 'Tenant Admin has full access to all features automatically.'},
+
+    # Feature labels (permission matrix)
+    'feat.dashboard': {'th': 'Dashboard', 'en': 'Dashboard'},
+    'feat.company_settings': {'th': 'ตั้งค่าบริษัท', 'en': 'Company Settings'},
+    'feat.fiscal_years': {'th': 'ปีงบประมาณ', 'en': 'Fiscal Years'},
+    'feat.accounts': {'th': 'ผังบัญชี', 'en': 'Chart of Accounts'},
+    'feat.fixed_assets': {'th': 'ทะเบียนสินทรัพย์', 'en': 'Fixed Assets'},
+    'feat.journals': {'th': 'บันทึกรายการ', 'en': 'Journal Entries'},
+    'feat.auto_journal': {'th': 'บันทึกอัตโนมัติ', 'en': 'Auto Journal'},
+    'feat.ai_assistant': {'th': 'AI Assistant', 'en': 'AI Assistant'},
+    'feat.contacts': {'th': 'ลูกค้า/คู่ค้า', 'en': 'Contacts'},
+    'feat.inventory': {'th': 'สต็อคสินค้า', 'en': 'Inventory'},
+    'feat.inventory_reports': {'th': 'รายงานสินค้า', 'en': 'Inventory Reports'},
+    'feat.sales': {'th': 'การขาย', 'en': 'Sales'},
+    'feat.purchases': {'th': 'การซื้อ', 'en': 'Purchases'},
+    'feat.electricity_bills': {'th': 'ค่าไฟฟ้า', 'en': 'Electricity Bills'},
+    'feat.payments': {'th': 'รับ-จ่ายชำระ', 'en': 'Receipts & Payments'},
+    'feat.customer_deposits': {'th': 'เงินมัดจำลูกค้า', 'en': 'Customer Deposits'},
+    'feat.vendor_deposits': {'th': 'จ่ายเงินมัดจำ', 'en': 'Vendor Deposits'},
+    'feat.payroll': {'th': 'ค่าจ้าง', 'en': 'Payroll'},
+    'feat.finance_hub': {'th': 'ศูนย์การเงินและภาษี', 'en': 'Finance & Tax Hub'},
+    'feat.tax_reports': {'th': 'รายงานภาษีซื้อ-ขาย', 'en': 'VAT Reports'},
+    'feat.wht_reports': {'th': 'ภาษีหัก ณ ที่จ่าย', 'en': 'Withholding Tax'},
+    'feat.reports': {'th': 'งบการเงิน', 'en': 'Financial Statements'},
+    'feat.business_analysis': {'th': 'รายงานวิเคราะห์ธุรกิจ', 'en': 'Business Analysis'},
+    'feat.job_costing': {'th': 'ต้นทุนการผลิต', 'en': 'Job Costing'},
+    'feat.group.home': {'th': 'หน้าหลัก', 'en': 'Home'},
+    'feat.group.settings': {'th': 'ตั้งค่า', 'en': 'Settings'},
+    'feat.group.journals': {'th': 'บันทึกบัญชี', 'en': 'Journals'},
+    'feat.group.contacts': {'th': 'ลูกค้า & สินค้า', 'en': 'Contacts & Inventory'},
+    'feat.group.sales': {'th': 'การขาย', 'en': 'Sales'},
+    'feat.group.purchases': {'th': 'การซื้อ', 'en': 'Purchases'},
+    'feat.group.finance': {'th': 'การเงิน', 'en': 'Finance'},
+    'feat.group.costing': {'th': 'ต้นทุนการผลิต', 'en': 'Job Costing'},
+    'feat.group.reports': {'th': 'รายงาน', 'en': 'Reports'},
+
+    # User management
+    'user_mgmt.title': {'th': '👤 จัดการผู้ใช้และสิทธิ์', 'en': '👤 Users & Permissions'},
+    'user_mgmt.subtitle': {'th': 'กำหนดสิทธิ์ CRUD ต่อฟีเจอร์ — เฉพาะ Tenant Admin', 'en': 'Set CRUD permissions per feature — Tenant Admin only'},
+    'user_mgmt.quota': {'th': 'ผู้ใช้', 'en': 'Users'},
+    'user_mgmt.quota_full': {'th': 'ครบโควต้าแล้ว — อัปเกรดแพ็กเกจเพื่อเพิ่มผู้ใช้', 'en': 'Seat limit reached — upgrade package to add users'},
+    'user_mgmt.add_user': {'th': 'เพิ่มผู้ใช้ใหม่', 'en': 'Add New User'},
+    'user_mgmt.username': {'th': 'ชื่อผู้ใช้ *', 'en': 'Username *'},
+    'user_mgmt.password': {'th': 'รหัสผ่าน *', 'en': 'Password *'},
+    'user_mgmt.first_name': {'th': 'ชื่อ', 'en': 'First Name'},
+    'user_mgmt.email': {'th': 'อีเมล', 'en': 'Email'},
+    'user_mgmt.role': {'th': 'บทบาท', 'en': 'Role'},
+    'user_mgmt.role_user': {'th': 'ผู้ใช้งาน', 'en': 'User'},
+    'user_mgmt.role_admin': {'th': 'Tenant Admin', 'en': 'Tenant Admin'},
+    'user_mgmt.create_btn': {'th': 'สร้างผู้ใช้', 'en': 'Create User'},
+    'user_mgmt.tenant_users': {'th': 'ผู้ใช้ใน Tenant', 'en': 'Users in Tenant'},
+    'user_mgmt.inactive': {'th': 'ปิดใช้งาน', 'en': 'Inactive'},
+    'user_mgmt.no_users': {'th': 'ยังไม่มีผู้ใช้', 'en': 'No users yet'},
+    'user_mgmt.edit': {'th': 'แก้ไข:', 'en': 'Edit:'},
+    'user_mgmt.new_password': {'th': 'รหัสผ่านใหม่ (เว้นว่างถ้าไม่เปลี่ยน)', 'en': 'New Password (leave blank to keep)'},
+    'user_mgmt.is_active': {'th': 'เปิดใช้งาน', 'en': 'Active'},
+    'user_mgmt.save': {'th': 'บันทึก', 'en': 'Save'},
+    'user_mgmt.delete': {'th': 'ลบผู้ใช้', 'en': 'Delete User'},
+    'user_mgmt.delete_confirm': {'th': 'ลบผู้ใช้', 'en': 'Delete user'},
+    'user_mgmt.help_title': {'th': 'คำอธิบายสิทธิ์', 'en': 'Permission Guide'},
+    'user_mgmt.help_view': {'th': 'ดู (View) — เปิดหน้าและดูรายงาน', 'en': 'View — open pages and view reports'},
+    'user_mgmt.help_create': {'th': 'สร้าง (Create) — เพิ่มรายการใหม่', 'en': 'Create — add new records'},
+    'user_mgmt.help_update': {'th': 'แก้ไข (Update) — แก้ไขรายการที่มีอยู่', 'en': 'Update — edit existing records'},
+    'user_mgmt.help_delete': {'th': 'ลบ (Delete) — ลบรายการ', 'en': 'Delete — remove records'},
+    'user_mgmt.help_default': {'th': 'ผู้ใช้ที่ไม่มีสิทธิ์จะเห็นเฉพาะ Dashboard (อ่านอย่างเดียว)', 'en': 'Users without permissions see Dashboard only (read-only)'},
+    'user_mgmt.help_admin': {'th': 'Tenant Admin เข้าถึงทุกฟีเจอร์และหน้านี้ได้เท่านั้น', 'en': 'Only Tenant Admin can access all features and this page'},
+
+    # Dashboard
+    'dash.title': {'th': '📊 Dashboard', 'en': '📊 Dashboard'},
+    'dash.subtitle': {'th': 'ภาพรวมการเงินของกิจการ', 'en': 'Financial overview'},
+    'dash.period': {'th': '📅 ช่วงเวลา', 'en': '📅 Period'},
+    'dash.range.current_month': {'th': 'เดือนนี้', 'en': 'This Month'},
+    'dash.range.prev_month': {'th': 'เดือนที่แล้ว', 'en': 'Last Month'},
+    'dash.range.2months': {'th': '2 เดือน', 'en': '2 Months'},
+    'dash.range.3months': {'th': '3 เดือน', 'en': '3 Months'},
+    'dash.range.6months': {'th': '6 เดือน', 'en': '6 Months'},
+    'dash.range.1year': {'th': '1 ปี', 'en': '1 Year'},
+    'dash.range.prev_year': {'th': 'ปีที่แล้ว', 'en': 'Last Year'},
+    'dash.kpi.cash': {'th': '💰 เงินสด+ธนาคาร', 'en': '💰 Cash & Bank'},
+    'dash.kpi.revenue': {'th': '📈 รายได้รวม', 'en': '📈 Total Revenue'},
+    'dash.kpi.profit': {'th': '📉 กำไรสุทธิ', 'en': '📉 Net Profit'},
+    'dash.kpi.inventory': {'th': '📦 มูลค่าสต็อค', 'en': '📦 Inventory Value'},
+    'dash.kpi.ar': {'th': '🧾 ลูกหนี้', 'en': '🧾 Accounts Receivable'},
+    'dash.kpi.ap': {'th': '🏪 เจ้าหนี้', 'en': '🏪 Accounts Payable'},
+    'dash.view_aging': {'th': 'ดูอายุหนี้ →', 'en': 'View aging →'},
+    'dash.finance_hub': {'th': '🏛️ ศูนย์การเงินและภาษี (RD Prep)', 'en': '🏛️ Finance & Tax Hub (RD Prep)'},
+    'dash.business_analysis': {'th': '📊 รายงานและการวิเคราะห์ธุรกิจ', 'en': '📊 Business Reports & Analysis'},
+    'dash.chart.sales': {'th': '📈 ยอดขาย (Sales)', 'en': '📈 Sales'},
+    'dash.chart.cashflow': {'th': '💹 กระแสเงินสด (Cash Flow)', 'en': '💹 Cash Flow'},
+    'dash.chart.collections': {'th': '🏦 การรับชำระ (Collections)', 'en': '🏦 Collections'},
+    'dash.chart.expense': {'th': '🍩 ค่าใช้จ่ายตามหมวด (Expenses)', 'en': '🍩 Expenses by Category'},
+    'dash.chart.payments': {'th': '💸 การจ่ายชำระ (Payments)', 'en': '💸 Payments'},
+    'dash.chart_label.sales': {'th': 'ยอดขาย', 'en': 'Sales'},
+    'dash.chart_label.cash_in': {'th': 'รับเข้า', 'en': 'Cash In'},
+    'dash.chart_label.cash_out': {'th': 'จ่ายออก', 'en': 'Cash Out'},
+    'dash.chart_label.collections': {'th': 'รับชำระ', 'en': 'Collections'},
+    'dash.chart_label.payments': {'th': 'จ่ายชำระ', 'en': 'Payments'},
+    'dash.chart_label.no_data': {'th': 'ไม่มีข้อมูล', 'en': 'No data'},
+    'dash.recent_journals': {'th': '📝 รายการบันทึกล่าสุด', 'en': '📝 Recent Journal Entries'},
+    'dash.open_invoices': {'th': '⏰ ใบกำกับค้างชำระ', 'en': '⏰ Open Invoices'},
+    'dash.no_journals': {'th': 'ยังไม่มีรายการ', 'en': 'No entries yet'},
+    'dash.no_invoices': {'th': 'ไม่มีใบกำกับค้างชำระ', 'en': 'No open invoices'},
+    'dash.col.date': {'th': 'วันที่', 'en': 'Date'},
+    'dash.col.ref': {'th': 'เลขที่', 'en': 'Ref.'},
+    'dash.col.desc': {'th': 'รายละเอียด', 'en': 'Description'},
+    'dash.col.amount': {'th': 'จำนวนเงิน', 'en': 'Amount'},
+    'dash.col.customer': {'th': 'ลูกค้า', 'en': 'Customer'},
+    'dash.col.due': {'th': 'ครบกำหนด', 'en': 'Due Date'},
+
+    # Activity log book
+    'activity_log.title': {'th': 'Log Book', 'en': 'Log Book'},
+    'activity_log.subtitle': {'th': 'บันทึกการเพิ่มผู้ใช้ ผังบัญชี ต่ออายุแพ็กเกจ และการแก้ไขเอกสารสำคัญ', 'en': 'Users, chart of accounts, package renewals, and important document changes'},
+    'activity_log.filter_category': {'th': 'หมวด', 'en': 'Category'},
+    'activity_log.all_categories': {'th': 'ทุกหมวด', 'en': 'All categories'},
+    'activity_log.search': {'th': 'ค้นหา', 'en': 'Search'},
+    'activity_log.search_ph': {'th': 'สรุป / เอกสาร / ผู้ใช้', 'en': 'Summary / document / user'},
+    'activity_log.filter': {'th': 'กรอง', 'en': 'Filter'},
+    'activity_log.reset': {'th': 'ล้าง', 'en': 'Reset'},
+    'activity_log.col_time': {'th': 'เวลา', 'en': 'Time'},
+    'activity_log.col_category': {'th': 'หมวด', 'en': 'Category'},
+    'activity_log.col_user': {'th': 'ผู้ทำรายการ', 'en': 'User'},
+    'activity_log.col_summary': {'th': 'รายละเอียด', 'en': 'Summary'},
+    'activity_log.col_object': {'th': 'อ้างอิง', 'en': 'Reference'},
+    'activity_log.empty': {'th': 'ยังไม่มีบันทึก', 'en': 'No log entries yet'},
+    'activity_log.prev': {'th': 'ก่อนหน้า', 'en': 'Prev'},
+    'activity_log.next': {'th': 'ถัดไป', 'en': 'Next'},
+}
+
+
+def translate(key, lang=None, default=None):
+    lang = lang or get_current_language()
+    if lang not in SUPPORTED_LANGUAGES:
+        lang = DEFAULT_LANGUAGE
+    entry = MESSAGES.get(key)
+    if entry:
+        return entry.get(lang, entry.get(DEFAULT_LANGUAGE, key))
+    return default if default is not None else key
+
+
+def get_request_language(request):
+    if request is None:
+        return DEFAULT_LANGUAGE
+    lang = request.session.get(SESSION_KEY, DEFAULT_LANGUAGE)
+    return lang if lang in SUPPORTED_LANGUAGES else DEFAULT_LANGUAGE
+
+
+def set_current_language(lang):
+    _thread_lang.value = lang if lang in SUPPORTED_LANGUAGES else DEFAULT_LANGUAGE
+
+
+def get_current_language():
+    return getattr(_thread_lang, 'value', DEFAULT_LANGUAGE)

@@ -1,0 +1,402 @@
+"""Feature-based CRUD permissions per tenant user."""
+
+from django.core.cache import cache
+
+PERM_ACTIONS = ('view', 'create', 'update', 'delete')
+
+FEATURES = [
+    ('dashboard', 'Dashboard', 'home'),
+    ('company_settings', 'ตั้งค่าบริษัท', 'settings'),
+    ('fiscal_years', 'ปีงบประมาณ', 'settings'),
+    ('accounts', 'ผังบัญชี', 'settings'),
+    ('fixed_assets', 'ทะเบียนสินทรัพย์', 'settings'),
+    ('journals', 'บันทึกรายการ', 'journals'),
+    ('auto_journal', 'บันทึกอัตโนมัติ', 'journals'),
+    ('ai_assistant', 'AI Assistant', 'journals'),
+    ('contacts', 'ลูกค้า/คู่ค้า', 'contacts'),
+    ('inventory', 'สต็อคสินค้า', 'contacts'),
+    ('inventory_reports', 'รายงานสินค้า', 'contacts'),
+    ('sales', 'การขาย', 'sales'),
+    ('purchases', 'การซื้อ', 'purchases'),
+    ('electricity_bills', 'ค่าไฟฟ้า', 'purchases'),
+    ('payments', 'รับ-จ่ายชำระ', 'finance'),
+    ('customer_deposits', 'เงินมัดจำลูกค้า', 'finance'),
+    ('vendor_deposits', 'จ่ายเงินมัดจำ', 'finance'),
+    ('payroll', 'ค่าจ้าง', 'finance'),
+    ('finance_hub', 'ศูนย์การเงินและภาษี', 'finance'),
+    ('tax_reports', 'รายงานภาษีซื้อ-ขาย', 'finance'),
+    ('wht_reports', 'ภาษีหัก ณ ที่จ่าย', 'finance'),
+    ('audit_trail', 'Audit Trail (กรมสรรพากร)', 'finance'),
+    ('reports', 'งบการเงิน', 'reports'),
+    ('business_analysis', 'รายงานวิเคราะห์ธุรกิจ', 'reports'),
+    ('job_costing', 'ต้นทุนการผลิต', 'costing'),
+]
+
+FEATURE_KEYS = {key for key, _label, _group in FEATURES}
+
+# Default feature keys for each package code (used when seeding)
+DEFAULT_PACKAGE_FEATURES = {
+    'starter': [
+        'dashboard', 'company_settings', 'fiscal_years', 'accounts',
+        'journals', 'contacts', 'sales', 'purchases', 'reports',
+    ],
+    'business': [
+        'dashboard', 'company_settings', 'fiscal_years', 'accounts', 'fixed_assets',
+        'journals', 'auto_journal', 'ai_assistant', 'contacts', 'inventory', 'inventory_reports',
+        'sales', 'purchases', 'electricity_bills', 'payments', 'customer_deposits',
+        'vendor_deposits', 'payroll', 'finance_hub', 'tax_reports', 'wht_reports', 'audit_trail',
+        'reports', 'business_analysis',
+    ],
+    'enterprise': sorted(FEATURE_KEYS),
+}
+
+FEATURE_GROUPS = [
+    ('home', 'หน้าหลัก'),
+    ('settings', 'ตั้งค่า'),
+    ('journals', 'บันทึกบัญชี'),
+    ('contacts', 'ลูกค้า & สินค้า'),
+    ('sales', 'การขาย'),
+    ('purchases', 'การซื้อ'),
+    ('finance', 'การเงิน'),
+    ('costing', 'ต้นทุนการผลิต'),
+    ('reports', 'รายงาน'),
+]
+
+URL_FEATURE_MAP = {
+    'accounting:dashboard': 'dashboard',
+    'accounting:dashboard_charts_api': 'dashboard',
+    'accounting:company_settings': 'company_settings',
+    'accounting:fiscal_years': 'fiscal_years',
+    'accounting:clear_transactions': 'fiscal_years',
+    'accounting:reset_tenant_data': 'fiscal_years',
+    'accounting:accounts': 'accounts',
+    'accounting:export_chart_of_accounts_template': 'accounts',
+    'accounting:export_chart_of_accounts': 'accounts',
+    'accounting:export_account_ledger_excel': 'accounts',
+    'accounting:fixed_assets': 'fixed_assets',
+    'accounting:journals': 'journals',
+    'accounting:export_journal_entry_excel': 'journals',
+    'accounting:export_journal_entry_pdf': 'journals',
+    'accounting:auto_journal': 'auto_journal',
+    'accounting:contacts': 'contacts',
+    'accounting:export_contacts_excel': 'contacts',
+    'accounting:inventory': 'inventory',
+    'accounting:export_products_excel': 'inventory',
+    'accounting:delete_product': 'inventory',
+    'accounting:export_stock_moves_excel': 'inventory',
+    'accounting:inventory_reports': 'inventory_reports',
+    'accounting:sales': 'sales',
+    'accounting:sales_receivables': 'sales',
+    'accounting:sales_history': 'sales',
+    'accounting:edit_invoice': 'sales',
+    'accounting:withholding_tax_certificate_form': 'sales',
+    'accounting:withholding_tax_certificate_print': 'sales',
+    'accounting:invoice_print': 'sales',
+    'accounting:billing_note_print': 'sales',
+    'accounting:delivery_note_print': 'sales',
+    'accounting:receipt_print': 'sales',
+    'accounting:quotations': 'sales',
+    'accounting:edit_quotation': 'sales',
+    'accounting:duplicate_quotation': 'sales',
+    'accounting:convert_quotation_to_invoice': 'sales',
+    'accounting:quotation_print': 'sales',
+    'accounting:credit_debit_notes': 'sales',
+    'accounting:credit_debit_note_print': 'sales',
+    'accounting:purchases': 'purchases',
+    'accounting:edit_purchase': 'purchases',
+    'accounting:print_purchase': 'purchases',
+    'accounting:delete_purchase': 'purchases',
+    'accounting:purchase_withholding_tax': 'purchases',
+    'accounting:electricity_bills': 'electricity_bills',
+    'accounting:export_electricity_bill_pdf': 'electricity_bills',
+    'accounting:payments': 'payments',
+    'accounting:customer_deposits': 'customer_deposits',
+    'accounting:customer_deposit_print': 'customer_deposits',
+    'accounting:vendor_deposits': 'vendor_deposits',
+    'accounting:vendor_deposit_print': 'vendor_deposits',
+    'accounting:payroll': 'payroll',
+    'accounting:payroll_slip_print': 'payroll',
+    'accounting:finance_hub': 'finance_hub',
+    'accounting:tax_month_close': 'finance_hub',
+    'accounting:tax_month_close_print': 'finance_hub',
+    'accounting:tax_reports': 'tax_reports',
+    'accounting:wht_reports': 'wht_reports',
+    'accounting:audit_trail': 'audit_trail',
+    'accounting:export_rd_prep_vat_zip': 'tax_reports',
+    'accounting:export_rd_prep_vat_summary_txt': 'tax_reports',
+    'accounting:export_rd_prep_sales_vat_txt': 'tax_reports',
+    'accounting:export_rd_prep_purchase_vat_txt': 'tax_reports',
+    'accounting:export_rd_prep_sales_vat_csv': 'tax_reports',
+    'accounting:export_rd_prep_purchase_vat_csv': 'tax_reports',
+    'accounting:export_monthly_vat_excel': 'tax_reports',
+    'accounting:export_monthly_sales_vat_pdf': 'tax_reports',
+    'accounting:export_monthly_purchase_vat_pdf': 'tax_reports',
+    'accounting:export_rd_prep_wht_zip': 'wht_reports',
+    'accounting:export_rd_prep_combined_zip': 'finance_hub',
+    'accounting:export_rd_prep_pnd1_txt': 'wht_reports',
+    'accounting:export_rd_prep_pnd1k_txt': 'wht_reports',
+    'accounting:export_rd_prep_pnd2_txt': 'wht_reports',
+    'accounting:export_rd_prep_pnd3_txt': 'wht_reports',
+    'accounting:export_rd_prep_pnd53_txt': 'wht_reports',
+    'accounting:export_rd_prep_pnd54_txt': 'wht_reports',
+    'accounting:reports': 'reports',
+    'accounting:export_trial_balance_excel': 'reports',
+    'accounting:export_trial_balance_pdf': 'reports',
+    'accounting:export_income_statement_excel': 'reports',
+    'accounting:export_income_statement_pdf': 'reports',
+    'accounting:export_balance_sheet_excel': 'reports',
+    'accounting:export_balance_sheet_pdf': 'reports',
+    'accounting:export_cash_flow_excel': 'reports',
+    'accounting:business_analysis': 'business_analysis',
+    'accounting:sales_analysis': 'business_analysis',
+    'accounting:ar_aging': 'business_analysis',
+    'accounting:ap_aging': 'business_analysis',
+    'accounting:budget_analysis': 'business_analysis',
+    'accounting:job_orders': 'job_costing',
+    'accounting:job_order_detail': 'job_costing',
+    'accounting:job_order_print': 'job_costing',
+    'accounting:delete_job_order': 'job_costing',
+    'accounting:overhead_pools': 'job_costing',
+    'accounting:overhead_allocate': 'job_costing',
+    'accounting:job_cost_report': 'job_costing',
+    'accounting:export_job_cost_report_pdf': 'job_costing',
+    'accounting:ai_chat': 'ai_assistant',
+    'accounting:ai_post_journal': 'ai_assistant',
+}
+
+EXEMPT_URL_NAMES = {
+    'accounting:select_fiscal_year',
+    'accounting:manual_accounting',
+    'accounting:user_management',
+    'accounting:set_language',
+    'accounting:document_download',
+    'accounting:document_file_download',
+}
+
+NAV_FEATURE_MAP = {
+    'dashboard': 'dashboard',
+    'company_settings': 'company_settings',
+    'fiscal_years': 'fiscal_years',
+    'accounts': 'accounts',
+    'fixed_assets': 'fixed_assets',
+    'journals': 'journals',
+    'auto_journal': 'auto_journal',
+    'contacts': 'contacts',
+    'inventory': 'inventory',
+    'inventory_reports': 'inventory_reports',
+    'sales': 'sales',
+    'sales_receivables': 'sales',
+    'quotations': 'sales',
+    'sales_history': 'sales',
+    'credit_debit_notes': 'sales',
+    'tax_reports': 'tax_reports',
+    'purchases': 'purchases',
+    'electricity_bills': 'electricity_bills',
+    'job_orders': 'job_costing',
+    'overhead_pools': 'job_costing',
+    'overhead_allocate': 'job_costing',
+    'finance_hub': 'finance_hub',
+    'payments': 'payments',
+    'customer_deposits': 'customer_deposits',
+    'vendor_deposits': 'vendor_deposits',
+    'payroll': 'payroll',
+    'wht_reports': 'wht_reports',
+    'audit_trail': 'audit_trail',
+    'business_analysis': 'business_analysis',
+    'sales_analysis': 'business_analysis',
+    'ar_aging': 'business_analysis',
+    'ap_aging': 'business_analysis',
+    'budget_analysis': 'business_analysis',
+    'reports': 'reports',
+    'job_cost_report': 'job_costing',
+}
+
+
+def _cache_key(user_id, tenant_id):
+    return f'feature_perms:{tenant_id}:{user_id}'
+
+
+def invalidate_user_permissions(user, tenant):
+    if not user or not tenant:
+        return
+    cache.delete(_cache_key(user.pk, tenant.pk))
+
+
+def invalidate_tenant_permissions(tenant):
+    if not tenant:
+        return
+    for profile in tenant.user_profiles.select_related('user').all():
+        invalidate_user_permissions(profile.user, tenant)
+
+
+def provision_user_package_permissions(tenant, user, *, overwrite_empty=False):
+    """Grant CRUD permissions for all features included in the tenant package."""
+    from .models import UserFeaturePermission
+    from .services import is_tenant_admin_user
+
+    if not tenant or not user or not getattr(user, 'is_authenticated', False):
+        return
+    if is_tenant_admin_user(user, tenant):
+        return
+
+    allowed = tenant.enabled_feature_keys()
+    rows = list(UserFeaturePermission.objects.filter(tenant=tenant, user=user))
+    if not rows:
+        overwrite_empty = True
+    elif overwrite_empty and not any(row.can_view for row in rows if row.feature_key in allowed):
+        UserFeaturePermission.objects.filter(tenant=tenant, user=user).delete()
+        rows = []
+        overwrite_empty = True
+
+    if not overwrite_empty:
+        existing = {row.feature_key for row in rows}
+        missing = [key for key in allowed if key not in existing]
+        if missing:
+            UserFeaturePermission.objects.bulk_create([
+                UserFeaturePermission(
+                    tenant=tenant,
+                    user=user,
+                    feature_key=key,
+                    can_view=True,
+                    can_create=True,
+                    can_update=True,
+                    can_delete=True,
+                )
+                for key in missing
+            ])
+        UserFeaturePermission.objects.filter(tenant=tenant, user=user).exclude(feature_key__in=allowed).delete()
+        invalidate_user_permissions(user, tenant)
+        return
+
+    UserFeaturePermission.objects.filter(tenant=tenant, user=user).delete()
+    UserFeaturePermission.objects.bulk_create([
+        UserFeaturePermission(
+            tenant=tenant,
+            user=user,
+            feature_key=key,
+            can_view=True,
+            can_create=True,
+            can_update=True,
+            can_delete=True,
+        )
+        for key in allowed
+    ])
+    invalidate_user_permissions(user, tenant)
+
+
+def sync_tenant_package_permissions(tenant):
+    """Ensure every non-admin user has permissions for all package features."""
+    if not tenant:
+        return
+    for profile in tenant.user_profiles.select_related('user').all():
+        if profile.role == 'tenant_admin':
+            continue
+        provision_user_package_permissions(tenant, profile.user, overwrite_empty=False)
+
+
+def get_tenant_package_features(tenant):
+    """Feature keys allowed by the tenant's package (and trial status)."""
+    if not tenant:
+        return set(FEATURE_KEYS)
+    return tenant.enabled_feature_keys()
+
+
+def load_user_permissions(user, tenant):
+    from .models import UserFeaturePermission
+    from .services import is_tenant_admin_user
+
+    if not user or not getattr(user, 'is_authenticated', False) or not tenant:
+        return {}
+
+    package_features = get_tenant_package_features(tenant)
+
+    if is_tenant_admin_user(user, tenant):
+        return {
+            key: {f'can_{action}': True for action in PERM_ACTIONS}
+            for key in package_features
+        }
+
+    if not UserFeaturePermission.objects.filter(tenant=tenant, user=user).exists():
+        provision_user_package_permissions(tenant, user, overwrite_empty=True)
+
+    cached = cache.get(_cache_key(user.pk, tenant.pk))
+    if cached is not None:
+        return {key: perms for key, perms in cached.items() if key in package_features}
+
+    rows = UserFeaturePermission.objects.filter(tenant=tenant, user=user)
+    perms = {}
+    for row in rows:
+        if row.feature_key not in package_features:
+            continue
+        perms[row.feature_key] = {
+            'can_view': row.can_view,
+            'can_create': row.can_create,
+            'can_update': row.can_update,
+            'can_delete': row.can_delete,
+        }
+    cache.set(_cache_key(user.pk, tenant.pk), perms, timeout=300)
+    return perms
+
+
+def user_has_feature_permission(user, tenant, feature_key, action='view'):
+    from .services import is_tenant_admin_user
+
+    if not user or not getattr(user, 'is_authenticated', False):
+        return False
+    if feature_key not in get_tenant_package_features(tenant):
+        return False
+    if is_tenant_admin_user(user, tenant):
+        return True
+    if action not in PERM_ACTIONS:
+        action = 'view'
+    perms = load_user_permissions(user, tenant)
+    feature = perms.get(feature_key)
+    if not feature:
+        return feature_key == 'dashboard' and action == 'view'
+    return bool(feature.get(f'can_{action}', False))
+
+
+def resolve_request_action(request, url_name=''):
+    if request.method in ('GET', 'HEAD', 'OPTIONS'):
+        return 'view'
+    action = (request.POST.get('action') or '').strip().lower()
+    url_name = (url_name or '').lower()
+    if 'delete' in action or 'delete' in url_name:
+        return 'delete'
+    if action.startswith('edit_') or action.startswith('update_') or 'edit' in url_name:
+        return 'update'
+    if action.startswith('add_') or action.startswith('create_') or action in {'create', 'save'}:
+        return 'create'
+    if request.method == 'POST':
+        for key in request.POST:
+            if key.endswith('_id') and request.POST.get(key):
+                return 'update'
+        return 'create'
+    return 'view'
+
+
+def resolve_url_feature(request):
+    match = getattr(request, 'resolver_match', None)
+    if not match or not match.url_name:
+        return None
+    namespace = match.namespace or 'accounting'
+    full_name = f'{namespace}:{match.url_name}'
+    if full_name in EXEMPT_URL_NAMES:
+        return None
+    return URL_FEATURE_MAP.get(full_name)
+
+
+def features_by_group(lang=None, allowed_keys=None):
+    from .ui_i18n import get_current_language, translate
+    lang = lang or get_current_language()
+    allowed = set(allowed_keys) if allowed_keys is not None else FEATURE_KEYS
+    grouped = {group_key: [] for group_key, _label in FEATURE_GROUPS}
+    labels = {group_key: translate(f'feat.group.{group_key}', lang) for group_key, _ in FEATURE_GROUPS}
+    for key, _label, group in FEATURES:
+        if key not in allowed:
+            continue
+        grouped.setdefault(group, []).append({
+            'key': key,
+            'label': translate(f'feat.{key}', lang),
+        })
+    return grouped, labels

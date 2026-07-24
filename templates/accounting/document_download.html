@@ -1,0 +1,53 @@
+{% extends 'accounting/base.html' %}
+{% load accounting_extras %}
+
+{% block content %}
+<div class="d-flex align-items-center justify-content-between mb-4">
+    <div>
+        <h2 class="mb-1">⬇️ Download Document</h2>
+        <div class="text-muted">เลือกเอกสารที่ต้องการดาวน์โหลด</div>
+    </div>
+    <a href="{% tenant_url 'accounting:document_upload' %}" class="btn btn-outline-primary">⬆️ Upload Document</a>
+</div>
+
+<div class="card panel">
+    <div class="card-body">
+        {% if documents %}
+        <div class="table-responsive">
+            <table class="table table-hover align-middle">
+                <thead>
+                    <tr>
+                        <th>Document</th>
+                        <th class="text-end">Size</th>
+                        <th class="text-end">Action</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for document in documents %}
+                    <tr>
+                        <td>
+                            <div class="fw-semibold">{{ document.name }}</div>
+                            <small class="text-muted">Available for superuser download</small>
+                        </td>
+                        <td class="text-end">{{ document.size|filesizeformat }}</td>
+                        <td class="text-end">
+                            <a href="{% tenant_url 'accounting:document_file_download' document.name %}" class="btn btn-sm btn-primary">
+                                Download
+                            </a>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% else %}
+        <div class="text-center text-muted py-5">
+            <div class="display-6 mb-2">📄</div>
+            <div class="fw-semibold">ยังไม่มีเอกสารสำหรับดาวน์โหลด</div>
+            <div class="mb-3">อัปโหลดเอกสารก่อน แล้วรายการจะปรากฏในหน้านี้</div>
+            <a href="{% tenant_url 'accounting:document_upload' %}" class="btn btn-primary">Upload Document</a>
+        </div>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}

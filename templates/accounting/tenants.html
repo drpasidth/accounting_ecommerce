@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>จัดการ Tenants - {{ app_title }}</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+</head>
+<body>
+<div class="container mt-4">
+    <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+        <h1 class="h3 mb-0">จัดการ Tenants</h1>
+        <div class="d-flex gap-2">
+            <a href="{% url 'packages' %}" class="btn btn-outline-primary">จัดการแพ็กเกจ</a>
+            <a href="{% url 'home' %}" class="btn btn-outline-secondary">หน้าแรก</a>
+            <a href="/admin/" class="btn btn-outline-secondary">Django Admin</a>
+        </div>
+    </div>
+
+    {% if messages %}
+        {% for message in messages %}
+            <div class="alert alert-info">{{ message }}</div>
+        {% endfor %}
+    {% endif %}
+
+    <div class="card mb-4">
+        <div class="card-header bg-primary text-white">
+            <h5 class="mb-0">สร้าง Tenant ใหม่</h5>
+        </div>
+        <div class="card-body">
+            <form method="post">
+                {% csrf_token %}
+                <input type="hidden" name="action" value="create">
+                <div class="row">
+                    <div class="col-md-3 mb-3">
+                        <label class="form-label">Slug (URL identifier)</label>
+                        <input type="text" name="slug" class="form-control" required placeholder="เช่น: company1">
+                        <small class="text-muted">ใช้ใน URL เช่น /company1/</small>
+                    </div>
+                    <div class="col-md-4 mb-3">
+                        <label class="form-label">ชื่อบริษัท/องค์กร</label>
+                        <input type="text" name="name" class="form-control" required placeholder="เช่น: ABC Company Limited">
+                    </div>
+                    <div class="col-md-3 mb-3">
+                        <label class="form-label">แพ็กเกจ</label>
+                        <select name="package_id" class="form-select" required>
+                            {% for pkg in packages %}
+                            <option value="{{ pkg.id }}" {% if pkg.code == 'starter' %}selected{% endif %}>
+                                {{ pkg.name }}{% if pkg.trial_days %} (ฟรี {{ pkg.trial_days }} วัน){% endif %}
+                            </option>
+                            {% empty %}
+                            <option value="">-- รัน migration ก่อน --</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="col-md-2 mb-3">
+                        <label class="form-label">&nbsp;</label>
+                        <button type="submit" class="btn btn-primary w-100">สร้าง</button>
+                    </div>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <div class="card mb-4">
+        <div class="card-header bg-info text-white">
+            <h5 class="mb-0">กำหนด User ให้ Tenant</h5>
+        </div>
+        <div class="card-body">
+            <form method="post">
+                {% csrf_token %}
+                <input type="hidden" name="action" value="assign_user">
+                <div class="row">
+                    <div class="col-md-5 mb-3">
+                        <label class="form-label">User</label>
+                        <select name="user_id" class="form-control" required>
+                            <option value="">-- เลือก User --</option>
+                            {% for user in users %}
+                                <option value="{{ user.id }}">{{ user.username }}{% if user.is_superuser %} (Superuser){% endif %}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="col-md-5 mb-3">
+                        <label class="form-label">Tenant</label>
+                        <select name="tenant_id" class="form-control" required>
+                            <option value="">-- เลือก Tenant --</option>
+                            {% for tenant in tenants %}
+                                <option value="{{ tenant.id }}">{{ tenant.name }} ({{ tenant.slug }})</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="col-md-2 mb-3">
+                        <label class="form-label">&nbsp;</label>
+                        <button type="submit" class="btn btn-info w-100">กำหนด</button>
+                    </div>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <div class="card mb-4">
+        <div class="card-header">
+            <h5 class="mb-0">รายการ Tenants ทั้งหมด</h5>
+        </div>
+        <div class="card-body">
+            {% if tenants %}
+            <div class="table-responsive">
+            <table class="table table-hover align-middle">
+                <thead>
+                    <tr>
+                        <th>Slug</th>
+                        <th>ชื่อ</th>
+                        <th>แพ็กเกจ</th>
+                        <th>สถานะ</th>
+                        <th>Users</th>
+                        <th>สร้างเมื่อ</th>
+                        <th>การจัดการ</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for tenant in tenants %}
+                    <tr>
+                        <td><code>{{ tenant.slug }}</code></td>
+                        <td>{{ tenant.name }}</td>
+                        <td style="min-width:220px;">
+                            <form method="post" class="d-flex flex-column gap-1">
+                                {% csrf_token %}
+                                <input type="hidden" name="action" value="set_package">
+                                <input type="hidden" name="tenant_id" value="{{ tenant.id }}">
+                                <select name="package_id" class="form-select form-select-sm">
+                                    {% for pkg in packages %}
+                                    <option value="{{ pkg.id }}" {% if tenant.package_id == pkg.id %}selected{% endif %}>{{ pkg.name }}</option>
+                                    {% endfor %}
+                                </select>
+                                {% if tenant.trial_ends_at %}
+                                <small class="text-muted">ทดลองถึง {{ tenant.trial_ends_at|date:"d/m/Y" }}{% if not tenant.is_package_entitled %} <span class="text-danger">หมดอายุ</span>{% endif %}</small>
+                                {% endif %}
+                                <label class="form-check small mb-0">
+                                    <input type="checkbox" class="form-check-input" name="reset_trial"> รีเซ็ตช่วงทดลองใช้
+                                </label>
+                                <button type="submit" class="btn btn-sm btn-outline-primary">บันทึกแพ็กเกจ</button>
+                            </form>
+                        </td>
+                        <td>
+                            {% if tenant.is_active %}
+                                <span class="badge bg-success">ใช้งาน</span>
+                            {% else %}
+                                <span class="badge bg-secondary">ปิดใช้งาน</span>
+                            {% endif %}
+                        </td>
+                        <td>
+                            {% for profile in tenant.user_profiles.all %}
+                                <span class="badge bg-secondary">{{ profile.user.username }}</span>
+                            {% empty %}
+                                <span class="text-muted">-</span>
+                            {% endfor %}
+                        </td>
+                        <td>{{ tenant.created_at|date:"d/m/Y H:i" }}</td>
+                        <td class="text-nowrap">
+                            {% if tenant.is_active %}
+                            <form method="post" class="d-inline">
+                                {% csrf_token %}
+                                <input type="hidden" name="action" value="deactivate">
+                                <input type="hidden" name="tenant_id" value="{{ tenant.id }}">
+                                <button type="submit" class="btn btn-sm btn-outline-secondary">ปิด</button>
+                            </form>
+                            {% else %}
+                            <form method="post" class="d-inline">
+                                {% csrf_token %}
+                                <input type="hidden" name="action" value="activate">
+                                <input type="hidden" name="tenant_id" value="{{ tenant.id }}">
+                                <button type="submit" class="btn btn-sm btn-success">เปิด</button>
+                            </form>
+                            {% endif %}
+                            <form method="post" class="d-inline" onsubmit="return confirm('ยืนยันลบ Tenant {{ tenant.name }}?\n\nข้อมูลทั้งหมดของ Tenant นี้ (ใบแจ้งหนี้, สมุดรายวัน, ลูกค้า ฯลฯ) จะถูกลบถาวร')">
+                                {% csrf_token %}
+                                <input type="hidden" name="action" value="delete">
+                                <input type="hidden" name="tenant_id" value="{{ tenant.id }}">
+                                <button type="submit" class="btn btn-sm btn-danger">ลบ</button>
+                            </form>
+                            <a href="/{{ tenant.slug }}/" class="btn btn-sm btn-outline-primary">เข้าใช้งาน</a>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+            </div>
+            {% else %}
+            <p class="text-muted mb-0">ยังไม่มี Tenant กรุณาสร้าง Tenant ใหม่</p>
+            {% endif %}
+        </div>
+    </div>
+
+    <div class="card mb-4">
+        <div class="card-header">
+            <h5 class="mb-0">รายการ Users ทั้งหมด</h5>
+        </div>
+        <div class="card-body">
+            {% if users %}
+            <table class="table table-hover">
+                <thead>
+                    <tr>
+                        <th>Username</th>
+                        <th>Tenant</th>
+                        <th>การจัดการ</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for user in users %}
+                    <tr>
+                        <td>{{ user.username }}{% if user.is_superuser %} <span class="badge bg-warning">Superuser</span>{% endif %}</td>
+                        <td>
+                            {% if user.profile.tenant %}
+                                <span class="badge bg-primary">{{ user.profile.tenant.name }}</span>
+                            {% else %}
+                                <span class="text-muted">ยังไม่กำหนด</span>
+                            {% endif %}
+                        </td>
+                        <td>
+                            {% if user.profile.tenant %}
+                            <form method="post" class="d-inline" onsubmit="return confirm('ยืนยันลบ Tenant ของ {{ user.username }}?')">
+                                {% csrf_token %}
+                                <input type="hidden" name="action" value="remove_user">
+                                <input type="hidden" name="user_id" value="{{ user.id }}">
+                                <button type="submit" class="btn btn-sm btn-danger">ลบ Tenant</button>
+                            </form>
+                            {% endif %}
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+            {% else %}
+            <p class="text-muted mb-0">ยังไม่มี User</p>
+            {% endif %}
+        </div>
+    </div>
+</div>
+</body>
+</html>

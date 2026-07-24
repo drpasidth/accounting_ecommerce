@@ -1,0 +1,458 @@
+"""Public trial signup for Starter package (email + Google)."""
+
+import json
+import re
+import urllib.error
+import urllib.request
+from datetime import date
+
+from django.conf import settings
+from django.contrib.auth import authenticate, login as auth_login, get_user_model
+from django.contrib.auth.password_validation import validate_password
+from django.core.exceptions import ValidationError
+from django.db import transaction
+from django.http import HttpResponseRedirect, JsonResponse
+from django.shortcuts import render
+from django.utils.text import slugify
+from django.views.decorators.csrf import csrf_exempt
+from django.views.decorators.http import require_GET, require_http_methods, require_POST
+
+from .models import CompanySetting, FiscalYear, Package, Tenant, UserProfile
+from .views import seed_default_accounts
+
+User = get_user_model()
+
+
+def _unique_tenant_slug(email):
+    local = (email or '').split('@')[0]
+    base = slugify(local)[:24].replace('-', '') or 'trial'
+    base = re.sub(r'[^a-z0-9]', '', base.lower()) or 'trial'
+    slug = base
+    n = 1
+    while Tenant.objects.filter(slug=slug).exists():
+        slug = f'{base}{n}'
+        n += 1
+    return slug
+
+
+def _unique_username(email):
+    base = (email or '').strip().lower()
+    if not base:
+        base = 'user'
+    username = base[:140]
+    n = 1
+    while User.objects.filter(username=username).exists():
+        suffix = f'_{n}'
+        username = f'{base[:140 - len(suffix)]}{suffix}'
+        n += 1
+    return username
+
+
+def _starter_package():
+    starter = Package.objects.filter(code=Package.CODE_STARTER, is_active=True).first()
+    if starter is None:
+        starter = Package.objects.filter(code=Package.CODE_STARTER).first()
+    return starter
+
+
+def _create_trial_account(*, email, phone='', password=None, first_name='', google_sub=''):
+    """Create user + Starter tenant. Returns (user, tenant, starter)."""
+    starter = _starter_package()
+    if starter is None:
+        raise RuntimeError('ยังไม่มีแพ็กเกจ Starter ในระบบ')
+
+    username = _unique_username(email)
+    user = User(username=username, email=email, first_name=(first_name or '')[:150])
+    if password:
+        user.set_password(password)
+    else:
+        user.set_unusable_password()
+    user.save()
+
+    slug = _unique_tenant_slug(email)
+    display = first_name.strip() if first_name else email.split('@')[0]
+    tenant = Tenant(slug=slug, name=f'บริษัทของ {display}', is_active=True)
+    tenant.apply_package(starter, start_trial=True)
+    tenant.save()
+    seed_default_accounts(tenant)
+
+    today = date.today()
+    FiscalYear.objects.create(
+        tenant=tenant,
+        year_label=str(today.year + 543),
+        start_date=date(today.year, 1, 1),
+        end_date=date(today.year, 12, 31),
+        is_active=True,
+    )
+    CompanySetting.objects.get_or_create(
+        tenant=tenant,
+        defaults={
+            'company_name': tenant.name,
+            'email': email,
+            'phone': phone,
+            'business_type': '',
+        },
+    )
+    UserProfile.objects.create(
+        user=user,
+        tenant=tenant,
+        role='tenant_admin',
+        phone=phone or '',
+        google_sub=google_sub or '',
+        onboarding_completed=bool(password),  # email=True; Google=False → /register/complete/
+    )
+    return user, tenant, starter
+
+
+def _login_trial_user(request, user, tenant):
+    # Required when user has no backend attribute (Google / unusable password)
+    auth_login(request, user, backend='django.contrib.auth.backends.ModelBackend')
+    fy_id = FiscalYear.objects.filter(tenant=tenant, is_active=True).values_list('pk', flat=True).first()
+    if fy_id:
+        request.session['fiscal_year_id'] = fy_id
+
+
+def _fetch_google_userinfo(access_token):
+    req = urllib.request.Request(
+        'https://www.googleapis.com/oauth2/v3/userinfo',
+        headers={'Authorization': f'Bearer {access_token}'},
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=12) as resp:
+            return json.loads(resp.read().decode('utf-8'))
+    except urllib.error.HTTPError as exc:
+        body = exc.read().decode('utf-8', errors='ignore')
+        raise ValueError(f'Google userinfo failed ({exc.code}): {body[:200]}') from exc
+
+
+def _verify_google_id_token(credential):
+    """Verify Google ID token. Prefers google-auth; falls back to tokeninfo API."""
+    client_id = getattr(settings, 'GOOGLE_CLIENT_ID', '') or ''
+    if not client_id:
+        raise ValueError('ยังไม่ได้ตั้งค่า GOOGLE_CLIENT_ID')
+
+    # 1) google-auth (if installed in this venv)
+    try:
+        from google.oauth2 import id_token
+        from google.auth.transport import requests as google_requests
+        return id_token.verify_oauth2_token(
+            credential,
+            google_requests.Request(),
+            client_id,
+        )
+    except ImportError:
+        pass
+    except Exception:
+        # fall through to tokeninfo
+        pass
+
+    # 2) Google tokeninfo endpoint (no extra packages required)
+    url = 'https://oauth2.googleapis.com/tokeninfo?id_token=' + urllib.request.quote(credential)
+    try:
+        with urllib.request.urlopen(url, timeout=12) as resp:
+            payload = json.loads(resp.read().decode('utf-8'))
+    except urllib.error.HTTPError as exc:
+        body = exc.read().decode('utf-8', errors='ignore')
+        raise ValueError(f'ยืนยัน id_token ไม่สำเร็จ ({exc.code}): {body[:200]}') from exc
+
+    audience = payload.get('aud') or payload.get('azp')
+    if audience != client_id:
+        raise ValueError('Google Client ID ไม่ตรงกับโทเค็น')
+    return payload
+
+
+def _wants_json(request):
+    if request.headers.get('X-Requested-With') == 'XMLHttpRequest':
+        return True
+    accept = (request.headers.get('Accept') or '').lower()
+    return 'application/json' in accept and 'text/html' not in accept
+
+
+def _google_response(request, *, ok, redirect_url='', error='', message='', extra=None, status=200):
+    payload = {'ok': ok, 'redirect': redirect_url, 'message': message, 'error': error}
+    if extra:
+        payload.update(extra)
+    if _wants_json(request):
+        return JsonResponse(payload, status=status if not ok else 200)
+    if ok and redirect_url:
+        return HttpResponseRedirect(redirect_url)
+    # Browser redirect flow failure — show simple HTML error page
+    return render(request, 'accounting/google_auth_result.html', {
+        'ok': False,
+        'error': error or 'สมัครด้วย Google ไม่สำเร็จ',
+        'home_url': '/',
+        'login_url': '/login/',
+    }, status=status)
+
+
+@require_POST
+def register_trial_view(request):
+    """Create trial user + Starter tenant from homepage modal."""
+    if request.user.is_authenticated:
+        return JsonResponse({'ok': False, 'error': 'คุณเข้าสู่ระบบอยู่แล้ว'}, status=400)
+
+    email = (request.POST.get('email') or '').strip().lower()
+    phone = (request.POST.get('phone') or '').strip()
+    password = request.POST.get('password') or ''
+
+    errors = {}
+    if not email or '@' not in email:
+        errors['email'] = 'กรุณากรอกอีเมลให้ถูกต้อง'
+    elif User.objects.filter(email__iexact=email).exists() or User.objects.filter(username__iexact=email).exists():
+        errors['email'] = 'อีเมลนี้ถูกใช้งานแล้ว'
+    if not phone or len(re.sub(r'\D', '', phone)) < 9:
+        errors['phone'] = 'กรุณากรอกเบอร์โทรอย่างน้อย 9 หลัก'
+    if len(password) < 8:
+        errors['password'] = 'รหัสผ่านต้องมีอย่างน้อย 8 ตัวอักษร'
+    else:
+        try:
+            validate_password(password)
+        except ValidationError as exc:
+            errors['password'] = ' '.join(exc.messages)
+
+    if errors:
+        return JsonResponse({'ok': False, 'errors': errors}, status=400)
+
+    try:
+        with transaction.atomic():
+            user, tenant, starter = _create_trial_account(
+                email=email,
+                phone=phone,
+                password=password,
+            )
+    except Exception as exc:
+        return JsonResponse({'ok': False, 'error': f'สมัครไม่สำเร็จ: {exc}'}, status=500)
+
+    auth_user = authenticate(request, username=user.username, password=password)
+    if auth_user is not None:
+        _login_trial_user(request, auth_user, tenant)
+    else:
+        _login_trial_user(request, user, tenant)
+
+    return JsonResponse({
+        'ok': True,
+        'redirect': f'/{tenant.slug}/',
+        'message': f'สมัครสำเร็จ — ทดลองใช้ {starter.name} ฟรี {starter.trial_days or 90} วัน',
+    })
+
+
+@require_GET
+def google_oauth_callback_view(request):
+    """Landing page after Google OAuth redirect — reads token from URL hash and POSTs to register_google."""
+    redirect_uri = getattr(settings, 'GOOGLE_REDIRECT_URI', '') or request.build_absolute_uri('/register/google/callback/')
+    return render(request, 'accounting/google_oauth_callback.html', {
+        'google_redirect_uri': redirect_uri,
+    })
+
+
+@csrf_exempt
+@require_http_methods(['POST'])
+def register_google_view(request):
+    """Sign up / log in with Google.
+
+    Supports:
+    - GIS redirect mode: Google POSTs `credential` (ID token) to this URL (no CSRF)
+    - AJAX popup/token mode: `credential` or `access_token` + X-Requested-With
+    """
+    if request.user.is_authenticated:
+        profile = getattr(request.user, 'profile', None)
+        tenant = getattr(profile, 'tenant', None) if profile else None
+        if tenant and tenant.is_active:
+            return _google_response(request, ok=True, redirect_url=f'/{tenant.slug}/', message='เข้าสู่ระบบอยู่แล้ว')
+        return _google_response(request, ok=False, error='คุณเข้าสู่ระบบอยู่แล้ว', status=400)
+
+    client_id = getattr(settings, 'GOOGLE_CLIENT_ID', '') or ''
+    if not client_id:
+        return _google_response(
+            request, ok=False, error='ยังไม่ได้ตั้งค่า Google Sign-In (GOOGLE_CLIENT_ID)', status=503,
+        )
+
+    credential = (request.POST.get('credential') or '').strip()
+    access_token = (request.POST.get('access_token') or '').strip()
+    phone = (request.POST.get('phone') or '').strip()
+    # GIS redirect may also send g_csrf_token — ignore; we verify ID token instead
+
+    try:
+        payload = None
+        if credential:
+            try:
+                payload = _verify_google_id_token(credential)
+            except Exception as cred_exc:
+                # Fall back to access_token if ID token verify fails
+                if not access_token:
+                    raise cred_exc
+        if payload is None and access_token:
+            payload = _fetch_google_userinfo(access_token)
+        if payload is None:
+            return _google_response(request, ok=False, error='ไม่พบข้อมูลจาก Google', status=400)
+
+        email = (payload.get('email') or '').strip().lower()
+        email_verified = payload.get('email_verified', True) in (True, 'true', 'True', 1, '1')
+        first_name = (payload.get('name') or payload.get('given_name') or '').strip()
+        google_sub = (payload.get('sub') or '').strip()
+        picture = payload.get('picture') or ''
+    except Exception as exc:
+        return _google_response(request, ok=False, error=f'ยืนยัน Google ไม่สำเร็จ: {exc}', status=400)
+
+    if not email or not email_verified:
+        return _google_response(request, ok=False, error='ต้องใช้อีเมล Google ที่ยืนยันแล้ว', status=400)
+
+    # Existing user: link + login
+    user = None
+    if google_sub:
+        profile = UserProfile.objects.select_related('user', 'tenant').filter(google_sub=google_sub).first()
+        if profile:
+            user = profile.user
+    if user is None:
+        user = User.objects.filter(email__iexact=email).first()
+
+    google_extra = {'google': {'email': email, 'name': first_name, 'picture': picture, 'sub': google_sub}}
+
+    if user is not None:
+        try:
+            profile, _ = UserProfile.objects.get_or_create(user=user)
+            if google_sub and not profile.google_sub:
+                profile.google_sub = google_sub
+                profile.save(update_fields=['google_sub'])
+            if phone and not profile.phone:
+                profile.phone = phone
+                profile.save(update_fields=['phone'])
+            tenant = profile.tenant
+            if not tenant or not tenant.is_active:
+                return _google_response(
+                    request, ok=False, error='บัญชีนี้ยังไม่ได้ผูก Tenant ที่ใช้งานได้', status=400,
+                )
+            _login_trial_user(request, user, tenant)
+        except Exception as exc:
+            return _google_response(
+                request, ok=False, error=f'เข้าสู่ระบบด้วย Google ไม่สำเร็จ: {exc}', status=500,
+            )
+        return _google_response(
+            request,
+            ok=True,
+            redirect_url=(f'/{tenant.slug}/' if profile.onboarding_completed else '/register/complete/'),
+            message='เข้าสู่ระบบด้วย Google สำเร็จ',
+            extra=google_extra,
+        )
+
+    try:
+        with transaction.atomic():
+            user, tenant, starter = _create_trial_account(
+                email=email,
+                phone=phone,
+                password=None,
+                first_name=first_name,
+                google_sub=google_sub,
+            )
+        _login_trial_user(request, user, tenant)
+    except Exception as exc:
+        return _google_response(
+            request, ok=False, error=f'สมัครด้วย Google ไม่สำเร็จ: {exc}', status=500,
+        )
+
+    return _google_response(
+        request,
+        ok=True,
+        redirect_url='/register/complete/',
+        message=f'สมัครสำเร็จด้วย Google — ทดลองใช้ {starter.name} ฟรี {starter.trial_days or 90} วัน',
+        extra=google_extra,
+    )
+
+
+@require_http_methods(['GET', 'POST'])
+def complete_registration_view(request):
+    """Post-signup onboarding: applicant + business info (FlowAccount-style)."""
+    if not request.user.is_authenticated:
+        return HttpResponseRedirect('/login/')
+
+    try:
+        profile = request.user.profile
+    except UserProfile.DoesNotExist:
+        return HttpResponseRedirect('/')
+
+    tenant = profile.tenant
+    if not tenant or not tenant.is_active:
+        return HttpResponseRedirect('/')
+
+    if profile.onboarding_completed and request.method == 'GET':
+        return HttpResponseRedirect(f'/{tenant.slug}/')
+
+    company, _ = CompanySetting.objects.get_or_create(
+        tenant=tenant,
+        defaults={
+            'company_name': tenant.name,
+            'email': request.user.email or '',
+            'business_type': '',
+        },
+    )
+
+    # Prefill: split Google display name into first / last when last_name empty
+    first_name = (request.user.first_name or '').strip()
+    last_name = (request.user.last_name or '').strip()
+    if first_name and not last_name and ' ' in first_name:
+        parts = first_name.split(None, 1)
+        first_name, last_name = parts[0], parts[1]
+
+    errors = {}
+    if request.method == 'POST':
+        first_name = (request.POST.get('first_name') or '').strip()
+        last_name = (request.POST.get('last_name') or '').strip()
+        phone = (request.POST.get('phone') or '').strip()
+        applicant_role = (request.POST.get('applicant_role') or '').strip()
+        business_name = (request.POST.get('business_name') or '').strip()
+        business_phone = (request.POST.get('business_phone') or '').strip()
+        business_type = (request.POST.get('business_type') or '').strip()
+
+        valid_roles = {c[0] for c in UserProfile.APPLICANT_ROLE_CHOICES}
+        valid_types = {c[0] for c in CompanySetting.BUSINESS_TYPE_CHOICES}
+
+        if not first_name:
+            errors['first_name'] = 'กรุณากรอกชื่อ'
+        if not last_name:
+            errors['last_name'] = 'กรุณากรอกนามสกุล'
+        if not phone or len(re.sub(r'\D', '', phone)) < 9:
+            errors['phone'] = 'กรุณากรอกเบอร์โทรอย่างน้อย 9 หลัก'
+        if applicant_role not in valid_roles:
+            errors['applicant_role'] = 'กรุณาเลือกบทบาทในบริษัท'
+        if not business_name:
+            errors['business_name'] = 'กรุณากรอกชื่อธุรกิจ'
+        if business_type not in valid_types:
+            errors['business_type'] = 'กรุณาระบุประเภทธุรกิจ'
+
+        if not errors:
+            user = request.user
+            user.first_name = first_name[:150]
+            user.last_name = last_name[:150]
+            user.save(update_fields=['first_name', 'last_name'])
+
+            profile.phone = phone
+            profile.applicant_role = applicant_role
+            profile.onboarding_completed = True
+            profile.save(update_fields=['phone', 'applicant_role', 'onboarding_completed'])
+
+            tenant.name = business_name[:200]
+            tenant.save(update_fields=['name'])
+
+            company.company_name = business_name
+            company.phone = business_phone or phone
+            company.business_type = business_type
+            if not company.email and user.email:
+                company.email = user.email
+            company.save()
+
+            _login_trial_user(request, user, tenant)
+            return HttpResponseRedirect(f'/{tenant.slug}/')
+
+    return render(request, 'accounting/complete_profile.html', {
+        'tenant': tenant,
+        'errors': errors,
+        'first_name': first_name if request.method == 'POST' else (first_name or request.user.first_name or ''),
+        'last_name': last_name if request.method == 'POST' else (last_name or request.user.last_name or ''),
+        'phone': request.POST.get('phone', profile.phone or '') if request.method == 'POST' else (profile.phone or ''),
+        'applicant_role': request.POST.get('applicant_role', profile.applicant_role or '') if request.method == 'POST' else (profile.applicant_role or ''),
+        'business_name': request.POST.get('business_name', company.company_name or tenant.name or '') if request.method == 'POST' else (company.company_name or tenant.name or ''),
+        'business_phone': request.POST.get('business_phone', company.phone or '') if request.method == 'POST' else (company.phone or ''),
+        'business_type': request.POST.get('business_type', company.business_type or '') if request.method == 'POST' else (company.business_type or ''),
+        'applicant_roles': UserProfile.APPLICANT_ROLE_CHOICES,
+        'business_types': CompanySetting.BUSINESS_TYPE_CHOICES,
+    })

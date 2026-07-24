@@ -1,0 +1,345 @@
+{% extends 'accounting/base.html' %}
+{% load accounting_extras %}
+
+{% block content %}
+
+<div class="d-flex justify-content-between align-items-start mb-3 flex-wrap gap-2">
+
+    <div>
+
+        <h1 class="mb-1">{% ui "user_mgmt.title" %}</h1>
+
+        <div class="text-muted small">{% ui "user_mgmt.subtitle" %}</div>
+
+    </div>
+
+</div>
+
+
+
+<div class="row g-3">
+
+    <div class="col-lg-4">
+
+        <div class="panel p-3">
+
+            <h5 class="mb-3">{% ui "user_mgmt.add_user" %}</h5>
+
+            <form method="post">
+
+                {% csrf_token %}
+
+                <input type="hidden" name="action" value="create_user">
+
+                <div class="mb-2">
+
+                    <label class="form-label small">{% ui "user_mgmt.username" %}</label>
+
+                    <input type="text" name="username" class="form-control form-control-sm" required>
+
+                </div>
+
+                <div class="mb-2">
+
+                    <label class="form-label small">{% ui "user_mgmt.password" %}</label>
+
+                    <input type="password" name="password" class="form-control form-control-sm" required>
+
+                </div>
+
+                <div class="mb-2">
+
+                    <label class="form-label small">{% ui "user_mgmt.first_name" %}</label>
+
+                    <input type="text" name="first_name" class="form-control form-control-sm">
+
+                </div>
+
+                <div class="mb-2">
+
+                    <label class="form-label small">{% ui "user_mgmt.email" %}</label>
+
+                    <input type="email" name="email" class="form-control form-control-sm">
+
+                </div>
+
+                <div class="mb-3">
+
+                    <label class="form-label small">{% ui "user_mgmt.role" %}</label>
+
+                    <select name="role" class="form-select form-select-sm" id="createRoleSelect">
+
+                        <option value="user">{% ui "user_mgmt.role_user" %}</option>
+
+                        <option value="tenant_admin">{% ui "user_mgmt.role_admin" %}</option>
+
+                    </select>
+
+                </div>
+
+                <div id="createPermMatrix" class="mb-3">
+
+                    <div class="small fw-semibold mb-2">{% ui "perm.default_title" %}</div>
+
+                    {% include 'accounting/_permission_matrix.html' with prefix='create' permissions=create_permissions %}
+
+                </div>
+
+                <button type="submit" class="btn btn-primary btn-sm w-100">{% ui "user_mgmt.create_btn" %}</button>
+
+            </form>
+
+        </div>
+
+
+
+        <div class="panel p-3 mt-3">
+
+            <h5 class="mb-3">{% ui "user_mgmt.tenant_users" %}</h5>
+
+            <div class="list-group list-group-flush">
+
+                {% for row in user_rows %}
+
+                <a href="?edit={{ row.profile.id }}" class="list-group-item list-group-item-action d-flex justify-content-between align-items-center {% if edit_profile_id == row.profile.id|stringformat:'s' %}active{% endif %}">
+
+                    <div>
+
+                        <div class="fw-semibold">{{ row.user.username }}</div>
+
+                        <small class="{% if edit_profile_id == row.profile.id|stringformat:'s' %}text-white-50{% else %}text-muted{% endif %}">
+
+                            {% if row.profile.role == 'tenant_admin' %}{% ui "user_mgmt.role_admin" %}{% else %}{% ui "user_mgmt.role_user" %}{% endif %}{% if not row.user.is_active %} · {% ui "user_mgmt.inactive" %}{% endif %}
+
+                        </small>
+
+                    </div>
+
+                    {% if row.is_admin %}<span class="badge bg-warning text-dark">Admin</span>{% endif %}
+
+                </a>
+
+                {% empty %}
+
+                <div class="text-muted small">{% ui "user_mgmt.no_users" %}</div>
+
+                {% endfor %}
+
+            </div>
+
+        </div>
+
+    </div>
+
+
+
+    <div class="col-lg-8">
+
+        {% if edit_profile_id %}
+
+            {% for row in user_rows %}
+
+                {% if row.profile.id|stringformat:'s' == edit_profile_id %}
+
+                <div class="panel p-3">
+
+                    <h5 class="mb-3">{% ui "user_mgmt.edit" %} {{ row.user.username }}</h5>
+
+                    <form method="post">
+
+                        {% csrf_token %}
+
+                        <input type="hidden" name="action" value="update_user">
+
+                        <input type="hidden" name="profile_id" value="{{ row.profile.id }}">
+
+                        <div class="row g-2 mb-3">
+
+                            <div class="col-md-4">
+
+                                <label class="form-label small">{% ui "user_mgmt.first_name" %}</label>
+
+                                <input type="text" name="first_name" class="form-control form-control-sm" value="{{ row.user.first_name }}">
+
+                            </div>
+
+                            <div class="col-md-4">
+
+                                <label class="form-label small">{% ui "user_mgmt.email" %}</label>
+
+                                <input type="email" name="email" class="form-control form-control-sm" value="{{ row.user.email }}">
+
+                            </div>
+
+                            <div class="col-md-4">
+
+                                <label class="form-label small">{% ui "user_mgmt.role" %}</label>
+
+                                <select name="role" class="form-select form-select-sm edit-role-select">
+
+                                    <option value="user" {% if row.profile.role == 'user' %}selected{% endif %}>{% ui "user_mgmt.role_user" %}</option>
+
+                                    <option value="tenant_admin" {% if row.profile.role == 'tenant_admin' %}selected{% endif %}>{% ui "user_mgmt.role_admin" %}</option>
+
+                                </select>
+
+                            </div>
+
+                            <div class="col-md-6">
+
+                                <label class="form-label small">{% ui "user_mgmt.new_password" %}</label>
+
+                                <input type="password" name="password" class="form-control form-control-sm">
+
+                            </div>
+
+                            <div class="col-md-6 d-flex align-items-end">
+
+                                <div class="form-check mb-2">
+
+                                    <input class="form-check-input" type="checkbox" name="is_active" id="isActive{{ row.profile.id }}" {% if row.user.is_active %}checked{% endif %}>
+
+                                    <label class="form-check-label small" for="isActive{{ row.profile.id }}">{% ui "user_mgmt.is_active" %}</label>
+
+                                </div>
+
+                            </div>
+
+                        </div>
+
+
+
+                        <div class="edit-perm-matrix {% if row.is_admin %}d-none{% endif %}">
+
+                            <div class="d-flex justify-content-between align-items-center mb-2">
+
+                                <div class="fw-semibold">{% ui "perm.crud_title" %}</div>
+
+                                <div class="btn-group btn-group-sm">
+
+                                    <button type="button" class="btn btn-outline-secondary" onclick="permSelectAll(this, true)">{% ui "perm.select_all" %}</button>
+
+                                    <button type="button" class="btn btn-outline-secondary" onclick="permSelectAll(this, false)">{% ui "perm.clear_all" %}</button>
+
+                                </div>
+
+                            </div>
+
+                            {% include 'accounting/_permission_matrix.html' with prefix='edit' permissions=row.permissions %}
+
+                        </div>
+
+                        {% if row.is_admin %}
+
+                        <div class="alert alert-info small edit-admin-note">{% ui "perm.admin_note" %}</div>
+
+                        {% endif %}
+
+
+
+                        <div class="d-flex gap-2 mt-3">
+
+                            <button type="submit" class="btn btn-primary btn-sm">{% ui "user_mgmt.save" %}</button>
+
+                            {% if row.user.id != request.user.id %}
+
+                            <button type="submit" name="action" value="delete_user" class="btn btn-outline-danger btn-sm" onclick="return confirm('{% ui "user_mgmt.delete_confirm" %} {{ row.user.username }}?')">{% ui "user_mgmt.delete" %}</button>
+
+                            {% endif %}
+
+                        </div>
+
+                    </form>
+
+                </div>
+
+                {% endif %}
+
+            {% endfor %}
+
+        {% else %}
+
+        <div class="panel p-3">
+
+            <h5 class="mb-2">{% ui "user_mgmt.help_title" %}</h5>
+
+            <ul class="small text-muted mb-0">
+
+                <li><strong>{% ui "user_mgmt.help_view" %}</strong></li>
+
+                <li><strong>{% ui "user_mgmt.help_create" %}</strong></li>
+
+                <li><strong>{% ui "user_mgmt.help_update" %}</strong></li>
+
+                <li><strong>{% ui "user_mgmt.help_delete" %}</strong></li>
+
+                <li>{% ui "user_mgmt.help_default" %}</li>
+
+                <li>{% ui "user_mgmt.help_admin" %}</li>
+
+            </ul>
+
+        </div>
+
+        {% endif %}
+
+    </div>
+
+</div>
+
+
+
+<script>
+
+(function () {
+
+    const createRole = document.getElementById('createRoleSelect');
+
+    const createMatrix = document.getElementById('createPermMatrix');
+
+    if (createRole && createMatrix) {
+
+        createRole.addEventListener('change', function () {
+
+            createMatrix.classList.toggle('d-none', this.value === 'tenant_admin');
+
+        });
+
+    }
+
+    document.querySelectorAll('.edit-role-select').forEach(function (sel) {
+
+        sel.addEventListener('change', function () {
+
+            const form = this.closest('form');
+
+            const matrix = form.querySelector('.edit-perm-matrix');
+
+            const note = form.querySelector('.edit-admin-note');
+
+            const isAdmin = this.value === 'tenant_admin';
+
+            if (matrix) matrix.classList.toggle('d-none', isAdmin);
+
+            if (note) note.classList.toggle('d-none', !isAdmin);
+
+        });
+
+    });
+
+})();
+
+function permSelectAll(btn, checked) {
+
+    const table = btn.closest('form, .panel').querySelector('table');
+
+    if (!table) return;
+
+    table.querySelectorAll('input[type=checkbox]').forEach(function (cb) { cb.checked = checked; });
+
+}
+
+</script>
+
+{% endblock %}
+

@@ -1,0 +1,1362 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>คู่มือการใช้งาน Managerial Accounting Django</title>
+    <style>
+        :root {
+            --primary: #17385d;
+            --accent: #f5b82e;
+            --muted: #64748b;
+            --border: #dbe4ef;
+            --bg: #f4f7fb;
+            --card: #ffffff;
+        }
+
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            margin: 0;
+            font-family: "Segoe UI", Tahoma, Arial, sans-serif;
+            line-height: 1.65;
+            color: #1f2937;
+            background: var(--bg);
+        }
+
+        header {
+            background: linear-gradient(135deg, var(--primary), #245d93);
+            color: #fff;
+            padding: 3rem 2rem;
+        }
+
+        header h1 {
+            margin: 0 0 .75rem;
+            font-size: clamp(2rem, 4vw, 3.25rem);
+        }
+
+        header p {
+            max-width: 920px;
+            margin: 0;
+            color: rgba(255, 255, 255, .9);
+            font-size: 1.08rem;
+        }
+
+        header code {
+            color: #17385d;
+            background: rgba(255, 255, 255, .92);
+            border-color: rgba(255, 255, 255, .45);
+        }
+
+        .layout {
+            display: grid;
+            grid-template-columns: 280px minmax(0, 1fr);
+            gap: 1.5rem;
+            max-width: 1360px;
+            margin: 0 auto;
+            padding: 1.5rem;
+        }
+
+        nav {
+            align-self: start;
+            position: sticky;
+            top: 1rem;
+            background: var(--card);
+            border: 1px solid var(--border);
+            border-radius: 1rem;
+            padding: 1rem;
+            box-shadow: 0 2px 14px rgba(15, 23, 42, .06);
+        }
+
+        nav h2 {
+            margin: 0 0 .75rem;
+            color: var(--primary);
+            font-size: 1rem;
+        }
+
+        nav a {
+            display: block;
+            padding: .42rem .5rem;
+            color: #1f4d7a;
+            text-decoration: none;
+            border-radius: .5rem;
+            font-size: .95rem;
+        }
+
+        nav a:hover {
+            background: #eef6ff;
+        }
+
+        main {
+            min-width: 0;
+        }
+
+        section {
+            background: var(--card);
+            border: 1px solid var(--border);
+            border-radius: 1rem;
+            padding: 1.5rem;
+            margin-bottom: 1.25rem;
+            box-shadow: 0 2px 14px rgba(15, 23, 42, .06);
+        }
+
+        h2 {
+            margin: 0 0 1rem;
+            color: var(--primary);
+            font-size: 1.55rem;
+        }
+
+        h3 {
+            margin: 1.2rem 0 .4rem;
+            color: #234b72;
+            font-size: 1.12rem;
+        }
+
+        p {
+            margin: .35rem 0 .85rem;
+        }
+
+        ul, ol {
+            margin-top: .3rem;
+            padding-left: 1.5rem;
+        }
+
+        li {
+            margin-bottom: .35rem;
+        }
+
+        code {
+            background: #eef2f7;
+            border: 1px solid #dce5ef;
+            border-radius: .35rem;
+            padding: .1rem .35rem;
+            font-family: Consolas, "Courier New", monospace;
+        }
+
+        .notice {
+            border-left: 5px solid var(--accent);
+            background: #fff8e6;
+            padding: .85rem 1rem;
+            border-radius: .7rem;
+            margin: 1rem 0;
+        }
+
+        .grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+            gap: 1rem;
+        }
+
+        .card {
+            border: 1px solid var(--border);
+            border-radius: .85rem;
+            padding: 1rem;
+            background: #fbfdff;
+        }
+
+        .card h3 {
+            margin-top: 0;
+        }
+
+        .meta {
+            display: flex;
+            flex-wrap: wrap;
+            gap: .65rem;
+            margin-top: 1.25rem;
+        }
+
+        .pill {
+            border: 1px solid rgba(255, 255, 255, .4);
+            border-radius: 999px;
+            padding: .25rem .75rem;
+            color: #fff;
+            background: rgba(255, 255, 255, .12);
+            font-size: .92rem;
+        }
+
+        .table-wrap {
+            overflow-x: auto;
+            border: 1px solid var(--border);
+            border-radius: .75rem;
+            margin-top: 1rem;
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            min-width: 720px;
+            background: #fff;
+        }
+
+        th, td {
+            border-bottom: 1px solid var(--border);
+            padding: .55rem .7rem;
+            vertical-align: top;
+            text-align: left;
+        }
+
+        th {
+            position: sticky;
+            top: 0;
+            background: var(--primary);
+            color: #fff;
+            white-space: nowrap;
+        }
+
+        tbody tr:nth-child(even) {
+            background: #f8fbff;
+        }
+
+        .right {
+            text-align: right;
+        }
+
+        footer {
+            max-width: 1360px;
+            margin: 0 auto 2rem;
+            padding: 0 1.5rem;
+            color: var(--muted);
+            font-size: .9rem;
+        }
+
+        @media (max-width: 920px) {
+            .layout {
+                grid-template-columns: 1fr;
+            }
+
+            nav {
+                position: static;
+            }
+        }
+
+        @media print {
+            body {
+                background: #fff;
+            }
+
+            header, section, nav {
+                box-shadow: none;
+            }
+
+            nav {
+                position: static;
+                break-after: page;
+            }
+
+            section {
+                break-inside: avoid;
+            }
+
+            a {
+                color: #000;
+            }
+        }
+    </style>
+</head>
+<body>
+    <header>
+        <h1>คู่มือการใช้งาน Managerial Accounting Django</h1>
+        <p>คู่มือฉบับ HTML สำหรับแอปบัญชีบริหาร Django ที่อยู่ใน <code>e:\AI\accounting_django\</code> ครอบคลุมการเริ่มใช้งาน การตั้งค่าบริษัท ผังบัญชี เอกสารขาย-ซื้อ สต็อค ค่าแรง งบการเงิน และตารางผังบัญชีมาตรฐานจาก <code>e:\AI\manual_accounting\standard_thai_account.csv</code></p>
+        <div class="meta">
+            <span class="pill">ภาษา: ไทย</span>
+            <span class="pill">Framework: Django 5.x</span>
+            <span class="pill">ฐานข้อมูล: PostgreSQL</span>
+            <span class="pill">อัปเดต: 9 กรกฎาคม 2026</span>
+        </div>
+    </header>
+
+    <div class="layout">
+        <nav aria-label="สารบัญ">
+            <h2>สารบัญ</h2>
+            <a href="#overview">1. ภาพรวมระบบ</a>
+            <a href="#setup">2. การติดตั้งและเริ่มระบบ</a>
+            <a href="#login-tenant">3. การเข้าสู่ระบบและ Tenant</a>
+            <a href="#first-setup">4. ตั้งค่าก่อนใช้งาน</a>
+            <a href="#main-modules">5. เมนูหลัก</a>
+            <a href="#workflows">6. ขั้นตอนงานประจำ</a>
+            <a href="#new-features">ฟีเจอร์ใหม่ — เลือกบัญชี &amp; สต็อค</a>
+            <a href="#job-costing">Job Costing — ต้นทุนการผลิต</a>
+            <a href="#journal-examples">7. ตัวอย่างการลงบัญชี</a>
+            <a href="#reports">8. รายงานและการวิเคราะห์ธุรกิจ</a>
+            <a href="#reports-hub" style="padding-left:1rem;font-size:.88rem;">8.1 ภาพรวมวิเคราะห์</a>
+            <a href="#reports-sales" style="padding-left:1rem;font-size:.88rem;">8.2 วิเคราะห์ยอดขาย</a>
+            <a href="#reports-aging" style="padding-left:1rem;font-size:.88rem;">8.3 อายุหนี้ AR/AP</a>
+            <a href="#reports-budget" style="padding-left:1rem;font-size:.88rem;">8.4 งบประมาณ vs จริง</a>
+            <a href="#reports-financial" style="padding-left:1rem;font-size:.88rem;">8.5 งบการเงิน</a>
+            <a href="#reports-dashboard" style="padding-left:1rem;font-size:.88rem;">8.6 Dashboard</a>
+            <a href="#rd-prep" style="padding-left:1rem;font-size:.88rem;">8.7 ส่งออก RD Prep (VAT &amp; หัก ณ ที่จ่าย)</a>
+            <a href="#admin">9. งานผู้ดูแลระบบ</a>
+            <a href="#controls">10. ข้อควรระวัง</a>
+            <a href="#standard-accounts">11. ผังบัญชีมาตรฐาน</a>
+        </nav>
+
+        <main>
+            <section id="overview">
+                <h2>1. ภาพรวมระบบ</h2>
+                <p>Managerial Accounting Django เป็นเว็บแอปสำหรับบริหารงานบัญชีรายบริษัทหรือราย Tenant รองรับผังบัญชี รายการบัญชี ลูกค้า คู่ค้า สินค้า ใบเสนอราคา ใบแจ้งหนี้ รายการซื้อ รับ-จ่ายชำระ เงินเดือน สินทรัพย์ถาวร และรายงานงบการเงิน</p>
+                <div class="grid">
+                    <div class="card">
+                        <h3>ข้อมูลหลัก</h3>
+                        <p>ตั้งค่าบริษัท ปีงบประมาณ ผังบัญชี ลูกค้า คู่ค้า สินค้า และสินทรัพย์ถาวร</p>
+                    </div>
+                    <div class="card">
+                        <h3>เอกสารธุรกิจ</h3>
+                        <p>สร้างใบเสนอราคา แปลงเป็นใบแจ้งหนี้ บันทึกซื้อ ออกเครดิต/เดบิตโน้ต และพิมพ์เอกสาร</p>
+                    </div>
+                    <div class="card">
+                        <h3>บัญชีและภาษี</h3>
+                        <p>บันทึก Journal, VAT ซื้อ-ขาย, หัก ณ ที่จ่าย, ค่าแรง, ประกันสังคม, Job Costing และรายงานงบการเงิน</p>
+                    </div>
+                    <div class="card">
+                        <h3>รายงานและการวิเคราะห์</h3>
+                        <p>ภาพรวมวิเคราะห์ ยอดขาย อายุลูกหนี้/เจ้าหนี้ งบประมาณ vs จริง Dashboard งบการเงิน และ Job Costing</p>
+                    </div>
+                </div>
+            </section>
+
+            <section id="setup">
+                <h2>2. การติดตั้งและเริ่มระบบ</h2>
+                <p>คำสั่งพื้นฐานสำหรับเริ่มใช้งานในเครื่องพัฒนา:</p>
+                <ol>
+                    <li>เปิด Terminal ที่โฟลเดอร์ <code>e:\AI\accounting_django\</code></li>
+                    <li>ติดตั้ง dependency ด้วย <code>pip install -r requirements.txt</code></li>
+                    <li>สร้างและปรับปรุงฐานข้อมูลด้วย <code>python manage.py migrate</code></li>
+                    <li>สร้างผู้ดูแลระบบถ้ายังไม่มี ด้วย <code>python manage.py createsuperuser</code></li>
+                    <li>เริ่มเซิร์ฟเวอร์ด้วย <code>python manage.py runserver</code></li>
+                    <li>เข้าใช้งานผ่าน <code>http://127.0.0.1:8000/</code> หรือ URL ที่ตั้งค่าไว้ใน production</li>
+                </ol>
+                <div class="notice">
+                    ระบบตั้งค่า <code>LANGUAGE_CODE = th</code> และ <code>TIME_ZONE = Asia/Bangkok</code> ไว้แล้ว เหมาะกับการใช้งานบัญชีไทย
+                </div>
+            </section>
+
+            <section id="login-tenant">
+                <h2>3. การเข้าสู่ระบบและ Tenant</h2>
+                <p>ระบบรองรับหลาย Tenant โดยผู้ใช้หนึ่งคนสามารถผูกกับ Tenant ผ่านโปรไฟล์ผู้ใช้ เมื่อเข้าสู่ระบบแล้วข้อมูลที่เห็น เช่น ผังบัญชี ลูกค้า รายการขาย ซื้อ และรายงาน จะถูกกรองตาม Tenant ปัจจุบัน</p>
+                <ul>
+                    <li>ผู้ใช้ทั่วไปควรมี Tenant กำหนดไว้ก่อนเริ่มบันทึกข้อมูล</li>
+                    <li>ผู้ดูแลระบบสามารถจัดการ Tenant, UserProfile, Quick Tutorial, AI Chat Setting และ App Version ผ่าน Django Admin</li>
+                    <li>แถบด้านซ้ายของแอปจะแสดง Tenant และปีงบประมาณที่กำลังเลือกอยู่</li>
+                </ul>
+            </section>
+
+            <section id="first-setup">
+                <h2>4. ตั้งค่าก่อนใช้งาน</h2>
+                <ol>
+                    <li><strong>ตั้งค่าบริษัท:</strong> ไปที่เมนูตั้งค่าบริษัท กรอกชื่อบริษัท ที่อยู่ เลขประจำตัวผู้เสียภาษี เบอร์โทร อีเมล Line ID อัตรา VAT ค่าประกันสังคม และเลือกโหมด <strong>Job Costing เชื่อมโยงบัญชี (GL)</strong> ตามนโยบายกิจการ</li>
+                    <li><strong>สร้างปีงบประมาณ:</strong> ไปที่เมนูปีงบประมาณ สร้างงวดบัญชี เช่น 2569 หรือ 2026 และเลือกเป็นงวดปัจจุบัน</li>
+                    <li><strong>ตรวจผังบัญชี:</strong> ไปที่ผังบัญชี เพิ่ม แก้ไข นำเข้า หรือส่งออกบัญชีให้ตรงกับกิจการ</li>
+                    <li><strong>เพิ่มลูกค้า/คู่ค้า:</strong> กำหนดรหัส ชื่อ เลขผู้เสียภาษี ที่อยู่ โทรศัพท์ และเครดิตเทอม</li>
+                    <li><strong>เพิ่มสินค้า/บริการ:</strong> กำหนดรหัส ชื่อ หน่วย ต้นทุน ราคาขาย จำนวนคงเหลือขั้นต่ำ และประเภทสินค้า/บริการ</li>
+                    <li><strong>ตรวจ mapping งบการเงิน:</strong> หากใช้รายงานงบการเงิน ควรตรวจบัญชีที่ใช้จัดกลุ่มรายงานก่อนปิดงวด</li>
+                    <li><strong>ตั้งค่า Job Costing (ถ้าใช้):</strong> กำหนดว่าจะเชื่อมโยงบัญชี GL หรือไม่ สร้างค่าโสหุ้ย ผูกบัญชีค่าใช้จ่ายทางอ้อม และตรวจบัญชีต้นทุนขาย/สินค้าคงเหลือ/ค่าแรงให้พร้อม</li>
+                </ol>
+            </section>
+
+            <section id="main-modules">
+                <h2>5. เมนูหลัก</h2>
+                <div class="grid">
+                    <div class="card">
+                        <h3>Dashboard</h3>
+                        <p>ดู KPI เงินสด รายได้ กำไร สต็อค ลูกหนี้ เจ้าหนี้ กราฟยอดขาย/กระแสเงินสด/รับ-จ่าย และลิงก์ไปรายงานวิเคราะห์</p>
+                    </div>
+                    <div class="card">
+                        <h3>ตั้งค่าบริษัท</h3>
+                        <p>จัดเก็บข้อมูลบริษัท สีเอกสาร อัตรา VAT อัตราประกันสังคม วงเงินหักประกันสังคมสูงสุด และตัวเลือก <strong>Job Costing เชื่อมโยงบัญชี (GL)</strong></p>
+                    </div>
+                    <div class="card">
+                        <h3>ผังบัญชี</h3>
+                        <p>บริหาร Account code, ชื่อบัญชี, ประเภทบัญชี, ด้านปกติ, parent, ยอดยกมา และสถานะใช้งาน พร้อมนำเข้า/ส่งออก Excel</p>
+                    </div>
+                    <div class="card">
+                        <h3>ทะเบียนสินทรัพย์</h3>
+                        <p>บันทึกสินทรัพย์ถาวร ราคาซื้อ มูลค่าซาก อายุใช้งาน และดูค่าเสื่อมราคาแบบเส้นตรง</p>
+                    </div>
+                    <div class="card">
+                        <h3>บันทึกรายการ</h3>
+                        <p>สร้าง Journal แบบ manual ตรวจยอดเดบิต-เครดิต และดูรายการที่เกิดจากเอกสารขาย ซื้อ รับเงิน หรือจ่ายเงิน</p>
+                    </div>
+                    <div class="card">
+                        <h3>บันทึกอัตโนมัติ</h3>
+                        <p>ช่วยสร้างรายการบัญชีจาก transaction ที่มีรูปแบบชัดเจน ลดการป้อน Journal ซ้ำ</p>
+                    </div>
+                    <div class="card">
+                        <h3>สต็อคสินค้า</h3>
+                        <p>จัดการสินค้า/บริการ ปรับสต็อค เลือกรายการเพื่อดูความเคลื่อนไหวเฉพาะสินค้า กรองตามเดือนหรือช่วงวันที่ และส่งออก Excel</p>
+                    </div>
+                    <div class="card">
+                        <h3>รายชื่อลูกค้า/คู่ค้า</h3>
+                        <p>เก็บข้อมูล Customer และ Supplier เพื่อใช้ในใบเสนอราคา ใบแจ้งหนี้ รายการซื้อ รับเงิน และจ่ายเงิน</p>
+                    </div>
+                    <div class="card">
+                        <h3>ใบเสนอราคา</h3>
+                        <p>สร้างใบเสนอราคา กำหนดสินค้า ส่วนลด VAT แบบ inclusive/exclusive พิมพ์เอกสาร ทำซ้ำ และแปลงเป็น Invoice</p>
+                    </div>
+                    <div class="card">
+                        <h3>ประวัติการขาย</h3>
+                        <p>ดูใบแจ้งหนี้ แก้ไขเอกสาร พิมพ์ใบกำกับภาษี ใบวางบิล ใบส่งของ ใบเสร็จ และสร้างหนังสือรับรองหัก ณ ที่จ่าย</p>
+                    </div>
+                    <div class="card">
+                        <h3>เครดิต/เดบิตโน้ต</h3>
+                        <p>ออกเอกสารปรับลดหรือเพิ่มมูลค่าจากใบกำกับเดิม และบันทึกผลกระทบต่อบัญชี</p>
+                    </div>
+                    <div class="card">
+                        <h3>เจ้าหนี้/ซื้อ</h3>
+                        <p>บันทึกใบซื้อ เลือกบัญชีสำหรับ Journal จาก dropdown ก่อนบันทึก รองรับ VAT เจ้าหนี้ และ modal เลือกบัญชีเมื่อระบบหาไม่ครบ</p>
+                    </div>
+                    <div class="card">
+                        <h3>ค่าไฟฟ้า (KWH)</h3>
+                        <p>เก็บเลขมิเตอร์ หน่วยไฟฟ้า ค่าพลังงาน ค่า Ft ค่าบริการ VAT และบันทึกบัญชีค่าไฟฟ้า</p>
+                    </div>
+                    <div class="card">
+                        <h3>รับ-จ่ายชำระ</h3>
+                        <p>รับเงินจาก Invoice และจ่ายเงินให้ Supplier พร้อมสร้าง Journal และปรับสถานะเอกสาร</p>
+                    </div>
+                    <div class="card">
+                        <h3>ค่าจ้าง</h3>
+                        <p>จัดการพนักงาน งวดเงินเดือน เงินเดือน/ค่าแรง ภาษีหัก ณ ที่จ่าย ประกันสังคม และพิมพ์สลิปเงินเดือน</p>
+                    </div>
+                    <div class="card">
+                        <h3>งบการเงิน</h3>
+                        <p>ดูงบทดลอง งบกำไรขาดทุน (เทียบงบประมาณ) งบดุล งบกระแสเงินสด ภาษี VAT และ Report Mapping</p>
+                    </div>
+                    <div class="card">
+                        <h3>ภาพรวมวิเคราะห์</h3>
+                        <p>ศูนย์รวม KPI ลูกหนี้/เจ้าหนี้คงค้าง และลิงก์ไปรายงานวิเคราะห์ย่อยทั้งหมด</p>
+                    </div>
+                    <div class="card">
+                        <h3>วิเคราะห์ยอดขาย</h3>
+                        <p>แยกยอดขายตามลูกค้า สินค้า/บริการ หรือรายเดือน พร้อมกรองช่วงวันที่</p>
+                    </div>
+                    <div class="card">
+                        <h3>อายุลูกหนี้ / เจ้าหนี้</h3>
+                        <p>AR/AP Aging — ใบกำกับและใบซื้อค้างชำระ แยกช่วงอายุหนี้ สรุปตามคู่ค้า</p>
+                    </div>
+                    <div class="card">
+                        <h3>งบประมาณ vs จริง</h3>
+                        <p>เปรียบเทียบผลการดำเนินงานกับงบประมาณที่ตั้งในผังบัญชี แสดง Variance</p>
+                    </div>
+                    <div class="card">
+                        <h3>ศูนย์การเงินและภาษี</h3>
+                        <p>ส่งออกไฟล์ <strong>RD Prep</strong> สำหรับ ภ.พ.30 และ ภ.ง.ด.1/3/53 รวม ZIP ดาวน์โหลดครั้งเดียว ลิงก์รายงานสต็อค ลูกหนี้ เงินมัดจำ และ Job Costing</p>
+                    </div>
+                    <div class="card">
+                        <h3>ต้นทุนการผลิต (Job Costing)</h3>
+                        <p>สร้างใบสั่งงาน บันทึกต้นทุนวัตถุดิบ/ค่าแรง/ค่าโสหุ้ย จัดสรรค่าใช้จ่ายทางอ้อม และดูรายงานกำไรต่องาน</p>
+                    </div>
+                </div>
+            </section>
+
+            <section id="workflows">
+                <h2>6. ขั้นตอนงานประจำ</h2>
+                <h3>6.1 งานขาย</h3>
+                <ol>
+                    <li>เพิ่มลูกค้าในเมนูรายชื่อลูกค้า/คู่ค้า</li>
+                    <li>เพิ่มสินค้า/บริการในเมนูสต็อคสินค้า</li>
+                    <li>สร้างใบเสนอราคาและส่งให้ลูกค้า</li>
+                    <li>เมื่อลูกค้ายืนยัน ให้แปลงใบเสนอราคาเป็นใบแจ้งหนี้ หรือสร้าง Invoice โดยตรงจากประวัติการขาย</li>
+                    <li>พิมพ์ใบกำกับภาษี ใบส่งของ หรือใบวางบิลตามต้องการ</li>
+                    <li>เมื่อรับชำระเงิน ให้บันทึกที่เมนูรับ-จ่ายชำระ และพิมพ์ใบเสร็จ</li>
+                </ol>
+
+                <h3>6.2 งานซื้อและเจ้าหนี้</h3>
+                <ol>
+                    <li>เพิ่ม Supplier ในเมนูรายชื่อลูกค้า/คู่ค้า</li>
+                    <li>บันทึก Purchase พร้อมรายการสินค้า/บริการและ VAT</li>
+                    <li>ในฟอร์มสั่งซื้อ ตรวจส่วน <strong>บัญชีสำหรับบันทึกรายการ</strong> — เลือกบัญชีสินค้าคงเหลือ ค่าใช้จ่าย ภาษีซื้อ และเจ้าหนี้/จ่ายเงิน (ระบบเสนอค่าเริ่มต้นให้อัตโนมัติจากผังบัญชี)</li>
+                    <li>ตรวจ Journal ที่ระบบสร้างให้ เช่น เดบิตสินค้า/ค่าใช้จ่าย/ภาษีซื้อ และเครดิตเจ้าหนี้</li>
+                    <li>หาก Journal ยังไม่ถูกสร้าง ให้กดปุ่ม <strong>📒</strong> ที่รายการซื้อ เพื่อเลือกบัญชีใน modal แล้วบันทึกรายการ</li>
+                    <li>บันทึกการจ่ายเงินในเมนูรับ-จ่ายชำระ (เลือกบัญชีเจ้าหนี้และบัญชีจ่ายเงินจาก dropdown)</li>
+                    <li>หากมีภาษีหัก ณ ที่จ่าย ให้สร้างหนังสือรับรองหัก ณ ที่จ่ายจากเอกสารซื้อ</li>
+                </ol>
+
+                <h3>6.3 สต็อคสินค้า</h3>
+                <ol>
+                    <li>กำหนดสินค้าเป็นประเภทสินค้า หรือบริการ</li>
+                    <li>ใช้ Stock movement เพื่อรับเข้า จ่ายออก หรือปรับปรุงจำนวน</li>
+                    <li>ตรวจสินค้าต่ำกว่า minimum quantity เป็นประจำ</li>
+                    <li>ดูความเคลื่อนไหว: ติ๊กเลือกสินค้าด้านหน้าตาราง แล้วกด <strong>ดูความเคลื่อนไหวที่เลือก</strong> หรือกด <strong>ดูความเคลื่อนไหวทั้งหมด</strong></li>
+                    <li>ใน modal ความเคลื่อนไหว กรองได้ตาม <strong>รายเดือน</strong> หรือ <strong>ช่วงวันที่</strong> แล้วกดกรอง</li>
+                    <li>ส่งออก movement เป็น Excel ตามเงื่อนไขที่กรองอยู่</li>
+                </ol>
+
+                <h3>6.4 เงินเดือน</h3>
+                <ol>
+                    <li>เพิ่มข้อมูลพนักงาน เงินเดือน ประเภทการจ้าง ข้อมูลธนาคาร และค่าลดหย่อน</li>
+                    <li>สร้างงวด Payroll ตามเดือนและปี</li>
+                    <li>คำนวณเงินเดือน ค่าแรง ภาษีหัก ณ ที่จ่าย และประกันสังคม</li>
+                    <li>บันทึกการจ่ายและพิมพ์สลิปเงินเดือน</li>
+                    <li>ทำเครื่องหมายการนำส่งภาษีเมื่อดำเนินการแล้ว</li>
+                </ol>
+
+                <h3>6.5 ปิดงวดและตรวจสอบบัญชี</h3>
+                <ol>
+                    <li>ตรวจ Journal ว่าเดบิตเท่ากับเครดิตทุกใบ</li>
+                    <li>เปิด <strong>อายุลูกหนี้</strong> และ <strong>อายุเจ้าหนี้</strong> เพื่อตรวจใบค้างชำระและเกินกำหนด</li>
+                    <li>ตรวจสต็อค บัญชี VAT และยอดใน Dashboard</li>
+                    <li>ตรวจงบทดลองก่อนออกรายงาน</li>
+                    <li>เปรียบเทียบ <strong>งบประมาณ vs จริง</strong> ในงบกำไร-ขาดทุนหรือหน้าวิเคราะห์งบประมาณ</li>
+                    <li>ส่งออกงบการเงินเป็น Excel/PDF เพื่อเก็บเอกสารประกอบ</li>
+                    <li>เมื่อปิดงวดแล้ว ควรหลีกเลี่ยงการแก้ไขรายการย้อนหลังโดยไม่มีเอกสารอนุมัติ</li>
+                </ol>
+
+                <h3>6.6 การวิเคราะห์ธุรกิจประจำเดือน</h3>
+                <ol>
+                    <li>เปิด <strong>ภาพรวมวิเคราะห์</strong> (เมนู รายงานและการวิเคราะห์) ดู KPI รายได้ กำไร และลูกหนี้/เจ้าหนี้คงค้าง</li>
+                    <li>เปิด <strong>วิเคราะห์ยอดขาย</strong> — สลับมุมมองตามลูกค้า สินค้า หรือรายเดือน เพื่อดูแหล่งรายได้หลัก</li>
+                    <li>ตรวจ <strong>AR Aging</strong> — ติดตามลูกค้าที่ค้างชำระเกินกำหนด</li>
+                    <li>ตรวจ <strong>AP Aging</strong> — วางแผนจ่ายเจ้าหนี้ตามครบกำหนด</li>
+                    <li>ดู <strong>Dashboard</strong> — เลือกช่วงเวลา 1–12 เดือน วิเคราะห์กราฟยอดขาย กระแสเงินสด และค่าใช้จ่าย</li>
+                    <li>หากตั้งงบประมาณแล้ว เปิด <strong>งบประมาณ vs จริง</strong> เพื่อดู Variance</li>
+                    <li>สรุปด้วยงบการเงินและรายงาน Job Costing (ถ้าใช้ต้นทุนการผลิต)</li>
+                </ol>
+
+                <h3>6.7 ยื่นภาษีรายเดือนผ่าน RD Prep</h3>
+                <ol>
+                    <li>ตรวจรายการภาษีในเดือนที่จะยื่น: ใบกำกับขาย/ซื้อ หนังสือรับรองหัก ณ ที่จ่าย และเงินเดือน</li>
+                    <li>เปิด <strong>ศูนย์การเงินและภาษี</strong> เลือกเดือนภาษี</li>
+                    <li>ตรวจยอด ภ.พ.30 และจำนวนรายการ ภ.ง.ด.1 / 3 / 53</li>
+                    <li>ดาวน์โหลด <strong>ZIP รวม VAT + หัก ณ ที่จ่าย</strong> หรือไฟล์แยกตามแบบ</li>
+                    <li>เปิดโปรแกรม RD Prep ตั้งตัวคั่น <code>|</code> และเปิดบรรทัดแรกเป็นชื่อคอลัมน์</li>
+                    <li>นำเข้าไฟล์ตามแบบที่ยื่น ตรวจสอบยอดก่อนส่งแบบ</li>
+                </ol>
+                <p>รายละเอียดคอลัมน์ ชื่อไฟล์ และข้อควรระวัง ดูที่ <a href="#rd-prep">8.7 ส่งออก RD Prep</a></p>
+            </section>
+
+            <section id="new-features">
+                <h2>ฟีเจอร์ใหม่ — เลือกบัญชี &amp; ความเคลื่อนไหวสต็อค</h2>
+                <p>อัปเดตล่าสุดเพิ่มความยืดหยุ่นในการเลือกบัญชีก่อนบันทึก Journal และปรับปรุงการดูความเคลื่อนไหวสินค้าให้กรองได้ละเอียดขึ้น แทนการใช้รหัสบัญชีแบบตายตัว (hard code) ระบบจะดึงบัญชีจากผังบัญชีของ Tenant นั้น ๆ และให้ผู้ใช้เลือกหรือยืนยันก่อนบันทึก</p>
+
+                <h3>เลือกบัญชีจาก Dropdown ก่อนบันทึก Journal</h3>
+                <p>ฟอร์มเอกสารธุรกิจหลักมีส่วน <strong>📒 บัญชีสำหรับบันทึกรายการ</strong> แสดงเป็น dropdown แต่ละบัญชีที่เกี่ยวข้อง ระบบจะ:</p>
+                <ul>
+                    <li>เสนอ <strong>ค่าเริ่มต้น</strong> โดยค้นหาจากผังบัญชีอัตโนมัติ (ตามรหัสที่นิยมใช้หรือชื่อบัญชี)</li>
+                    <li>ให้ผู้ใช้ <strong>เปลี่ยนบัญชี</strong> ได้ก่อนกดบันทึก หากผังบัญชีของบริษัทใช้รหัสไม่ตรงมาตรฐาน</li>
+                    <li>ใช้ค่าที่เลือกใน dropdown เป็นหลักเมื่อสร้าง Journal</li>
+                </ul>
+                <div class="table-wrap">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>หน้า / เมนู</th>
+                                <th>บัญชีที่เลือกได้</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr>
+                                <td><strong>เจ้าหนี้ / ซื้อ</strong> (สั่งซื้อ)</td>
+                                <td>สินค้าคงเหลือ, ค่าใช้จ่าย/บริการ, ภาษีซื้อ, เจ้าหนี้/จ่ายเงิน</td>
+                            </tr>
+                            <tr>
+                                <td><strong>รายการขาย</strong></td>
+                                <td>ลูกหนี้/เงินสด/ธนาคาร (ตามรูปแบบขาย), รายได้, ภาษีขาย, ต้นทุนขาย, สินค้าคงเหลือ (COGS)</td>
+                            </tr>
+                            <tr>
+                                <td><strong>ลูกหนี้ / ใบกำกับ</strong> และ <strong>แก้ไขใบกำกับ</strong></td>
+                                <td>ลูกหนี้, รายได้, ภาษีขาย, ต้นทุนขาย, สินค้าคงเหลือ</td>
+                            </tr>
+                            <tr>
+                                <td><strong>รับ-จ่ายชำระ</strong></td>
+                                <td>ลูกหนี้ (รับชำระ), เจ้าหนี้ (จ่ายชำระ), ภาษีหัก ณ ที่จ่าย (เมื่อมี WHT)</td>
+                            </tr>
+                            <tr>
+                                <td><strong>เครดิต/เดบิตโน้ต</strong></td>
+                                <td>ลูกหนี้, รายได้, ภาษีขาย</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+                <div class="notice">
+                    <strong>คำแนะนำ:</strong> ก่อนเริ่มใช้งานจริง ควรตรวจผังบัญชีให้มีบัญชีประเภท asset, liability, revenue, cogs, expense ครบถ้วน เพื่อให้ dropdown มีตัวเลือกและค่าเริ่มต้นถูกต้อง
+                </div>
+
+                <h3>การซื้อ — Modal เลือกบัญชีเมื่อบันทึกไม่สำเร็จ</h3>
+                <p>หากระบบหาบัญชีอัตโนมัติไม่ครบ (เช่น ไม่มีบัญชี <code>1300</code> หรือ <code>2100</code> ในผังบัญชี) การสั่งซื้อจะบันทึกเอกสารได้ แต่ Journal อาจยังไม่ถูกสร้าง</p>
+                <ol>
+                    <li>ดูคอลัมน์ <strong>จัดการ</strong> ในรายการซื้อ — หากยังไม่มี Journal จะมีปุ่ม <strong>📒</strong></li>
+                    <li>กดปุ่ม 📒 หรือเปิดลิงก์ <code>?pick_accounts=&lt;id&gt;</code> เพื่อเปิด modal เลือกบัญชีทีละบทบาท</li>
+                    <li>เลือกบัญชีให้ครบทุกบรรทัดที่มียอด แล้วกด <strong>บันทึกรายการบัญชี</strong></li>
+                </ol>
+                <p>ในฟอร์มสั่งซื้อใหม่ ส่วนเลือกบัญชีแสดงแบบ <strong>พับได้</strong> (คลิกเพื่อขยาย) เพื่อไม่ให้ modal สูงเกินหน้าจอ — ค่าเริ่มต้นถูกเลือกไว้แล้วแม้จะพับอยู่</p>
+
+                <h3>ความเคลื่อนไหวสต็อค — เลือกสินค้าและกรองวันที่</h3>
+                <p>เมนู <code>สต็อคสินค้า</code> รองรับการดูความเคลื่อนไหวแบบเจาะจง:</p>
+                <ol>
+                    <li><strong>เลือกสินค้า:</strong> ติ๊ก checkbox ด้านหน้ารายการในตาราง (หรือเลือกทั้งหมดที่หัวตาราง)</li>
+                    <li><strong>ดูเฉพาะที่เลือก:</strong> กดปุ่ม <strong>ดูความเคลื่อนไหวที่เลือก</strong></li>
+                    <li><strong>ดูทั้งหมด:</strong> กดปุ่ม <strong>ดูความเคลื่อนไหวทั้งหมด</strong> (ล่าสุด 100 รายการ)</li>
+                    <li><strong>กรองวันที่</strong> ใน modal:
+                        <ul>
+                            <li><strong>รายเดือน</strong> — เลือกเดือน (YYYY-MM) แล้วกดกรอง</li>
+                            <li><strong>ช่วงวันที่</strong> — ระบุตั้งแต่วันที่ / ถึงวันที่ แล้วกดกรอง</li>
+                            <li><strong>ล้างตัวกรองวันที่</strong> — คงการเลือกสินค้าไว้ แต่เอาตัวกรองวันที่ออก</li>
+                        </ul>
+                    </li>
+                    <li><strong>Export Excel</strong> — ส่งออกตามเงื่อนไขสินค้าและวันที่ที่กรองอยู่ (สูงสุด 500 รายการ)</li>
+                </ol>
+                <div class="notice">
+                    การเลือกสินค้าและการกรองวันที่ใช้ร่วมกันได้ — เช่น เลือก IOT-002 แล้วกรองเฉพาะเดือน ก.ค. 2026 เพื่อดูเฉพาะความเคลื่อนไหวของสินค้านั้นในเดือนนั้น
+                </div>
+            </section>
+
+            <section id="job-costing">
+                <h2>Job Costing — ต้นทุนการผลิต</h2>
+                <p>โมดูล Job Costing ใช้สำหรับกิจการผลิตหรือรับจ้างทำงานที่ต้องการติดตาม <strong>ต้นทุนแยกตามงาน (Job Order)</strong> ระบบจะรวบรวมต้นทุนวัตถุดิบ ค่าแรง ค่าโสหุ้ย และต้นทุนอื่น ๆ แล้วเปรียบเทียบกับรายได้จากใบแจ้งหนี้ที่ผูกกับงาน เพื่อดูกำไร-ขาดทุนต่องาน</p>
+
+                <h3>เมนูที่เกี่ยวข้อง (กลุ่ม ต้นทุนการผลิต)</h3>
+                <div class="grid">
+                    <div class="card">
+                        <h3>ใบสั่งงาน</h3>
+                        <p>สร้าง Job Order กำหนดลูกค้า สินค้า/รายละเอียด จำนวน วันเริ่ม-กำหนดส่ง งบประมาณ และมอบหมายพนักงาน</p>
+                    </div>
+                    <div class="card">
+                        <h3>ค่าโสหุ้ย</h3>
+                        <p>กำหนดกองทุนค่าใช้จ่ายทางอ้อม (Overhead Pool) ผูกบัญชีค่าใช้จ่าย เช่น ค่าเช่า ค่าไฟ ค่าเสื่อม และเลือกฐานจัดสรร</p>
+                    </div>
+                    <div class="card">
+                        <h3>จัดสรรค่าโสหุ้ย</h3>
+                        <p>ดูตัวอย่างและรันจัดสรรค่าใช้จ่ายทางอ้อมรายเดือนไปยังแต่ละงานตามฐานที่ตั้งไว้</p>
+                    </div>
+                    <div class="card">
+                        <h3>รายงาน Job Costing</h3>
+                        <p>เมนู รายงานและการวิเคราะห์ → กำไรต่องาน — สรุปต้นทุน/รายได้/กำไร หรือแยกรายการ พร้อมกรองช่วงวันที่</p>
+                    </div>
+                </div>
+
+                <h3>การตั้งค่า: เชื่อมโยงบัญชี (GL) หรือไม่</h3>
+                <p>ไปที่เมนู <code>ตั้งค่าบริษัท</code> → การ์ด <strong>Job Costing</strong> → สวิตช์ <strong>เชื่อมโยงกับการลงบัญชี (GL)</strong></p>
+                <div class="table-wrap">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>โหมด</th>
+                                <th>ค่าเริ่มต้น</th>
+                                <th>พฤติกรรม</th>
+                                <th>เหมาะกับ</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr>
+                                <td><strong>ไม่เชื่อมโยง</strong></td>
+                                <td>ปิด (ค่าเริ่มต้น)</td>
+                                <td>บันทึกเฉพาะรายการต้นทุนงาน (<code>JobCost</code>) ไม่สร้าง Journal เพิ่มจาก Job Costing</td>
+                                <td>ต้องการดูต้นทุนเชิงบริหารอย่างเดียว หรือลงบัญชี GL ด้วยวิธีอื่น</td>
+                            </tr>
+                            <tr>
+                                <td><strong>เชื่อมโยง</strong></td>
+                                <td>เปิด</td>
+                                <td>เมื่อเบิกวัตถุดิบ บันทึกค่าแรง หรือจัดสรรค่าโสหุ้ย ระบบสร้าง Journal เพิ่มเพื่อโอนต้นทุนเข้าต้นทุนขาย (COGS) ตามงาน</td>
+                                <td>ต้องการให้ต้นทุนงานสะท้อนในบัญชีแยกประเภทควบคู่กับรายงาน Job Costing</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+                <div class="notice">
+                    <strong>หมายเหตุ:</strong> เอกสารขาย ซื้อ และเงินเดือนที่ผูกกับงาน ยังคงลงบัญชีตามปกติของเอกสารนั้น ๆ อยู่แล้ว การเชื่อมโยง GL ของ Job Costing เป็นรายการเพิ่มเติมสำหรับการบันทึกต้นทุนที่เกิดจากการเบิกวัตถุดิบ บันทึกชั่วโมงแรงงาน และจัดสรรค่าโสหุ้ย
+                </div>
+
+                <h3>บัญชีที่ระบบใช้เมื่อเปิดเชื่อมโยง GL</h3>
+                <p>ก่อนเปิดใช้งาน ควรตรวจว่ามีบัญชีเหล่านี้ในผังบัญชี (ระบบจะค้นหาตามรหัสที่กำหนดไว้ก่อน แล้วจึงค้นจากชื่อบัญชี):</p>
+                <ul>
+                    <li><strong>ต้นทุนขาย (COGS):</strong> เช่น <code>5101</code> — ใช้เดบิตเมื่อรับรู้ต้นทุนงาน</li>
+                    <li><strong>สินค้าคงเหลือ:</strong> เช่น <code>1301</code> หรือ <code>1300</code> — ใช้เครดิตเมื่อเบิกวัตถุดิบให้งาน</li>
+                    <li><strong>ค่าแรง/เงินเดือน:</strong> เช่น <code>6201</code> หรือ <code>6001</code> — ใช้เครดิตเมื่อบันทึกค่าแรงงานตรง</li>
+                    <li><strong>บัญชีค่าโสหุ้ย:</strong> ตามที่ผูกไว้ในแต่ละค่าโสหุ้ย — ใช้เครดิตเมื่อจัดสรรค่าใช้จ่ายทางอ้อม</li>
+                </ul>
+
+                <h3>ขั้นตอนการใช้งาน Job Costing</h3>
+                <ol>
+                    <li><strong>ตั้งค่าโหมด GL</strong> ที่เมนูตั้งค่าบริษัท ตามนโยบายบัญชีของกิจการ</li>
+                    <li><strong>สร้างค่าโสหุ้ย</strong> ที่เมนูค่าโสหุ้ย กำหนดรหัส ชื่อ ฐานจัดสรร (ค่าแรงตรง / วัตถุดิบตรง / แบ่งเท่า ๆ กัน) และเลือกบัญชีค่าใช้จ่ายที่จะดึงยอดจากบัญชี</li>
+                    <li><strong>สร้างใบสั่งงาน</strong> ระบุลูกค้า รายละเอียดงาน จำนวน วันที่ และมอบหมายพนักงานพร้อมชั่วโมงแผน/อัตราค่าแรง</li>
+                    <li><strong>บันทึกต้นทุน</strong> ในหน้ารายละเอียดงาน:
+                        <ul>
+                            <li>เบิกวัตถุดิบ — ลดสต็อกและบันทึกต้นทุนวัตถุดิบ</li>
+                            <li>บันทึกชั่วโมงทำงาน — คำนวณจากอัตราค่าแรงของพนักงานในงาน</li>
+                            <li>บันทึกต้นทุนอื่น ๆ — ด้วยตนเองเมื่อจำเป็น</li>
+                        </ul>
+                    </li>
+                    <li><strong>เชื่อมเอกสารธุรกิจ (ถ้ามี):</strong> ใบซื้อ ใบขาย และการจ่ายเงินเดือน สามารถเลือกใบสั่งงานได้ — ระบบจะบันทึกต้นทุน/รายได้เข้างานนั้น</li>
+                    <li><strong>จัดสรรค่าโสหุ้ยรายเดือน</strong> ที่เมนูจัดสรรค่าโสหุ้ย เลือกค่าโสหุ้ย งวดเดือน/ปี ดูตัวอย่าง แล้วกดจัดสรร — ระบบจะลงบัญชี GL ตามการตั้งค่า</li>
+                    <li><strong>ดูรายงาน</strong> ที่เมนู <strong>รายงานและการวิเคราะห์ → กำไรต่องาน</strong> เลือกรูปแบบและช่วงวันที่</li>
+                </ol>
+
+                <h3>ประเภทต้นทุนในระบบ</h3>
+                <div class="table-wrap">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>ประเภท</th>
+                                <th>แหล่งที่มา</th>
+                                <th>ตัวอย่าง</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr><td>วัตถุดิบ (material)</td><td>เบิกจากคลัง, ใบซื้อที่ผูกงาน</td><td>เบิกเหล็ก 10 กก. ให้งาน JO00001</td></tr>
+                            <tr><td>ค่าแรง (labor)</td><td>บันทึกชั่วโมง, เงินเดือนที่ผูกงาน</td><td>ช่าง A ทำงาน 8 ชม. @ 150/ชม.</td></tr>
+                            <tr><td>ค่าโสหุ้ย (overhead)</td><td>การจัดสรรรายเดือน</td><td>จัดสรรค่าเช่า/ค่าไฟจากบัญชี 6002–6008</td></tr>
+                            <tr><td>อื่น ๆ (other)</td><td>บันทึกด้วยตนเอง, ใบซื้อบริการ</td><td>ค่าขนส่งพิเศษ, ค่าบริการจ้างภายนอก</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+
+                <h3>รายงาน Job Costing</h3>
+                <p>เมนู <code>รายงาน Job Costing</code> รองรับ 2 รูปแบบ:</p>
+                <ul>
+                    <li><strong>รวมรายการ (ต่องาน):</strong> แสดงหนึ่งแถวต่อใบสั่งงาน สรุปต้นทุนแยกประเภท รายได้ กำไร และ % กำไร</li>
+                    <li><strong>แยกรายการ:</strong> แสดงทุกบรรทัด <code>JobCost</code> พร้อมวันที่ ประเภท รายละเอียด จำนวนเงิน และสถานะ GL (✓ = มี Journal แล้ว)</li>
+                </ul>
+                <p>ตัวกรองที่ใช้ได้:</p>
+                <ul>
+                    <li><strong>วันที่เริ่ม – วันที่สิ้นสุด:</strong> กรองตามวันที่ต้นทุน (และรายได้ในโหมดสรุป)</li>
+                    <li><strong>งาน:</strong> เลือกดูเฉพาะใบสั่งงานหนึ่งงาน หรือทุกงาน</li>
+                </ul>
+                <p>ถ้าไม่ระบุช่วงวันที่ ระบบจะใช้ช่วงปีงบประมาณที่เลือกอยู่เป็นค่าเริ่มต้น</p>
+
+                <h3>ตัวอย่างรายการบัญชีเมื่อเปิดเชื่อมโยง GL</h3>
+                <p><strong>7.7.1 เบิกวัตถุดิบให้งาน ต้นทุน 5,000 บาท</strong></p>
+                <div class="table-wrap">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>บัญชี</th>
+                                <th>คำอธิบาย</th>
+                                <th class="right">เดบิต</th>
+                                <th class="right">เครดิต</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr><td>5101 ต้นทุนสินค้าขาย</td><td>รับรู้ต้นทุนวัตถุดิบของงาน JO00001</td><td class="right">5,000.00</td><td class="right">0.00</td></tr>
+                            <tr><td>1301 สินค้าคงเหลือ</td><td>เบิกวัตถุดิบออกจากคลัง</td><td class="right">0.00</td><td class="right">5,000.00</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+                <p><strong>7.7.2 บันทึกค่าแรงงานตรง 3,200 บาท</strong></p>
+                <div class="table-wrap">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>บัญชี</th>
+                                <th>คำอธิบาย</th>
+                                <th class="right">เดบิต</th>
+                                <th class="right">เครดิต</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr><td>5101 ต้นทุนสินค้าขาย</td><td>ค่าแรงงานของงาน JO00001</td><td class="right">3,200.00</td><td class="right">0.00</td></tr>
+                            <tr><td>6201 เงินเดือน</td><td>โอนต้นทุนจากค่าแรงงาน</td><td class="right">0.00</td><td class="right">3,200.00</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+                <p><strong>7.7.3 จัดสรรค่าโสหุ้ย 10,000 บาท ไป 2 งาน (6,000 + 4,000)</strong></p>
+                <div class="table-wrap">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>บัญชี</th>
+                                <th>คำอธิบาย</th>
+                                <th class="right">เดบิต</th>
+                                <th class="right">เครดิต</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr><td>5101 ต้นทุนสินค้าขาย</td><td>OH → JO00001</td><td class="right">6,000.00</td><td class="right">0.00</td></tr>
+                            <tr><td>5101 ต้นทุนสินค้าขาย</td><td>OH → JO00002</td><td class="right">4,000.00</td><td class="right">0.00</td></tr>
+                            <tr><td>6002 ค่าเช่า</td><td>จัดสรร OH 07/2026</td><td class="right">0.00</td><td class="right">10,000.00</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+                <p>เมื่อปิดเชื่อมโยง GL ขั้นตอนเบิกวัตถุดิบ บันทึกค่าแรง และจัดสรรค่าโสหุ้ย ยังคงบันทึกต้นทุนใน Job Costing ได้ตามปกติ แต่จะ<strong>ไม่</strong>สร้างตาราง Journal ด้านบน</p>
+
+                <h3>ข้อควรระวัง</h3>
+                <ul>
+                    <li>การจัดสรรค่าโสหุ้ยทำได้ครั้งเดียวต่อค่าโสหุ้ยในแต่ละเดือน/ปี — ตรวจงวดก่อนกดจัดสรร</li>
+                    <li>พนักงานต้องถูกมอบหมายในใบสั่งงานก่อนบันทึกชั่วโมงทำงาน</li>
+                    <li>การเบิกวัตถุดิบจะลดสต็อกทันที — ตรวจจำนวนคงเหลือก่อนเบิก</li>
+                    <li>ถ้าเปิดเชื่อมโยง GL ควรตรวจ Journal ที่สร้างจาก Job Costing ในเมนูบันทึกรายการเป็นประจำ</li>
+                    <li>รายได้ในรายงานมาจากใบแจ้งหนี้ที่ผูกกับงาน — หากยังไม่ผูก Invoice กำไรในรายงานอาจแสดงติดลบจนกว่าจะบันทึกรายได้</li>
+                </ul>
+            </section>
+
+            <section id="journal-examples">
+                <h2>7. ตัวอย่างการลงบัญชี</h2>
+                <p>ระบบรองรับการลงบัญชีได้ 3 วิธีหลัก คือ ลงบัญชีด้วยตัวเอง, ให้ระบบสร้างบัญชีอัตโนมัติจากเอกสารธุรกิจ, และใช้ AI Accounting Advisor ช่วยร่างรายการบัญชี ก่อนใช้งานจริงควรเลือกปีงบประมาณให้ถูกต้อง ตรวจผังบัญชีให้พร้อม และตรวจเดบิตรวมเท่ากับเครดิตรวมทุกครั้ง</p>
+
+                <h3>7.1 การลงบัญชีด้วยตัวเอง: ซื้อคอมพิวเตอร์จ่ายเงินสด</h3>
+                <p><strong>สถานการณ์ตัวอย่าง:</strong> วันที่ 31/05/2026 บริษัทซื้อคอมพิวเตอร์เพื่อใช้งานในสำนักงาน ราคา 30,000 บาท และจ่ายเป็นเงินสดทันที ไม่มี VAT ในตัวอย่างนี้ ต้องการบันทึกเป็นสินทรัพย์ถาวร ไม่ใช่ค่าใช้จ่ายทันที</p>
+                <p><strong>เมนูที่ใช้:</strong> ไปที่ <code>บันทึกรายการ</code> แล้วสร้าง Journal ใหม่</p>
+                <ol>
+                    <li>เลือกวันที่รายการเป็น <code>31/05/2026</code></li>
+                    <li>กรอกคำอธิบาย เช่น <code>ซื้อคอมพิวเตอร์สำนักงาน จ่ายเงินสด</code></li>
+                    <li>เพิ่มบรรทัดเดบิตบัญชี <code>1210 คอมพิวเตอร์และอุปกรณ์ IT</code> จำนวน 30,000 บาท</li>
+                    <li>เพิ่มบรรทัดเครดิตบัญชี <code>1101 เงินสด</code> จำนวน 30,000 บาท</li>
+                    <li>ตรวจยอดรวมเดบิตและเครดิตให้เท่ากัน แล้วบันทึกรายการ</li>
+                </ol>
+                <div class="table-wrap">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>บัญชี</th>
+                                <th>คำอธิบาย</th>
+                                <th class="right">เดบิต</th>
+                                <th class="right">เครดิต</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr><td>1210 คอมพิวเตอร์และอุปกรณ์ IT</td><td>รับรู้สินทรัพย์จากการซื้อคอมพิวเตอร์</td><td class="right">30,000.00</td><td class="right">0.00</td></tr>
+                            <tr><td>1101 เงินสด</td><td>จ่ายเงินสดซื้อคอมพิวเตอร์</td><td class="right">0.00</td><td class="right">30,000.00</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+                <p><strong>เหตุผลทางบัญชี:</strong> คอมพิวเตอร์เป็นสินทรัพย์ที่ใช้ประโยชน์เกินหนึ่งรอบบัญชี จึงเดบิตบัญชีสินทรัพย์ ส่วนเงินสดลดลงจึงเครดิตบัญชีเงินสด หลังจากนั้นสามารถเพิ่มรายการใน <code>ทะเบียนสินทรัพย์</code> เพื่อให้ระบบช่วยคำนวณค่าเสื่อมราคาได้</p>
+
+                <h3>7.2 การลงบัญชีด้วยตัวเอง: รับเงินจากลูกค้าที่เคยตั้งลูกหนี้ไว้</h3>
+                <p><strong>สถานการณ์ตัวอย่าง:</strong> ลูกค้าชำระหนี้จาก Invoice เดิม 10,700 บาท โดยโอนเข้าบัญชีธนาคาร รายการนี้เป็นการรับชำระหนี้ ไม่ใช่การรับรู้รายได้ใหม่ เพราะรายได้ถูกบันทึกตอนออก Invoice แล้ว</p>
+                <p><strong>เมนูที่ใช้:</strong> ถ้าต้องการลงเอง ให้ใช้เมนู <code>บันทึกรายการ</code> แต่ถ้าเป็นเอกสารขายในระบบ แนะนำใช้เมนู <code>รับ-จ่ายชำระ</code> เพื่อให้ระบบเชื่อมกับ Invoice</p>
+                <div class="table-wrap">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>บัญชี</th>
+                                <th>คำอธิบาย</th>
+                                <th class="right">เดบิต</th>
+                                <th class="right">เครดิต</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr><td>1102 เงินฝากธนาคาร-ออมทรัพย์</td><td>รับเงินโอนจากลูกค้า</td><td class="right">10,700.00</td><td class="right">0.00</td></tr>
+                            <tr><td>1110 ลูกหนี้การค้า</td><td>ลดลูกหนี้จาก Invoice ที่ชำระแล้ว</td><td class="right">0.00</td><td class="right">10,700.00</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+                <p><strong>จุดตรวจสอบ:</strong> ไม่ควรเครดิตรายได้อีกครั้ง เพราะจะทำให้รายได้ซ้ำ หากมีค่าธรรมเนียมธนาคารหรือภาษีถูกหัก ณ ที่จ่าย ให้เพิ่มบรรทัดเดบิตบัญชีที่เกี่ยวข้อง เช่น <code>6302 ค่าธรรมเนียมธนาคาร</code> หรือ <code>1134 ภาษีหัก ณ ที่จ่ายถูกหัก</code></p>
+
+                <h3>7.3 การลงบัญชีอัตโนมัติ: ออก Invoice ขายบริการมี VAT</h3>
+                <p><strong>สถานการณ์ตัวอย่าง:</strong> บริษัทขายบริการให้ลูกค้า 10,000 บาท VAT 7% รวมยอดเรียกเก็บ 10,700 บาท เมื่อลงเอกสารขาย ระบบสามารถสร้าง Journal ให้อัตโนมัติจากข้อมูล Invoice</p>
+                <p><strong>เมนูที่ใช้:</strong> ใช้ <code>ใบเสนอราคา</code> แล้วแปลงเป็น Invoice หรือสร้าง/แก้ไขเอกสารที่ <code>ประวัติการขาย</code></p>
+                <ol>
+                    <li>ตรวจว่ามีลูกค้าในเมนูรายชื่อลูกค้า/คู่ค้าแล้ว</li>
+                    <li>สร้างใบเสนอราคาหรือ Invoice โดยเลือกรายการบริการ ราคา 10,000 บาท และ VAT 7%</li>
+                    <li>ตรวจส่วน <strong>บัญชีสำหรับบันทึกรายการ</strong> ว่าเลือกบัญชีลูกหนี้ รายได้ และภาษีขายถูกต้อง</li>
+                    <li>บันทึกเอกสาร ระบบจะสร้าง Journal อัตโนมัติตามบัญชีที่เลือก</li>
+                    <li>ไปที่เมนู <code>บันทึกรายการ</code> เพื่อตรวจ Journal ที่ระบบสร้างจากเอกสาร</li>
+                    <li>เมื่อรับเงิน ให้ไปที่ <code>รับ-จ่ายชำระ</code> เพื่อบันทึกรับชำระและเปลี่ยนสถานะ Invoice เป็น paid</li>
+                </ol>
+                <div class="table-wrap">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>บัญชี</th>
+                                <th>คำอธิบาย</th>
+                                <th class="right">เดบิต</th>
+                                <th class="right">เครดิต</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr><td>1110 ลูกหนี้การค้า</td><td>ตั้งลูกหนี้ตามยอด Invoice รวม VAT</td><td class="right">10,700.00</td><td class="right">0.00</td></tr>
+                            <tr><td>4102 รายได้จากการให้บริการ</td><td>รับรู้รายได้ค่าบริการก่อน VAT</td><td class="right">0.00</td><td class="right">10,000.00</td></tr>
+                            <tr><td>2120 ภาษีมูลค่าเพิ่มขาย (VAT Output)</td><td>ภาษีขายที่ต้องนำส่ง</td><td class="right">0.00</td><td class="right">700.00</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+                <p><strong>เหตุผลที่ใช้การลงบัญชีอัตโนมัติ:</strong> รายการขายมีรูปแบบซ้ำและต้องเชื่อมกับเอกสาร เช่น Invoice, ใบกำกับภาษี, ใบวางบิล และใบเสร็จ การให้ระบบสร้าง Journal ช่วยลดความผิดพลาดเรื่องเลขเอกสาร สถานะชำระเงิน และยอด VAT</p>
+
+                <h3>7.4 การลงบัญชีอัตโนมัติ: บันทึกซื้อสินค้าเชื่อมี VAT</h3>
+                <p><strong>สถานการณ์ตัวอย่าง:</strong> บริษัทซื้อสินค้าเพื่อขาย 5,000 บาท VAT 7% รวมเจ้าหนี้ 5,350 บาท ยังไม่ได้จ่ายเงิน</p>
+                <p><strong>เมนูที่ใช้:</strong> ไปที่ <code>เจ้าหนี้/ซื้อ</code> แล้วเพิ่ม Purchase ใหม่</p>
+                <ol>
+                    <li>เลือก Supplier และวันที่เอกสารซื้อ</li>
+                    <li>เพิ่มรายการสินค้า ต้นทุน 5,000 บาท และตรวจ VAT 7%</li>
+                    <li>ตรวจส่วน <strong>บัญชีสำหรับบันทึกรายการ</strong> — เลือกบัญชีสินค้าคงเหลือ ภาษีซื้อ และเจ้าหนี้ให้ตรงผังบัญชี</li>
+                    <li>บันทึก Purchase ระบบจะสร้าง Journal ตั้งเจ้าหนี้อัตโนมัติ</li>
+                    <li>ตรวจรายการใน <code>บันทึกรายการ</code> และตรวจยอดเจ้าหนี้ในรายงาน</li>
+                    <li>เมื่อจ่ายเงิน ให้บันทึกที่เมนู <code>รับ-จ่ายชำระ</code> เพื่อปิดเจ้าหนี้</li>
+                </ol>
+                <div class="table-wrap">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>บัญชี</th>
+                                <th>คำอธิบาย</th>
+                                <th class="right">เดบิต</th>
+                                <th class="right">เครดิต</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr><td>1120 สินค้าคงเหลือ</td><td>รับรู้สินค้าที่ซื้อเข้าคลัง</td><td class="right">5,000.00</td><td class="right">0.00</td></tr>
+                            <tr><td>1133 ภาษีมูลค่าเพิ่มซื้อ (VAT Input)</td><td>ภาษีซื้อจากเอกสาร Supplier</td><td class="right">350.00</td><td class="right">0.00</td></tr>
+                            <tr><td>2101 เจ้าหนี้การค้า</td><td>ตั้งเจ้าหนี้ตามยอดรวม VAT</td><td class="right">0.00</td><td class="right">5,350.00</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+                <p><strong>จุดตรวจสอบ:</strong> ถ้าซื้อเป็นค่าใช้จ่ายสำนักงาน ไม่ใช่สินค้าเข้าคลัง ให้ใช้บัญชีค่าใช้จ่าย เช่น <code>6211 ค่าวัสดุสำนักงาน</code> แทน <code>1120 สินค้าคงเหลือ</code> และถ้ามีหัก ณ ที่จ่าย ให้สร้างเอกสารหัก ณ ที่จ่ายฝั่งซื้อเพิ่มเติม</p>
+
+                <h3>7.5 การใช้ AI ลงบัญชี: ให้ AI ช่วยร่าง Journal ก่อนบันทึกจริง</h3>
+                <p><strong>สถานการณ์ตัวอย่าง:</strong> ผู้ใช้ไม่แน่ใจว่าควรลงบัญชีค่าเช่าสำนักงานอย่างไร จ่ายค่าเช่า 20,000 บาท โดยโอนเงินผ่านธนาคาร ไม่มี VAT และไม่มีหัก ณ ที่จ่ายในตัวอย่างนี้</p>
+                <p><strong>เมนูที่ใช้:</strong> กดปุ่ม <code>AI Accounting Advisor</code> มุมล่างขวาของหน้าจอ หากผู้ดูแลระบบตั้งค่า AI Chat webhook แล้ว ระบบจะแสดงช่องสนทนาและสามารถส่งร่าง Journal กลับมาให้ตรวจสอบได้</p>
+                <p><strong>ตัวอย่างคำถามที่ควรพิมพ์:</strong></p>
+                <div class="notice">
+                    วันที่ 31/05/2026 บริษัทจ่ายค่าเช่าสำนักงาน 20,000 บาท โดยโอนจากบัญชีธนาคาร ช่วยร่างรายการบัญชีให้หน่อย ใช้ผังบัญชีไทยของระบบ และให้เดบิตเครดิตสมดุล
+                </div>
+                <ol>
+                    <li>เปิด AI Accounting Advisor และพิมพ์รายละเอียดรายการให้ครบ ได้แก่ วันที่ รายการ จำนวนเงิน วิธีชำระเงิน VAT และหัก ณ ที่จ่าย</li>
+                    <li>AI จะตอบคำอธิบายและอาจแสดงร่าง Journal ในแผง <code>ตรวจสอบรายการบัญชีจาก AI ก่อนบันทึกจริง</code></li>
+                    <li>ตรวจวันที่ คำอธิบาย บัญชี เดบิต เครดิต และยอดรวมให้ถูกต้อง</li>
+                    <li>ถ้าบัญชีไม่ตรงกับนโยบายบริษัท ให้แก้ไขหรือถาม AI ใหม่โดยระบุ account code ที่ต้องการ</li>
+                    <li>เมื่อแน่ใจแล้วจึงกด <code>ยืนยันบันทึกรายการบัญชี</code> เพื่อสร้าง Journal จริง</li>
+                </ol>
+                <div class="table-wrap">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>บัญชี</th>
+                                <th>คำอธิบาย</th>
+                                <th class="right">เดบิต</th>
+                                <th class="right">เครดิต</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr><td>6205 ค่าเช่า</td><td>บันทึกค่าเช่าสำนักงานประจำเดือน</td><td class="right">20,000.00</td><td class="right">0.00</td></tr>
+                            <tr><td>1102 เงินฝากธนาคาร-ออมทรัพย์</td><td>จ่ายค่าเช่าด้วยเงินโอนธนาคาร</td><td class="right">0.00</td><td class="right">20,000.00</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+                <p><strong>สิ่งที่ต้องตรวจทุกครั้งเมื่อใช้ AI:</strong> AI เป็นผู้ช่วยร่าง ไม่ใช่ผู้อนุมัติบัญชี ผู้ใช้ต้องตรวจเอกสารจริง เลขที่เอกสาร VAT หัก ณ ที่จ่าย นโยบายการจัดประเภทบัญชี และยอดเดบิตเครดิตก่อนกดยืนยัน หากรายการมีภาษีหรือเงื่อนไขซับซ้อน ควรระบุในคำถามให้ชัด เช่น “มี VAT 7%”, “หัก ณ ที่จ่าย 3%”, “จ่ายด้วยเงินสด”, หรือ “เป็นสินทรัพย์ถาวรไม่ใช่ค่าใช้จ่าย”</p>
+
+                <h3>7.6 เปรียบเทียบว่าควรใช้วิธีใด</h3>
+                <div class="table-wrap">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>วิธีลงบัญชี</th>
+                                <th>เหมาะกับรายการ</th>
+                                <th>ข้อดี</th>
+                                <th>ข้อควรระวัง</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr><td>ลงบัญชีด้วยตัวเอง</td><td>รายการปรับปรุง รายการเฉพาะกิจ รายการปิดงวด หรือรายการที่ไม่มีเอกสารขาย/ซื้อในระบบ</td><td>ควบคุมบัญชีและคำอธิบายได้ละเอียด</td><td>ผู้ใช้ต้องเลือกบัญชีเองและตรวจยอดสมดุลเอง</td></tr>
+                            <tr><td>ลงบัญชีอัตโนมัติ</td><td>Invoice, Purchase, Receipt, Payment, Payroll, ค่าไฟฟ้า และเอกสารธุรกิจที่ระบบรองรับ</td><td>เชื่อมเอกสาร สถานะ และ Journal ลดการป้อนซ้ำ — เลือกบัญชีจาก dropdown ก่อนบันทึกได้</td><td>ต้องตั้งค่า master data และผังบัญชีให้ครบ เพื่อให้ dropdown มีตัวเลือกและค่าเริ่มต้นถูกต้อง</td></tr>
+                            <tr><td>ใช้ AI ลงบัญชี</td><td>รายการที่ผู้ใช้ต้องการคำแนะนำ หรือต้องการให้ช่วยร่างเดบิตเครดิต</td><td>ช่วยอธิบายเหตุผลและเสนอ account code ได้รวดเร็ว</td><td>ต้องตรวจสอบก่อนบันทึกจริง เพราะ AI อาจเลือกบัญชีไม่ตรงนโยบายบริษัท</td></tr>
+                            <tr><td>Job Costing (เชื่อมโยง GL)</td><td>เบิกวัตถุดิบให้งาน บันทึกค่าแรงตรง และจัดสรรค่าโสหุ้ย เมื่อเปิดตั้งค่าในเมนูตั้งค่าบริษัท</td><td>โอนต้นทุนเข้า COGS ตามงานอัตโนมัติ สอดคล้องรายงานต้นทุนการผลิต</td><td>ต้องเปิดสวิตช์เชื่อมโยง GL และมีบัญชี COGS/สต็อก/ค่าแรงพร้อมใช้งาน</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </section>
+
+            <section id="reports">
+                <h2>8. รายงานและการวิเคราะห์ธุรกิจ</h2>
+                <p>เมนู <strong>รายงานและการวิเคราะห์</strong> (แถบด้านซ้าย) รวมศูนย์รายงานเชิงบัญชีและเชิงวิเคราะห์สำหรับผู้บริหาร ข้อมูลทุกรายงานถูกกรองตาม <strong>Tenant</strong> และใช้ <strong>ปีงบประมาณ</strong> ที่เลือกอยู่ (ยกเว้น Dashboard กราฟที่เลือกช่วงเวลาแยกได้)</p>
+
+                <h3>เมนูในกลุ่ม รายงานและการวิเคราะห์</h3>
+                <div class="table-wrap">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>เมนู</th>
+                                <th>URL (หลัง slug Tenant)</th>
+                                <th>หน้าที่</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr><td>ภาพรวมวิเคราะห์</td><td><code>/business-analysis/</code></td><td>ศูนย์กลาง KPI และลิงก์รายงานย่อย</td></tr>
+                            <tr><td>วิเคราะห์ยอดขาย</td><td><code>/business-analysis/sales/</code></td><td>ยอดขายตามลูกค้า / สินค้า / เดือน</td></tr>
+                            <tr><td>อายุลูกหนี้</td><td><code>/business-analysis/receivables/</code></td><td>AR Aging ใบกำกับค้างชำระ</td></tr>
+                            <tr><td>อายุเจ้าหนี้</td><td><code>/business-analysis/payables/</code></td><td>AP Aging ใบซื้อค้างชำระ</td></tr>
+                            <tr><td>งบประมาณ vs จริง</td><td><code>/business-analysis/budget/</code></td><td>Variance งบประมาณเทียบผลจริง</td></tr>
+                            <tr><td>งบการเงิน</td><td><code>/reports/</code></td><td>งบทดลอง P&amp;L งบดุล กระแสเงินสด VAT</td></tr>
+                            <tr><td>กำไรต่องาน</td><td><code>/job-cost-report/</code></td><td>รายงาน Job Costing</td></tr>
+                            <tr><td>ศูนย์การเงินและภาษี</td><td><code>/finance/</code></td><td>ส่งออก RD Prep (VAT + หัก ณ ที่จ่าย) และลิงก์รายงานการเงิน</td></tr>
+                            <tr><td>รายงานภาษีซื้อ-ขาย</td><td><code>/reports/tax/</code></td><td>ภ.พ.30 รายเดือน · ดาวน์โหลดไฟล์ RD Prep VAT</td></tr>
+                            <tr><td>จัดการภาษีหัก ณ ที่จ่าย</td><td><code>/reports/wht/</code></td><td>ภ.ง.ด.1/3/53 · ดาวน์โหลดไฟล์ RD Prep หัก ณ ที่จ่าย</td></tr>
+                            <tr><td>คู่มือการใช้งาน</td><td><code>/manual-accounting.html</code></td><td>เปิดคู่มือ HTML ฉบับนี้</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+
+                <h3 id="reports-hub">8.1 ภาพรวมวิเคราะห์</h3>
+                <p>หน้า <strong>ภาพรวมวิเคราะห์</strong> เป็นจุดเริ่มต้นสำหรับผู้บริหาร แสดง:</p>
+                <ul>
+                    <li><strong>KPI:</strong> รายได้รวม, กำไรสุทธิ, ลูกหนี้คงค้าง (จำนวนใบ + ยอดเกินกำหนด), เจ้าหนี้คงค้าง</li>
+                    <li><strong>การ์ดลิงก์:</strong> ไปยังรายงานวิเคราะห์ย่อย งบการเงิน Job Costing และ Dashboard</li>
+                </ul>
+                <p><strong>ขั้นตอน:</strong> เมนู รายงานและการวิเคราะห์ → <strong>ภาพรวมวิเคราะห์</strong> หรือจาก Dashboard กดปุ่ม <strong>รายงานและการวิเคราะห์ธุรกิจ</strong></p>
+
+                <h3 id="reports-sales">8.2 วิเคราะห์ยอดขาย</h3>
+                <p>ใช้วิเคราะห์แหล่งรายได้และแนวโน้มการขาย จากข้อมูลใบกำกับ (Invoice) ในระบบ</p>
+                <ol>
+                    <li>ไปที่เมนู <strong>วิเคราะห์ยอดขาย</strong></li>
+                    <li>เลือก <strong>มุมมอง:</strong>
+                        <ul>
+                            <li><strong>ตามลูกค้า</strong> — ยอดรวมและจำนวนใบกำกับต่อลูกค้า</li>
+                            <li><strong>ตามสินค้า</strong> — ยอดและจำนวนจากรายการใน Invoice (InvoiceItem)</li>
+                            <li><strong>ตามเดือน</strong> — ยอดขายรวมรายเดือน</li>
+                        </ul>
+                    </li>
+                    <li>กรอง <strong>วันที่เริ่ม / วันที่สิ้นสุด</strong> (ไม่บังคับ) — หากไม่ระบุ ใช้ขอบเขตปีงบประมาณที่เลือก</li>
+                    <li>กด <strong>แสดงรายงาน</strong> — ตารางแสดงรายการเรียงตามยอดมากไปน้อย พร้อมยอดรวมท้ายตาราง</li>
+                </ol>
+                <div class="notice">
+                    ยอดขายอ้างอิงจาก Invoice ทั้งหมดใน Tenant — รวมใบที่ชำระแล้วและค้างชำระ หากต้องการเฉพาะลูกหนี้คงค้าง ใช้รายงาน AR Aging
+                </div>
+
+                <h3 id="reports-aging">8.3 อายุลูกหนี้ / อายุเจ้าหนี้ (Aging)</h3>
+                <p>รายงาน Aging ช่วยติดตามเอกสารที่ยังไม่ชำระ แยกตามระยะเวลาเกินกำหนดจาก <code>due_date</code></p>
+                <p><strong>ช่วงอายุหนี้:</strong></p>
+                <ul>
+                    <li>ยังไม่ครบกำหนด</li>
+                    <li>1–30 วัน</li>
+                    <li>31–60 วัน</li>
+                    <li>61–90 วัน</li>
+                    <li>เกิน 90 วัน</li>
+                </ul>
+
+                <h4>อายุลูกหนี้ (AR Aging)</h4>
+                <ol>
+                    <li>เมนู <strong>อายุลูกหนี้</strong></li>
+                    <li>เลือก <strong>ณ วันที่</strong> (ค่าเริ่มต้นวันนี้) แล้วกดแสดงรายงาน</li>
+                    <li>ดูการ์ดสรุปยอดแต่ละช่วงอายุ</li>
+                    <li>ตาราง <strong>สรุปตามลูกค้า</strong> — ยอดแยกช่วงอายุและรวม</li>
+                    <li>ตาราง <strong>รายละเอียดใบกำกับ</strong> — เลขที่ วันที่ ครบกำหนด ลูกค้า ช่วงอายุ ยอด</li>
+                </ol>
+                <p>ข้อมูลจาก Invoice ที่ <code>status = issued</code> (ยังไม่รับชำระครบ)</p>
+
+                <h4>อายุเจ้าหนี้ (AP Aging)</h4>
+                <ol>
+                    <li>เมนู <strong>อายุเจ้าหนี้</strong></li>
+                    <li>ขั้นตอนและรูปแบบรายงานเหมือน AR แต่ใช้ใบซื้อ (Purchase) ค้างชำระ</li>
+                    <li>สรุปตามคู่ค้า (Supplier)</li>
+                </ol>
+
+                <h3 id="reports-budget">8.4 งบประมาณ vs จริง</h3>
+                <p>เปรียบเทียบผลการดำเนินงานจริงกับงบประมาณที่ตั้งไว้ในเมนู <strong>ผังบัญชี</strong></p>
+                <ol>
+                    <li>ตั้งงบประมาณ: ไปที่ <strong>ผังบัญชี</strong> → กด <strong>ตั้งงบประมาณ</strong> กรอกยอดงบต่อบัญชีในปีงบที่เลือก</li>
+                    <li>เปิดเมนู <strong>งบประมาณ vs จริง</strong></li>
+                    <li>ดูตารางสรุป: รายได้, ต้นทุนขาย, กำไรขั้นต้น, ค่าใช้จ่าย, กำไรสุทธิ — คอลัมน์ จริง / งบประมาณ / ผลต่าง / % ผลต่าง</li>
+                    <li>ดูตารางรายละเอียดตามบัญชี แยกกลุ่มรายได้ COGS และค่าใช้จ่าย</li>
+                </ol>
+                <div class="notice">
+                    หากยังไม่ตั้งงบประมาณ ระบบจะแจ้งเตือน — งบกำไร-ขาดทุนในเมนูงบการเงินก็แสดงคอลัมน์งบประมาณและ Variance ในรูปแบบเดียวกัน
+                </div>
+
+                <h3 id="reports-financial">8.5 งบการเงิน</h3>
+                <p>ใช้ข้อมูล Journal, JournalLine, ผังบัญชี และปีงบประมาณที่เลือก</p>
+                <p><strong>โหมดรายงาน:</strong></p>
+                <ul>
+                    <li><strong>Default ที่ระบบแนะนำ</strong> — จัดกลุ่มบัญชีจากประเภท (revenue, cogs, expense, asset, …)</li>
+                    <li><strong>ใช้ Mapping</strong> — จัดกลุ่มตามที่กำหนดใน modal <strong>Mapping เลขบัญชี</strong></li>
+                </ul>
+                <p><strong>แท็บรายงาน:</strong></p>
+                <ul>
+                    <li><strong>งบทดลอง (Trial Balance):</strong> ยอดเดบิต เครดิต คงเหลือทุกบัญชี · Export Excel/PDF</li>
+                    <li><strong>งบกำไร-ขาดทุน (P&amp;L):</strong> รายได้ COGS ค่าใช้จ่าย กำไรสุทธิ · คอลัมน์งบประมาณ ผลต่าง % รายได้ · Export Excel/PDF</li>
+                    <li><strong>งบดุล (Balance Sheet):</strong> สินทรัพย์ หนี้สิน ส่วนของเจ้าของ · Export Excel/PDF</li>
+                    <li><strong>งบกระแสเงินสด:</strong> กิจกรรมดำเนินงาน ลงทุน จัดหาเงิน · Export Excel</li>
+                    <li><strong>ภาษีซื้อ-ภาษีขาย:</strong> รายงาน VAT รายเดือน · Export Excel · PDF แบบฟอร์มซื้อ/ขาย · <strong>ไฟล์ RD Prep (ภ.พ.30)</strong></li>
+                </ul>
+                <p><strong>รายงานอื่นที่เกี่ยวข้อง:</strong></p>
+                <ul>
+                    <li><strong>รายงาน Job Costing:</strong> เมนู กำไรต่องาน — สรุป/แยกรายการ กรองวันที่และงาน · Export PDF</li>
+                    <li><strong>ความเคลื่อนไหวสต็อค:</strong> เมนูสต็อคสินค้า — กรองสินค้าและวันที่ · Export Excel</li>
+                    <li><strong>สมุดบัญชีแยกประเภท:</strong> จากผังบัญชี — Export ledger รายบัญชีเป็น Excel</li>
+                </ul>
+                <p><strong>การส่งออก:</strong> <code>trial-balance.xlsx</code>, <code>trial-balance.pdf</code>, <code>income-statement.xlsx</code>, <code>income-statement.pdf</code>, <code>balance-sheet.xlsx</code>, <code>balance-sheet.pdf</code>, <code>cash-flow.xlsx</code>, <code>monthly-vat.xlsx</code></p>
+
+                <h3 id="reports-dashboard">8.6 Dashboard — ภาพรวมการเงิน</h3>
+                <p>เมนู <strong>หน้าหลัก → Dashboard</strong> แสดงภาพรวมเชิงปฏิบัติการ (KPI ตามปีงบประมาณ, กราฟตามช่วงเวลาที่เลือก)</p>
+                <p><strong>KPI (ตามปีงบประมาณ):</strong></p>
+                <ul>
+                    <li>เงินสด + ธนาคาร (บัญชี asset รหัสขึ้นต้น 11)</li>
+                    <li>รายได้รวม</li>
+                    <li>กำไรสุทธิ</li>
+                    <li>มูลค่าสต็อค</li>
+                    <li>ลูกหนี้ — ลิงก์ไป AR Aging</li>
+                    <li>เจ้าหนี้ — ลิงก์ไป AP Aging</li>
+                </ul>
+                <p><strong>กราฟ (เลือกช่วงเวลา):</strong> เดือนนี้, เดือนที่แล้ว, 2–6 เดือน, 1 ปี, ปีที่แล้ว</p>
+                <ul>
+                    <li>ยอดขาย (Sales)</li>
+                    <li>กระแสเงินสด (Cash Flow — รับเข้า/จ่ายออก)</li>
+                    <li>การรับชำระ (Collections)</li>
+                    <li>ค่าใช้จ่ายตามหมวด (Expenses — donut 10 อันดับแรก)</li>
+                    <li>การจ่ายชำระ (Payments)</li>
+                </ul>
+                <p><strong>ตาราง:</strong> รายการบันทึกล่าสุด (Journal) · ใบกำกับค้างชำระ</p>
+                <div class="notice">
+                    KPI ใช้ขอบเขตปีงบประมาณ แต่กราฟใช้ช่วงวันที่ตามตัวเลือก dropdown — ควรตีความร่วมกันเมื่อวิเคราะห์
+                </div>
+
+                <h3 id="rd-prep">8.7 ส่งออก VAT และหัก ณ ที่จ่าย → RD Prep</h3>
+                <p><strong>RD Prep</strong> เป็นโปรแกรมของกรมสรรพากรสำหรับนำเข้าข้อมูลยื่นภาษีแบบอิเล็กทรอนิกส์ ระบบนี้สร้างไฟล์ <code>.txt</code> รูปแบบตัวคั่น <code>|</code> (pipe) พร้อมบรรทัดแรกเป็นชื่อคอลัมน์ เพื่อนำเข้า RD Prep ได้โดยตรง</p>
+
+                <h4>จุดเข้าใช้งานในระบบ</h4>
+                <ul>
+                    <li><strong>ศูนย์รวม (แนะนำ):</strong> เมนู <strong>การเงิน → ศูนย์การเงินและภาษี</strong> (<code>/{tenant}/finance/</code>) — เลือกเดือน ดาวน์โหลด ZIP รวม VAT + หัก ณ ที่จ่าย และลิงก์รายงานที่เกี่ยวข้อง</li>
+                    <li><strong>ภาษีมูลค่าเพิ่ม:</strong> เมนู <strong>รายงานภาษีซื้อ-ภาษีขาย</strong> (<code>/reports/tax/</code>) หรือจากกลุ่มการขาย/การซื้อ</li>
+                    <li><strong>ภาษีหัก ณ ที่จ่าย:</strong> เมนู <strong>การเงิน → จัดการภาษีหัก ณ ที่จ่าย</strong> (<code>/reports/wht/</code>)</li>
+                    <li><strong>Dashboard:</strong> ปุ่ม <strong>ศูนย์การเงินและภาษี (RD Prep)</strong></li>
+                </ul>
+
+                <h4>เตรียมข้อมูลก่อนส่งออก</h4>
+                <ol>
+                    <li>ตั้ง <strong>เลขประจำตัวผู้เสียภาษี 13 หลัก</strong> ของบริษัทในเมนู <strong>ตั้งค่าบริษัท</strong></li>
+                    <li>ตรวจเลขผู้เสียภาษีของ <strong>ลูกค้า/คู่ค้า</strong> (สำหรับหัก ณ ที่จ่าย) และ <strong>พนักงาน</strong> (สำหรับ ภ.ง.ด.1)</li>
+                    <li>บันทึกเอกสารในเดือนที่ยื่นให้ครบ: ใบกำกับภาษีซื้อ-ขาย, หนังสือรับรองหัก ณ ที่จ่าย, รายการเงินเดือนที่มีภาษีหัก</li>
+                </ol>
+
+                <h4>ไฟล์ภาษีมูลค่าเพิ่ม (ภ.พ.30)</h4>
+                <div class="table-wrap">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>ไฟล์</th>
+                                <th>ใช้กับ</th>
+                                <th>แหล่งข้อมูลในระบบ</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr>
+                                <td><code>vat_summary_rd_prep.txt</code></td>
+                                <td>สรุปยอดแบบ ภ.พ.30 ข้อ 1–9</td>
+                                <td>ยอดขาย/ซื้อ/VAT สุทธิ จาก Invoice และ Purchase ในเดือนที่เลือก</td>
+                            </tr>
+                            <tr>
+                                <td><code>rdprep_sales_vat_YYYY-MM.txt</code></td>
+                                <td>ใบแนบภาษีขาย</td>
+                                <td>รายการใบกำกับขายในเดือนนั้น</td>
+                            </tr>
+                            <tr>
+                                <td><code>rdprep_purchase_vat_YYYY-MM.txt</code></td>
+                                <td>ใบแนบภาษีซื้อ</td>
+                                <td>รายการใบซื้อในเดือนนั้น</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+                <p><strong>รหัสสาขาสำนักงานใหญ่ (VAT):</strong> <code>00000</code> (5 หลัก)</p>
+                <p><strong>ขั้นตอน:</strong></p>
+                <ol>
+                    <li>เปิด <strong>รายงานภาษีซื้อ-ภาษีขาย</strong> หรือ <strong>ศูนย์การเงินและภาษี</strong></li>
+                    <li>เลือก <strong>เดือนภาษี</strong> ที่ต้องการยื่น</li>
+                    <li>ตรวจยอดสรุปภาษีขาย/ซื้อ/VAT สุทธิในตาราง</li>
+                    <li>กด <strong>ดาวน์โหลด RD Prep</strong> → เลือก <code>vat_summary_rd_prep.txt</code> หรือ ZIP ภ.พ.30</li>
+                </ol>
+
+                <h4>ไฟล์ภาษีหัก ณ ที่จ่าย (ภ.ง.ด.1 / ภ.ง.ด.3 / ภ.ง.ด.53)</h4>
+                <div class="table-wrap">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>ไฟล์</th>
+                                <th>แบบ</th>
+                                <th>แหล่งข้อมูลในระบบ</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr>
+                                <td><code>pnd1_rd_prep.txt</code></td>
+                                <td>ภ.ง.ด.1 — เงินเดือน ม.40(1)</td>
+                                <td>รายการ <strong>ค่าจ้าง</strong> ที่มี <code>withholding_tax &gt; 0</code> ในงวดเดือนที่เลือก</td>
+                            </tr>
+                            <tr>
+                                <td><code>pnd3_rd_prep.txt</code></td>
+                                <td>ภ.ง.ด.3 — บุคคลธรรมดา</td>
+                                <td>หนังสือรับรองหัก ณ ที่จ่าย ประเภท <strong>ภงด.3</strong> (จากรับชำระหรือซื้อ)</td>
+                            </tr>
+                            <tr>
+                                <td><code>pnd53_rd_prep.txt</code></td>
+                                <td>ภ.ง.ด.53 — นิติบุคคล</td>
+                                <td>หนังสือรับรองหัก ณ ที่จ่าย ประเภท <strong>ภงด.53</strong></td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+                <p><strong>รหัสสาขาสำนักงานใหญ่ (หัก ณ ที่จ่าย):</strong> <code>000000</code> (6 หลัก)</p>
+                <p><strong>วันที่ในไฟล์:</strong> รูปแบบ <code>dd/mm/yyyy</code> ปี พ.ศ. — ใช้วันที่จ่ายจากหนังสือรับรอง หรือวันที่จ่ายเงินเดือน</p>
+                <p><strong>เงื่อนไขการหักภาษีในไฟล์:</strong> <code>1</code> = หัก ณ ที่จ่าย · <code>2</code> = ออกให้ตลอดไป · <code>3</code> = ออกให้ครั้งเดียว</p>
+                <p><strong>ขั้นตอน:</strong></p>
+                <ol>
+                    <li>สร้างหนังสือรับรองหัก ณ ที่จ่ายจาก <strong>ประวัติการขาย</strong> (รับชำระ) หรือ <strong>รายการซื้อ</strong> เมื่อมีการหักภาษี</li>
+                    <li>คิดเงินเดือนในเมนู <strong>ค่าจ้าง</strong> เพื่อให้มีรายการ ภ.ง.ด.1</li>
+                    <li>เปิด <strong>จัดการภาษีหัก ณ ที่จ่าย</strong> เลือกเดือน ตรวจรายการในแท็บ ภ.ง.ด.1 / 3 / 53</li>
+                    <li>ดาวน์โหลดไฟล์แยกหรือ ZIP หัก ณ ที่จ่าย</li>
+                </ol>
+
+                <h4>ดาวน์โหลด ZIP รวมทุกแบบ</h4>
+                <p>จาก <strong>ศูนย์การเงินและภาษี</strong> กด <strong>ดาวน์โหลด ZIP (VAT + หัก ณ ที่จ่าย)</strong> จะได้โครงสร้าง:</p>
+                <ul>
+                    <li><code>vat/</code> — ไฟล์ ภ.พ.30 ทั้งหมด</li>
+                    <li><code>wht/</code> — ไฟล์ ภ.ง.ด.1, ภ.ง.ด.3, ภ.ง.ด.53</li>
+                    <li><code>README.txt</code> — คำแนะนำการนำเข้า</li>
+                </ul>
+
+                <h4>การตั้งค่าในโปรแกรม RD Prep</h4>
+                <ol>
+                    <li>เปิด RD Prep → เลือกแบบที่ต้องการยื่น (ภ.พ.30 / ภ.ง.ด.1 / 3 / 53)</li>
+                    <li>เลือกเมนูนำเข้าข้อมูลจากไฟล์</li>
+                    <li>ตั้ง <strong>ตัวคั่นฟิลด์</strong> = <code>|</code></li>
+                    <li>เปิดใช้ <strong>บรรทัดแรกเป็นชื่อคอลัมน์</strong></li>
+                    <li>เลือกไฟล์ <code>.txt</code> ที่ดาวน์โหลดจากระบบ</li>
+                    <li>ตรวจสอบตัวอย่างข้อมูลก่อนยืนยันนำเข้า</li>
+                </ol>
+
+                <div class="notice">
+                    <strong>ข้อควรระวัง:</strong> ไฟล์ RD Prep เป็นเครื่องมือช่วยกรอกข้อมูล — ผู้ใช้ต้องตรวจยอดรวม เลขผู้เสียภาษี และรายการให้ตรงกับเอกสารจริงก่อนยื่นแบบ หากรายการในระบบไม่ครบ ให้บันทึกเอกสารหรือหนังสือรับรองให้ครบก่อนดาวน์โหลด
+                </div>
+            </section>
+
+            <section id="admin">
+                <h2>9. งานผู้ดูแลระบบ</h2>
+                <ul>
+                    <li><strong>Tenant และ UserProfile:</strong> กำหนดบริษัทของผู้ใช้เพื่อแยกข้อมูลตามองค์กร</li>
+                    <li><strong>Quick Tutorial:</strong> เพิ่มเนื้อหาช่วยเหลือที่แสดงใน modal ของแอป</li>
+                    <li><strong>AI Chat Setting:</strong> ตั้งค่า webhook URL, เปิด/ปิด AI Accounting Advisor, timeout และ system prompt</li>
+                    <li><strong>App Version:</strong> บันทึก version, release date และ release notes</li>
+                    <li><strong>Document Download/Upload:</strong> เมนูสำหรับ superuser เพื่อจัดการไฟล์เอกสารระบบ</li>
+                </ul>
+            </section>
+
+            <section id="controls">
+                <h2>10. ข้อควรระวังและแนวทางควบคุม</h2>
+                <ul>
+                    <li>ก่อนบันทึก Journal ทุกครั้ง ต้องตรวจว่ายอดเดบิตรวมเท่ากับเครดิตรวม</li>
+                    <li>ควรกำหนดรหัสเอกสารให้ไม่ซ้ำกันในแต่ละ Tenant เช่น INV, PUR, REC และ PAY</li>
+                    <li>ไม่ควรลบเอกสารที่มีผลต่อบัญชีหลังส่งรายงานภาษีแล้ว ให้ใช้เครดิต/เดบิตโน้ตหรือรายการปรับปรุงแทน</li>
+                    <li>ตรวจอัตรา VAT, social security rate และ social security max ในตั้งค่าบริษัทก่อนคำนวณเอกสาร</li>
+                    <li>สำรองฐานข้อมูล PostgreSQL เป็นประจำ โดยเฉพาะก่อน migrate หรือ import ข้อมูลจำนวนมาก</li>
+                    <li>สิทธิ์ superuser ควรใช้เฉพาะงานดูแลระบบ เช่น upload/download document และตั้งค่า AI</li>
+                </ul>
+            </section>
+
+            <section id="standard-accounts">
+                <h2>11. ผังบัญชีมาตรฐานจาก standard_thai_account.csv</h2>
+                <p>ตารางนี้ฝังข้อมูลจากไฟล์ <code>e:\AI\manual_accounting\standard_thai_account.csv</code> เพื่อใช้เป็นคู่มืออ้างอิงในการตั้งค่าผังบัญชีหรือนำเข้า Account master ในระบบ</p>
+                <div class="table-wrap">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>code</th>
+                                <th>name</th>
+                                <th>type</th>
+                                <th>normal</th>
+                                <th>parent</th>
+                                <th class="right">opening_balance</th>
+                                <th>is_active</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr><td>1101</td><td>เงินสด</td><td>asset</td><td>debit</td><td>11</td><td class="right">0</td><td>TRUE</td></tr>
+                            <tr><td>1102</td><td>เงินฝากธนาคาร-ออมทรัพย์</td><td>asset</td><td>debit</td><td>11</td><td class="right">0</td><td>TRUE</td></tr>
+                            <tr><td>1103</td><td>เงินฝากธนาคาร-กระแสรายวัน</td><td>asset</td><td>debit</td><td>11</td><td class="right">0</td><td>TRUE</td></tr>
+                            <tr><td>1104</td><td>เงินฝากประจำ</td><td>asset</td><td>debit</td><td>11</td><td class="right">0</td><td>TRUE</td></tr>
+                            <tr><td>1105</td><td>เงินเบิกเกินบัญชีธนาคาร</td><td>asset</td><td>credit</td><td>11</td><td class="right">0</td><td>TRUE</td></tr>
+                            <tr><td>1110</td><td>ลูกหนี้การค้า</td><td>asset</td><td>debit</td><td>11</td><td class="right">0</td><td>TRUE</td></tr>
+                            <tr><td>1111</td><td>ค่าเผื่อหนี้สงสัยจะสูญ</td><td>asset</td><td>credit</td><td>11</td><td class="right">0</td><td>TRUE</td></tr>
+                            <tr><td>1112</td><td>ตั๋วเงินรับ</td><td>asset</td><td>debit</td><td>11</td><td class="right">0</td><td>TRUE</td></tr>
+                            <tr><td>1113</td><td>ลูกหนี้อื่น</td><td>asset</td><td>debit</td><td>11</td><td class="right">0</td><td>TRUE</td></tr>
+                            <tr><td>1120</td><td>สินค้าคงเหลือ</td><td>asset</td><td>debit</td><td>11</td><td class="right">0</td><td>TRUE</td></tr>
+                            <tr><td>1121</td><td>วัตถุดิบ</td><td>asset</td><td>debit</td><td>11</td><td class="right">0</td><td>TRUE</td></tr>
+                            <tr><td>1122</td><td>งานระหว่างทำ</td><td>asset</td><td>debit</td><td>11</td><td class="right">0</td><td>TRUE</td></tr>
+                            <tr><td>1123</td><td>สินค้าสำเร็จรูป</td><td>asset</td><td>debit</td><td>11</td><td class="right">0</td><td>TRUE</td></tr>
+                            <tr><td>1124</td><td>วัสดุสิ้นเปลือง</td><td>asset</td><td>debit</td><td>11</td><td class="right">0</td><td>TRUE</td></tr>
+                            <tr><td>1130</td><td>เงินทดรองจ่าย</td><td>asset</td><td>debit</td><td>11</td><td class="right">0</td><td>TRUE</td></tr>
+                            <tr><td>1131</td><td>รายได้ค้างรับ</td><td>asset</td><td>debit</td><td>11</td><td class="right">0</td><td>TRUE</td></tr>
+                            <tr><td>1132</td><td>ค่าใช้จ่ายจ่ายล่วงหน้า</td><td>asset</td><td>debit</td><td>11</td><td class="right">0</td><td>TRUE</td></tr>
+                            <tr><td>1133</td><td>ภาษีมูลค่าเพิ่มซื้อ (VAT Input)</td><td>asset</td><td>debit</td><td>11</td><td class="right">0</td><td>TRUE</td></tr>
+                            <tr><td>1134</td><td>ภาษีหัก ณ ที่จ่ายถูกหัก</td><td>asset</td><td>debit</td><td>11</td><td class="right">0</td><td>TRUE</td></tr>
+                            <tr><td>1201</td><td>ที่ดิน</td><td>asset</td><td>debit</td><td>12</td><td class="right">0</td><td>TRUE</td></tr>
+                            <tr><td>1202</td><td>อาคาร</td><td>asset</td><td>debit</td><td>12</td><td class="right">0</td><td>TRUE</td></tr>
+                            <tr><td>1203</td><td>ค่าเสื่อมราคาสะสม-อาคาร</td><td>asset</td><td>credit</td><td>12</td><td class="right">0</td><td>TRUE</td></tr>
+                            <tr><td>1204</td><td>เครื่องจักรและอุปกรณ์</td><td>asset</td><td>debit</td><td>12</td><td class="right">0</td><td>TRUE</td></tr>
+                            <tr><td>1205</td><td>ค่าเสื่อมราคาสะสม-เครื่องจักร</td><td>asset</td><td>credit</td><td>12</td><td class="right">0</td><td>TRUE</td></tr>
+                            <tr><td>1206</td><td>ยานพาหนะ</td><td>asset</td><td>debit</td><td>12</td><td class="right">0</td><td>TRUE</td></tr>
+                            <tr><td>1207</td><td>ค่าเสื่อมราคาสะสม-ยานพาหนะ</td><td>asset</td><td>credit</td><td>12</td><td class="right">0</td><td>TRUE</td></tr>
+                            <tr><td>1208</td><td>เฟอร์นิเจอร์และอุปกรณ์สำนักงาน</td><td>asset</td><td>debit</td><td>12</td><td class="right">0</td><td>TRUE</td></tr>
+                            <tr><td>1209</td><td>ค่าเสื่อมราคาสะสม-เฟอร์นิเจอร์</td><td>asset</td><td>credit</td><td>12</td><td class="right">0</td><td>TRUE</td></tr>
+                            <tr><td>1210</td><td>คอมพิวเตอร์และอุปกรณ์ IT</td><td>asset</td><td>debit</td><td>12</td><td class="right">0</td><td>TRUE</td></tr>
+                            <tr><td>1211</td><td>ค่าเสื่อมราคาสะสม-คอมพิวเตอร์</td><td>asset</td><td>credit</td><td>12</td><td class="right">0</td><td>TRUE</td></tr>
+                            <tr><td>1220</td><td>สินทรัพย์ไม่มีตัวตน</td><td>asset</td><td>debit</td><td>12</td><td class="right">0</td><td>TRUE</td></tr>
+                            <tr><td>1221</td><td>ค่าตัดจำหน่ายสะสม-สินทรัพย์ไม่มีตัวตน</td><td>asset</td><td>credit</td><td>12</td><td class="right">0</td><td>TRUE</td></tr>
+                            <tr><td>1230</td><td>เงินลงทุนระยะยาว</td><td>asset</td><td>debit</td><td>12</td><td class="right">0</td><td>TRUE</td></tr>
+                            <tr><td>1240</td><td>เงินมัดจำและเงินประกัน</td><td>asset</td><td>debit</td><td>12</td><td class="right">0</td><td>TRUE</td></tr>
+                            <tr><td>2101</td><td>เจ้าหนี้การค้า</td><td>liability</td><td>credit</td><td>21</td><td class="right">0</td><td>TRUE</td></tr>
+                            <tr><td>2102</td><td>ตั๋วเงินจ่าย</td><td>liability</td><td>credit</td><td>21</td><td class="right">0</td><td>TRUE</td></tr>
+                            <tr><td>2103</td><td>เจ้าหนี้อื่น</td><td>liability</td><td>credit</td><td>21</td><td class="right">0</td><td>TRUE</td></tr>
+                            <tr><td>2104</td><td>เงินกู้ยืมระยะสั้น</td><td>liability</td><td>credit</td><td>21</td><td class="right">0</td><td>TRUE</td></tr>
+                            <tr><td>2105</td><td>ส่วนของเงินกู้ระยะยาวที่ถึงกำหนดชำระภายใน 1 ปี</td><td>liability</td><td>credit</td><td>21</td><td class="right">0</td><td>TRUE</td></tr>
+                            <tr><td>2110</td><td>ค่าใช้จ่ายค้างจ่าย</td><td>liability</td><td>credit</td><td>21</td><td class="right">0</td><td>TRUE</td></tr>
+                            <tr><td>2111</td><td>เงินเดือนค้างจ่าย</td><td>liability</td><td>credit</td><td>21</td><td class="right">0</td><td>TRUE</td></tr>
+                            <tr><td>2112</td><td>ดอกเบี้ยค้างจ่าย</td><td>liability</td><td>credit</td><td>21</td><td class="right">0</td><td>TRUE</td></tr>
+                            <tr><td>2113</td><td>รายได้รับล่วงหน้า</td><td>liability</td><td>credit</td><td>21</td><td class="right">0</td><td>TRUE</td></tr>
+                            <tr><td>2120</td><td>ภาษีมูลค่าเพิ่มขาย (VAT Output)</td><td>liability</td><td>credit</td><td>21</td><td class="right">0</td><td>TRUE</td></tr>
+                            <tr><td>2121</td><td>ภาษีหัก ณ ที่จ่ายนำส่ง</td><td>liability</td><td>credit</td><td>21</td><td class="right">0</td><td>TRUE</td></tr>
+                            <tr><td>2122</td><td>ภาษีเงินได้นิติบุคคลค้างจ่าย</td><td>liability</td><td>credit</td><td>21</td><td class="right">0</td><td>TRUE</td></tr>
+                            <tr><td>2123</td><td>ประกันสังคมค้างจ่าย</td><td>liability</td><td>credit</td><td>21</td><td class="right">0</td><td>TRUE</td></tr>
+                            <tr><td>2201</td><td>เงินกู้ยืมระยะยาว</td><td>liability</td><td>credit</td><td>22</td><td class="right">0</td><td>TRUE</td></tr>
+                            <tr><td>2202</td><td>หุ้นกู้</td><td>liability</td><td>credit</td><td>22</td><td class="right">0</td><td>TRUE</td></tr>
+                            <tr><td>2203</td><td>ภาระผูกพันผลประโยชน์พนักงาน</td><td>liability</td><td>credit</td><td>22</td><td class="right">0</td><td>TRUE</td></tr>
+                            <tr><td>2204</td><td>เงินประกันผลงาน</td><td>liability</td><td>credit</td><td>22</td><td class="right">0</td><td>TRUE</td></tr>
+                            <tr><td>3101</td><td>ทุนจดทะเบียน</td><td>equity</td><td>credit</td><td>31</td><td class="right">0</td><td>TRUE</td></tr>
+                            <tr><td>3102</td><td>ทุนที่ออกและชำระแล้ว</td><td>equity</td><td>credit</td><td>31</td><td class="right">0</td><td>TRUE</td></tr>
+                            <tr><td>3103</td><td>ส่วนเกินมูลค่าหุ้น</td><td>equity</td><td>credit</td><td>31</td><td class="right">0</td><td>TRUE</td></tr>
+                            <tr><td>3110</td><td>กำไรสะสม</td><td>equity</td><td>credit</td><td>31</td><td class="right">0</td><td>TRUE</td></tr>
+                            <tr><td>3111</td><td>กำไร(ขาดทุน)สะสม-ยกมา</td><td>equity</td><td>credit</td><td>31</td><td class="right">0</td><td>TRUE</td></tr>
+                            <tr><td>3112</td><td>กำไร(ขาดทุน)สุทธิประจำปี</td><td>equity</td><td>credit</td><td>31</td><td class="right">0</td><td>TRUE</td></tr>
+                            <tr><td>3120</td><td>สำรองตามกฎหมาย</td><td>equity</td><td>credit</td><td>31</td><td class="right">0</td><td>TRUE</td></tr>
+                            <tr><td>3130</td><td>เงินถอน (สำหรับห้างฯ)</td><td>equity</td><td>credit</td><td>31</td><td class="right">0</td><td>TRUE</td></tr>
+                            <tr><td>4101</td><td>รายได้จากการขายสินค้า</td><td>revenue</td><td>credit</td><td>41</td><td class="right">0</td><td>TRUE</td></tr>
+                            <tr><td>4102</td><td>รายได้จากการให้บริการ</td><td>revenue</td><td>credit</td><td>41</td><td class="right">0</td><td>TRUE</td></tr>
+                            <tr><td>4103</td><td>รายได้จากสัญญา</td><td>revenue</td><td>credit</td><td>41</td><td class="right">0</td><td>TRUE</td></tr>
+                            <tr><td>4110</td><td>ส่วนลดการค้าให้ลูกค้า (Dr)</td><td>revenue</td><td>debit</td><td>41</td><td class="right">0</td><td>TRUE</td></tr>
+                            <tr><td>4111</td><td>สินค้าที่ลูกค้าส่งคืน (Dr)</td><td>revenue</td><td>debit</td><td>41</td><td class="right">0</td><td>TRUE</td></tr>
+                            <tr><td>4201</td><td>ดอกเบี้ยรับ</td><td>revenue</td><td>credit</td><td>42</td><td class="right">0</td><td>TRUE</td></tr>
+                            <tr><td>4202</td><td>เงินปันผลรับ</td><td>revenue</td><td>credit</td><td>42</td><td class="right">0</td><td>TRUE</td></tr>
+                            <tr><td>4203</td><td>กำไรจากการจำหน่ายสินทรัพย์</td><td>revenue</td><td>credit</td><td>42</td><td class="right">0</td><td>TRUE</td></tr>
+                            <tr><td>4204</td><td>รายได้อื่น</td><td>revenue</td><td>credit</td><td>42</td><td class="right">0</td><td>TRUE</td></tr>
+                            <tr><td>5101</td><td>ต้นทุนสินค้าขาย</td><td>cogs</td><td>debit</td><td>51</td><td class="right">0</td><td>TRUE</td></tr>
+                            <tr><td>5102</td><td>ต้นทุนวัตถุดิบ</td><td>cogs</td><td>debit</td><td>51</td><td class="right">0</td><td>TRUE</td></tr>
+                            <tr><td>5103</td><td>ค่าแรงทางตรง</td><td>cogs</td><td>debit</td><td>51</td><td class="right">0</td><td>TRUE</td></tr>
+                            <tr><td>5104</td><td>ค่าโสหุ้ยการผลิต</td><td>cogs</td><td>debit</td><td>51</td><td class="right">0</td><td>TRUE</td></tr>
+                            <tr><td>5105</td><td>ต้นทุนการให้บริการ</td><td>cogs</td><td>debit</td><td>51</td><td class="right">0</td><td>TRUE</td></tr>
+                            <tr><td>6101</td><td>เงินเดือนพนักงานขาย</td><td>expense</td><td>debit</td><td>61</td><td class="right">0</td><td>TRUE</td></tr>
+                            <tr><td>6102</td><td>ค่านายหน้า</td><td>expense</td><td>debit</td><td>61</td><td class="right">0</td><td>TRUE</td></tr>
+                            <tr><td>6103</td><td>ค่าโฆษณาและส่งเสริมการขาย</td><td>expense</td><td>debit</td><td>61</td><td class="right">0</td><td>TRUE</td></tr>
+                            <tr><td>6104</td><td>ค่าขนส่งสินค้าออก</td><td>expense</td><td>debit</td><td>61</td><td class="right">0</td><td>TRUE</td></tr>
+                            <tr><td>6105</td><td>ค่าบรรจุภัณฑ์</td><td>expense</td><td>debit</td><td>61</td><td class="right">0</td><td>TRUE</td></tr>
+                            <tr><td>6201</td><td>เงินเดือนผู้บริหารและพนักงานสำนักงาน</td><td>expense</td><td>debit</td><td>62</td><td class="right">0</td><td>TRUE</td></tr>
+                            <tr><td>6202</td><td>โบนัสและค่าตอบแทนพิเศษ</td><td>expense</td><td>debit</td><td>62</td><td class="right">0</td><td>TRUE</td></tr>
+                            <tr><td>6203</td><td>ประกันสังคม (ส่วนนายจ้าง)</td><td>expense</td><td>debit</td><td>62</td><td class="right">0</td><td>TRUE</td></tr>
+                            <tr><td>6204</td><td>กองทุนสำรองเลี้ยงชีพ (ส่วนนายจ้าง)</td><td>expense</td><td>debit</td><td>62</td><td class="right">0</td><td>TRUE</td></tr>
+                            <tr><td>6205</td><td>ค่าเช่า</td><td>expense</td><td>debit</td><td>62</td><td class="right">0</td><td>TRUE</td></tr>
+                            <tr><td>6206</td><td>ค่าสาธารณูปโภค (ไฟฟ้า น้ำ โทรศัพท์)</td><td>expense</td><td>debit</td><td>62</td><td class="right">0</td><td>TRUE</td></tr>
+                            <tr><td>6207</td><td>ค่าซ่อมแซมและบำรุงรักษา</td><td>expense</td><td>debit</td><td>62</td><td class="right">0</td><td>TRUE</td></tr>
+                            <tr><td>6208</td><td>ค่าเสื่อมราคา</td><td>expense</td><td>debit</td><td>62</td><td class="right">0</td><td>TRUE</td></tr>
+                            <tr><td>6209</td><td>ค่าตัดจำหน่าย</td><td>expense</td><td>debit</td><td>62</td><td class="right">0</td><td>TRUE</td></tr>
+                            <tr><td>6210</td><td>ค่าเบี้ยประกันภัย</td><td>expense</td><td>debit</td><td>62</td><td class="right">0</td><td>TRUE</td></tr>
+                            <tr><td>6211</td><td>ค่าวัสดุสำนักงาน</td><td>expense</td><td>debit</td><td>62</td><td class="right">0</td><td>TRUE</td></tr>
+                            <tr><td>6212</td><td>ค่าเดินทางและพาหนะ</td><td>expense</td><td>debit</td><td>62</td><td class="right">0</td><td>TRUE</td></tr>
+                            <tr><td>6213</td><td>ค่าอาหารและบันเทิง</td><td>expense</td><td>debit</td><td>62</td><td class="right">0</td><td>TRUE</td></tr>
+                            <tr><td>6214</td><td>ค่าธรรมเนียมวิชาชีพ (บัญชี/กฎหมาย)</td><td>expense</td><td>debit</td><td>62</td><td class="right">0</td><td>TRUE</td></tr>
+                            <tr><td>6215</td><td>ค่าที่ปรึกษา</td><td>expense</td><td>debit</td><td>62</td><td class="right">0</td><td>TRUE</td></tr>
+                            <tr><td>6216</td><td>หนี้สูญและหนี้สงสัยจะสูญ</td><td>expense</td><td>debit</td><td>62</td><td class="right">0</td><td>TRUE</td></tr>
+                            <tr><td>6217</td><td>ค่าใช้จ่ายอื่น</td><td>expense</td><td>debit</td><td>62</td><td class="right">0</td><td>TRUE</td></tr>
+                            <tr><td>6301</td><td>ดอกเบี้ยจ่าย</td><td>expense</td><td>debit</td><td>63</td><td class="right">0</td><td>TRUE</td></tr>
+                            <tr><td>6302</td><td>ค่าธรรมเนียมธนาคาร</td><td>expense</td><td>debit</td><td>63</td><td class="right">0</td><td>TRUE</td></tr>
+                            <tr><td>6303</td><td>ขาดทุนจากอัตราแลกเปลี่ยน</td><td>expense</td><td>debit</td><td>63</td><td class="right">0</td><td>TRUE</td></tr>
+                            <tr><td>6304</td><td>ขาดทุนจากการจำหน่ายสินทรัพย์</td><td>expense</td><td>debit</td><td>63</td><td class="right">0</td><td>TRUE</td></tr>
+                            <tr><td>6401</td><td>ภาษีเงินได้นิติบุคคล</td><td>expense</td><td>debit</td><td>64</td><td class="right">0</td><td>TRUE</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </section>
+        </main>
+    </div>
+
+    <footer>
+        คู่มือนี้สร้างเป็นไฟล์ HTML แบบ standalone สามารถเปิดอ่านใน browser หรือสั่งพิมพ์/บันทึกเป็น PDF ได้โดยตรง
+    </footer>
+</body>
+</html>

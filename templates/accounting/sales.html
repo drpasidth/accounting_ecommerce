@@ -1,0 +1,584 @@
+{% extends 'accounting/base.html' %}
+{% load accounting_extras %}
+{% block extra_head %}
+<link href="https://cdn.jsdelivr.net/npm/tom-select@2.3.1/dist/css/tom-select.bootstrap5.min.css" rel="stylesheet">
+<style>
+    .ts-wrapper.form-select { padding: 0; border: 0; }
+    .ts-dropdown .option .customer-meta { color: #6c757d; font-size: .85em; }
+</style>
+{% endblock %}
+{% block content %}
+<h1>🛒 รายการขาย</h1>
+<div class="card panel p-4 mb-4">
+    <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+        <h3 class="mb-0">ลูกค้า</h3>
+        <button type="button" class="btn btn-outline-primary" data-bs-toggle="modal" data-bs-target="#addCustomerModal">เพิ่มลูกค้า</button>
+    </div>
+    <p class="text-muted mb-0">กดปุ่มเพื่อเพิ่มลูกค้าใหม่ก่อนสร้างรายการขาย</p>
+</div>
+<div class="modal fade" id="addCustomerModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header bg-primary text-white">
+                <h5 class="modal-title fw-bold">👤 เพิ่มลูกค้าใหม่</h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body px-4 py-3">
+                <form method="post" id="add-customer-form">
+                    {% csrf_token %}
+                    <input type="hidden" name="action" value="create_customer">
+                    <p class="text-muted small fw-semibold mb-3">📋 ข้อมูลลูกค้า</p>
+                    <div class="row g-3">
+                        <div class="col-12">
+                            <label class="form-label fw-semibold">ชื่อลูกค้า / บริษัท <span class="text-danger">*</span></label>
+                            <input type="text" name="name" class="form-control" placeholder="เช่น บริษัท ABC จำกัด" required>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label fw-semibold">เลขประจำตัวผู้เสียภาษี</label>
+                            <input type="text" name="tax_id" class="form-control" placeholder="0-0000-00000-00-0">
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label fw-semibold">เบอร์โทรศัพท์</label>
+                            <input type="text" name="phone" class="form-control" placeholder="0x-xxxx-xxxx">
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label fw-semibold">เครดิต (วัน)</label>
+                            <input type="number" name="credit_days" class="form-control" value="30" min="0">
+                        </div>
+                        <div class="col-12">
+                            <label class="form-label fw-semibold">ที่อยู่</label>
+                            <textarea name="address" class="form-control" rows="3" placeholder="ที่อยู่สำหรับออกเอกสาร"></textarea>
+                        </div>
+                    </div>
+                </form>
+            </div>
+            <div class="modal-footer bg-light">
+                <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">ยกเลิก</button>
+                <button type="submit" class="btn btn-primary px-4" form="add-customer-form">✅ เพิ่มลูกค้า</button>
+            </div>
+        </div>
+    </div>
+</div>
+<div class="card panel p-4 mb-4">
+    <h3>สร้างรายการขาย</h3>
+    <form method="post" id="sales-form">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="create_sale_preview">
+        <div class="row g-3">
+            <div class="col-md-6">
+                <label class="form-label" for="salesCustomerSelect">ลูกค้า</label>
+                <select name="customer_id" id="salesCustomerSelect" class="form-select" required
+                        placeholder="พิมพ์รหัสหรือชื่อลูกค้าเพื่อค้นหา...">
+                    <option value="">พิมพ์ค้นหาหรือเลือกลูกค้า...</option>
+                    {% for customer in customers %}
+                        <option value="{{ customer.id }}"
+                                data-code="{{ customer.code }}"
+                                data-name="{{ customer.name }}"
+                                data-tax="{{ customer.tax_id }}"
+                                data-phone="{{ customer.phone }}">
+                            {{ customer.code }} — {{ customer.name }}
+                        </option>
+                    {% endfor %}
+                </select>
+                <div class="form-text">พิมพ์บางส่วนของรหัส/ชื่อ/เลขภาษี/เบอร์โทร เพื่อกรองรายการ</div>
+            </div>
+            <div class="col-md-3">
+                <label class="form-label">วันที่ขาย</label>
+                <input type="date" name="idate" class="form-control" value="{{ today|date:'Y-m-d' }}">
+            </div>
+            <div class="col-md-3">
+                <label class="form-label">ครบกำหนด</label>
+                <input type="date" name="due_date" class="form-control" value="{{ today|date:'Y-m-d' }}">
+            </div>
+            <div class="col-md-4">
+                <label class="form-label">รูปแบบการขาย</label>
+                <select name="sale_mode" class="form-select">
+                    <option value="credit">ขายเชื่อ (ลูกหนี้การค้า)</option>
+                    <option value="cash">ขายสด (เงินสด)</option>
+                    <option value="transfer">โอนเงิน (เงินฝากธนาคาร)</option>
+                </select>
+            </div>
+            <div class="col-md-4">
+                <label class="form-label">ส่วนลดรวม</label>
+                <input type="number" step="0.01" name="discount" class="form-control" value="0">
+            </div>
+            <div class="col-md-4 d-flex align-items-end">
+                <div class="form-check">
+                    <input class="form-check-input" type="checkbox" name="use_vat" id="use_vat" checked>
+                    <label class="form-check-label" for="use_vat">มี VAT 7%</label>
+                </div>
+            </div>
+            <div class="col-md-4 d-flex align-items-end">
+                <div class="form-check">
+                    <input class="form-check-input" type="checkbox" name="use_wht" id="use_wht">
+                    <label class="form-check-label" for="use_wht">มีภาษีหัก ณ ที่จ่าย</label>
+                </div>
+            </div>
+            <div class="col-12" id="wht-fields" style="display:none;">
+                <div class="card border-warning bg-light">
+                    <div class="card-body py-3">
+                        <div class="row g-3 align-items-end">
+                            <div class="col-md-4">
+                                <label class="form-label" for="wht_rate_choice">อัตราหัก ณ ที่จ่าย</label>
+                                <select name="wht_rate_choice" id="wht_rate_choice" class="form-select">
+                                    <option value="">-- เลือกอัตรา --</option>
+                                    <option value="1">1%</option>
+                                    <option value="2">2%</option>
+                                    <option value="3">3% (บริการ/ค่าจ้างทั่วไป)</option>
+                                    <option value="5">5% (ค่าเช่า)</option>
+                                    <option value="15">15%</option>
+                                    <option value="custom">กำหนดอัตราเอง (%)</option>
+                                    <option value="amount">กำหนดจำนวนเงินเอง (บาท)</option>
+                                </select>
+                            </div>
+                            <div class="col-md-3" id="wht-rate-custom-wrap" style="display:none;">
+                                <label class="form-label" for="wht_rate">อัตรา (%)</label>
+                                <input type="number" step="0.01" min="0" name="wht_rate" id="wht_rate" class="form-control" placeholder="เช่น 3">
+                            </div>
+                            <div class="col-md-3" id="wht-amount-custom-wrap" style="display:none;">
+                                <label class="form-label" for="wht_amount">จำนวนเงินหัก (บาท)</label>
+                                <input type="number" step="0.01" min="0" name="wht_amount" id="wht_amount" class="form-control" placeholder="0.00">
+                            </div>
+                            <div class="col-md-5">
+                                <div class="form-text mb-0">
+                                    คำนวณจากยอดก่อน VAT (หลังหักส่วนลด) เว้นแต่ระบุจำนวนเงินเอง
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-4">
+                <label class="form-label">ค่าดำเนินการ/ค่าธรรมเนียม</label>
+                <input type="number" step="0.01" min="0" name="other_fees" id="other_fees" class="form-control" value="0" placeholder="0.00">
+                <div class="form-text">เช่น ค่าธรรมเนียมธนาคาร — ลงบัญชีค่าใช้จ่ายอื่น ๆ</div>
+            </div>
+            <div class="col-md-4">
+                <label class="form-label">ประเภทราคา VAT</label>
+                <select name="vat_type" class="form-select">
+                    <option value="exclusive">Exclusive VAT (ราคาไม่รวม VAT)</option>
+                    <option value="inclusive">Inclusive VAT (ราคารวม VAT)</option>
+                </select>
+            </div>
+            <div class="col-md-4">
+                <label class="form-label">ใบสั่งงาน (ถ้ามี)</label>
+                <select name="job_order_id" class="form-select">
+                    <option value="">— ไม่ระบุงาน —</option>
+                    {% for job in open_job_orders %}
+                    <option value="{{ job.id }}">{{ job.job_no }} — {{ job.description|default:job.product.name|default:'งานผลิต' }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="col-12">
+                <label class="form-label">หมายเหตุ</label>
+                <input type="text" name="note" class="form-control">
+            </div>
+        </div>
+        {% with account_fields=sales_form_account_fields %}
+        {% include 'accounting/_account_fields.html' %}
+        {% endwith %}
+        <div class="d-flex justify-content-between align-items-center mt-4 mb-2 flex-wrap gap-2">
+            <h4 class="mb-0">รายการสินค้า</h4>
+            <div class="d-flex flex-wrap gap-2">
+                <button type="button" class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#addProductModal">เพิ่มรหัสสินค้า</button>
+                <button type="button" class="btn btn-outline-primary" id="add-product-row">เพิ่มรายการสินค้า</button>
+            </div>
+        </div>
+        <div class="table-responsive">
+            <table class="table table-striped table-hover align-middle" id="sales-items-table">
+                <thead>
+                    <tr>
+                        <th>สินค้า</th>
+                        <th>รายละเอียด</th>
+                        <th style="width:110px;">จำนวน</th>
+                        <th style="width:100px;">หน่วย</th>
+                        <th style="width:140px;">ราคาต่อหน่วย</th>
+                        <th>คงเหลือ</th>
+                        <th></th>
+                    </tr>
+                </thead>
+                <tbody>
+                {% for _ in line_count %}
+                    <tr>
+                        <td>
+                            <select name="product_id" class="form-select sales-product-select">
+                                <option value="">-- เลือกสินค้า --</option>
+                                {% for product in products %}
+                                    <option value="{{ product.id }}"
+                                            data-price="{{ product.price }}"
+                                            data-unit="{{ product.unit }}"
+                                            data-name="{{ product.name }}">
+                                        {{ product.code }} — {{ product.name }}
+                                    </option>
+                                {% endfor %}
+                            </select>
+                        </td>
+                        <td><input type="text" name="item_description" class="form-control"></td>
+                        <td><input type="number" step="0.01" name="qty" class="form-control" value="1"></td>
+                        <td><input type="text" name="item_unit" class="form-control sales-item-unit" value="" readonly tabindex="-1"></td>
+                        <td><input type="number" step="0.01" name="price" class="form-control" value="0" placeholder="ราคา/หน่วย"></td>
+                        <td class="text-muted small">สต็อคติดลบได้</td>
+                        <td><button type="button" class="btn btn-outline-danger btn-sm remove-product-row">ลบรายการ</button></td>
+                    </tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        <button type="submit" class="btn btn-primary">บันทึกรายการขาย</button>
+    </form>
+</div>
+<div class="modal fade" id="addProductModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title">เพิ่มรหัสสินค้า</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <form method="post" id="add-product-form">
+                    {% csrf_token %}
+                    <input type="hidden" name="action" value="create_product">
+                    {{ product_form.as_p }}
+                </form>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">ยกเลิก</button>
+                <button type="submit" class="btn btn-primary" form="add-product-form">เพิ่มสินค้าเข้าสต็อค</button>
+            </div>
+        </div>
+    </div>
+</div>
+<script>
+        document.addEventListener('DOMContentLoaded', function () {
+        {% if open_product_modal %}
+        const addProductModalElement = document.getElementById('addProductModal');
+        if (addProductModalElement) {
+            new bootstrap.Modal(addProductModalElement).show();
+        }
+        {% endif %}
+        {% if open_customer_modal %}
+        const addCustomerModalElement = document.getElementById('addCustomerModal');
+        if (addCustomerModalElement) {
+            new bootstrap.Modal(addCustomerModalElement).show();
+        }
+        {% endif %}
+        const addProductRowButton = document.getElementById('add-product-row');
+        const salesItemsTableBody = document.querySelector('#sales-items-table tbody');
+        const productRowTemplate = `{% filter escapejs %}<tr>
+                        <td>
+                            <select name="product_id" class="form-select sales-product-select">
+                                <option value="">-- เลือกสินค้า --</option>
+                                {% for product in products %}
+                                    <option value="{{ product.id }}"
+                                            data-price="{{ product.price }}"
+                                            data-unit="{{ product.unit }}"
+                                            data-name="{{ product.name }}">
+                                        {{ product.code }} — {{ product.name }}
+                                    </option>
+                                {% endfor %}
+                            </select>
+                        </td>
+                        <td><input type="text" name="item_description" class="form-control"></td>
+                        <td><input type="number" step="0.01" name="qty" class="form-control" value="1"></td>
+                        <td><input type="text" name="item_unit" class="form-control sales-item-unit" value="" readonly tabindex="-1"></td>
+                        <td><input type="number" step="0.01" name="price" class="form-control" value="0" placeholder="ราคา/หน่วย"></td>
+                        <td class="text-muted small">สต็อคติดลบได้</td>
+                        <td><button type="button" class="btn btn-outline-danger btn-sm remove-product-row">ลบรายการ</button></td>
+                    </tr>{% endfilter %}`;
+
+        function applyProductToRow(selectEl) {
+            const row = selectEl.closest('tr');
+            if (!row) return;
+            const option = selectEl.options[selectEl.selectedIndex];
+            const unitInput = row.querySelector('.sales-item-unit');
+            const priceInput = row.querySelector('input[name="price"]');
+            const descInput = row.querySelector('input[name="item_description"]');
+            if (unitInput) {
+                unitInput.value = option && option.value ? (option.dataset.unit || '') : '';
+            }
+            if (option && option.value) {
+                if (priceInput && (!priceInput.value || Number(priceInput.value) === 0)) {
+                    priceInput.value = option.dataset.price || '0';
+                }
+                if (descInput && !descInput.value.trim()) {
+                    descInput.value = option.dataset.name || '';
+                }
+            }
+        }
+
+        if (addProductRowButton && salesItemsTableBody) {
+            addProductRowButton.addEventListener('click', function () {
+                salesItemsTableBody.insertAdjacentHTML('beforeend', productRowTemplate);
+                const newSelect = salesItemsTableBody.querySelector('tr:last-child .sales-product-select');
+                if (newSelect && typeof window.initSalesProductSelect === 'function') {
+                    window.initSalesProductSelect(newSelect);
+                }
+            });
+            salesItemsTableBody.addEventListener('click', function (event) {
+                const removeButton = event.target.closest('.remove-product-row');
+                if (!removeButton) {
+                    return;
+                }
+                const rows = salesItemsTableBody.querySelectorAll('tr');
+                if (rows.length <= 1) {
+                    return;
+                }
+                removeButton.closest('tr').remove();
+            });
+            salesItemsTableBody.addEventListener('change', function (event) {
+                if (event.target.classList.contains('sales-product-select')) {
+                    applyProductToRow(event.target);
+                }
+            });
+            salesItemsTableBody.querySelectorAll('.sales-product-select').forEach(applyProductToRow);
+        }
+
+        const useWhtCheckbox = document.getElementById('use_wht');
+        const whtFields = document.getElementById('wht-fields');
+        const whtRateChoice = document.getElementById('wht_rate_choice');
+        const whtRateCustomWrap = document.getElementById('wht-rate-custom-wrap');
+        const whtAmountCustomWrap = document.getElementById('wht-amount-custom-wrap');
+        const otherFeesInput = document.getElementById('other_fees');
+
+        function syncFeeAccountVisibility() {
+            const hasFees = otherFeesInput && parseFloat(otherFeesInput.value || '0') > 0;
+            document.querySelectorAll('.account-field-role-fee').forEach(function (el) {
+                el.style.display = hasFees ? '' : 'none';
+            });
+        }
+
+        function syncWhtFieldVisibility() {
+            const enabled = useWhtCheckbox && useWhtCheckbox.checked;
+            if (whtFields) {
+                whtFields.style.display = enabled ? '' : 'none';
+            }
+            document.querySelectorAll('.account-field-role-wht').forEach(function (el) {
+                el.style.display = enabled ? '' : 'none';
+            });
+            if (!enabled) {
+                return;
+            }
+            const choice = whtRateChoice ? whtRateChoice.value : '';
+            if (whtRateCustomWrap) {
+                whtRateCustomWrap.style.display = choice === 'custom' ? '' : 'none';
+            }
+            if (whtAmountCustomWrap) {
+                whtAmountCustomWrap.style.display = choice === 'amount' ? '' : 'none';
+            }
+        }
+
+        if (useWhtCheckbox) {
+            useWhtCheckbox.addEventListener('change', syncWhtFieldVisibility);
+        }
+        if (whtRateChoice) {
+            whtRateChoice.addEventListener('change', syncWhtFieldVisibility);
+        }
+        if (otherFeesInput) {
+            otherFeesInput.addEventListener('input', syncFeeAccountVisibility);
+        }
+        syncWhtFieldVisibility();
+        syncFeeAccountVisibility();
+    });
+</script>
+{% if sales_preview %}
+<div class="modal fade" id="salesConfirmModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title">ยืนยันรายการขาย</h5>
+                <a href="{% tenant_url 'accounting:sales' %}" class="btn-close"></a>
+            </div>
+            <div class="modal-body">
+                <div class="row g-3 mb-3">
+                    <div class="col-md-4"><strong>ลูกค้า:</strong> {{ sales_preview.customer.name }}</div>
+                    <div class="col-md-4"><strong>วันที่ขาย:</strong> {{ sales_preview.sale_date }}</div>
+                    <div class="col-md-4"><strong>รูปแบบ:</strong> {{ sales_preview.sale_mode_label }}</div>
+                    <div class="col-md-4"><strong>ครบกำหนด:</strong> {{ sales_preview.due_date }}</div>
+                    <div class="col-md-8"><strong>หมายเหตุ:</strong> {{ sales_preview.note|default:'-' }}</div>
+                </div>
+                <h6>รายการสินค้า</h6>
+                <table class="table table-striped table-hover align-middle">
+                    <thead><tr><th>สินค้า</th><th>รายละเอียด</th><th>จำนวน</th><th>หน่วย</th><th>ราคาต่อหน่วย</th><th>จำนวนเงิน</th></tr></thead>
+                    <tbody>
+                    {% for item in sales_preview.items %}
+                        <tr>
+                            <td>{{ item.product.code }} — {{ item.product.name }}</td>
+                            <td>{{ item.description }}</td>
+                            <td>{{ item.qty }}</td>
+                            <td>{{ item.product.unit|default:"—" }}</td>
+                            <td>{{ item.price|currency }}</td>
+                            <td>{{ item.amount|currency }}</td>
+                        </tr>
+                    {% endfor %}
+                    </tbody>
+                </table>
+                <div class="row g-4">
+                    <div class="col-lg-6">
+                        <h6>รายการลงบัญชี</h6>
+                        <table class="table table-striped table-hover align-middle">
+                            <thead><tr><th>บัญชี</th><th>เดบิต</th><th>เครดิต</th></tr></thead>
+                            <tbody>
+                            {% for line in sales_preview.journal_lines %}
+                                <tr>
+                                    <td>{{ line.account_code }} — {{ line.account_name }}</td>
+                                    <td>{{ line.debit|currency }}</td>
+                                    <td>{{ line.credit|currency }}</td>
+                                </tr>
+                            {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                    <div class="col-lg-6">
+                        <h6>ผลกระทบสต็อค</h6>
+                        <table class="table table-striped table-hover align-middle">
+                            <thead><tr><th>สินค้า</th><th>ก่อนขาย</th><th>ขายออก</th><th>หลังขาย</th></tr></thead>
+                            <tbody>
+                            {% for row in sales_preview.stock_rows %}
+                                <tr>
+                                    <td>{{ row.product.code }} — {{ row.product.name }}</td>
+                                    <td>{{ row.before_qty }}</td>
+                                    <td>{{ row.qty }}</td>
+                                    <td>{{ row.after_qty }}</td>
+                                </tr>
+                            {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+                <div class="row justify-content-end mt-2">
+                    <div class="col-lg-4">
+                        <table class="table table-sm">
+                            <tr><th>ยอดก่อนส่วนลด</th><td class="text-end">{{ sales_preview.subtotal_before_discount|currency }}</td></tr>
+                            <tr><th>ส่วนลด</th><td class="text-end">{{ sales_preview.discount|currency }}</td></tr>
+                            <tr><th>VAT</th><td class="text-end">{{ sales_preview.vat|currency }}</td></tr>
+                            <tr><th>ยอดรวม</th><td class="text-end{% if not sales_preview.use_wht and not sales_preview.other_fees %} fw-bold{% endif %}">{{ sales_preview.total|currency }}</td></tr>
+                            {% if sales_preview.use_wht %}
+                            <tr><th>ภาษีหัก ณ ที่จ่าย{% if sales_preview.wht_rate %} ({{ sales_preview.wht_rate }}%){% endif %}</th><td class="text-end text-danger">-{{ sales_preview.withholding_tax|currency }}</td></tr>
+                            {% endif %}
+                            {% if sales_preview.other_fees %}
+                            <tr><th>ค่าดำเนินการ/ค่าธรรมเนียม</th><td class="text-end text-danger">-{{ sales_preview.other_fees|currency }}</td></tr>
+                            {% endif %}
+                            {% if sales_preview.use_wht or sales_preview.other_fees %}
+                            <tr><th>ยอดรับสุทธิ</th><td class="text-end fw-bold">{{ sales_preview.net_receivable|currency }}</td></tr>
+                            {% endif %}
+                        </table>
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <a href="{% tenant_url 'accounting:sales' %}" class="btn btn-outline-secondary">ยกเลิก</a>
+                <form method="post">
+                    {% csrf_token %}
+                    <input type="hidden" name="action" value="create_sale_confirm">
+                    <input type="hidden" name="customer_id" value="{{ sales_preview.customer.id }}">
+                    <input type="hidden" name="idate" value="{{ sales_preview.sale_date }}">
+                    <input type="hidden" name="due_date" value="{{ sales_preview.due_date }}">
+                    <input type="hidden" name="sale_mode" value="{{ sales_preview.sale_mode }}">
+                    <input type="hidden" name="discount" value="{{ sales_preview.discount }}">
+                    {% if sales_preview.use_vat %}<input type="hidden" name="use_vat" value="on">{% endif %}
+                    {% if sales_preview.use_wht %}<input type="hidden" name="use_wht" value="on">{% endif %}
+                    <input type="hidden" name="wht_rate_choice" value="{{ sales_preview.wht_rate_choice }}">
+                    <input type="hidden" name="wht_rate" value="{{ sales_preview.wht_rate_input }}">
+                    <input type="hidden" name="wht_amount" value="{{ sales_preview.wht_amount_input }}">
+                    <input type="hidden" name="other_fees" value="{{ sales_preview.other_fees_input }}">
+                    <input type="hidden" name="vat_type" value="{{ sales_preview.vat_type }}">
+                    <input type="hidden" name="note" value="{{ sales_preview.note }}">
+                    <input type="hidden" name="job_order_id" value="{{ sales_preview.job_order_id }}">
+                    {% for field_name, code in sales_preview.account_values.items %}
+                    <input type="hidden" name="{{ field_name }}" value="{{ code }}">
+                    {% endfor %}
+                    {% for item in sales_preview.items %}
+                        <input type="hidden" name="product_id" value="{{ item.product.id }}">
+                        <input type="hidden" name="item_description" value="{{ item.description }}">
+                        <input type="hidden" name="qty" value="{{ item.qty }}">
+                        <input type="hidden" name="price" value="{{ item.price }}">
+                    {% endfor %}
+                    <button type="submit" class="btn btn-primary">ยืนยันการบันทึก</button>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+<script>
+    document.addEventListener('DOMContentLoaded', function () {
+        const salesConfirmModalElement = document.getElementById('salesConfirmModal');
+        if (salesConfirmModalElement) {
+            const salesConfirmModal = new bootstrap.Modal(salesConfirmModalElement);
+            salesConfirmModal.show();
+        }
+    });
+</script>
+{% endif %}
+{% endblock %}
+
+{% block extra_scripts %}
+<script src="https://cdn.jsdelivr.net/npm/tom-select@2.3.1/dist/js/tom-select.complete.min.js"></script>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+    function initSalesProductSelect(selectEl) {
+        if (!selectEl || typeof TomSelect === 'undefined' || selectEl.tomselect) return;
+        new TomSelect(selectEl, {
+            create: false,
+            maxItems: 1,
+            maxOptions: 40,
+            searchField: ['text'],
+            sortField: { field: 'text', direction: 'asc' },
+            placeholder: 'พิมพ์รหัสหรือชื่อสินค้า...',
+            render: {
+                no_results: function () {
+                    return '<div class="no-results">ไม่พบสินค้าที่ตรงกับคำค้น</div>';
+                },
+            },
+            onChange: function () {
+                selectEl.dispatchEvent(new Event('change', { bubbles: true }));
+            },
+        });
+    }
+
+    window.initSalesProductSelect = initSalesProductSelect;
+    document.querySelectorAll('.sales-product-select').forEach(initSalesProductSelect);
+
+    const el = document.getElementById('salesCustomerSelect');
+    if (!el || typeof TomSelect === 'undefined') return;
+
+    const options = Array.from(el.options)
+        .filter((opt) => opt.value)
+        .map((opt) => ({
+            value: opt.value,
+            text: opt.textContent.trim(),
+            code: opt.dataset.code || '',
+            name: opt.dataset.name || '',
+            tax: opt.dataset.tax || '',
+            phone: opt.dataset.phone || '',
+        }));
+
+    el.innerHTML = '';
+    new TomSelect(el, {
+        options: options,
+        valueField: 'value',
+        labelField: 'text',
+        searchField: ['code', 'name', 'tax', 'phone', 'text'],
+        create: false,
+        maxOptions: 50,
+        maxItems: 1,
+        sortField: { field: 'text', direction: 'asc' },
+        placeholder: 'พิมพ์รหัสหรือชื่อลูกค้าเพื่อค้นหา...',
+        render: {
+            option: function (data, escape) {
+                const meta = [data.tax, data.phone].filter(Boolean).join(' · ');
+                return `<div>
+                    <div><strong>${escape(data.code || '')}</strong> — ${escape(data.name || data.text)}</div>
+                    ${meta ? `<div class="customer-meta">${escape(meta)}</div>` : ''}
+                </div>`;
+            },
+            item: function (data, escape) {
+                return `<div>${escape(data.code || '')} — ${escape(data.name || data.text)}</div>`;
+            },
+            no_results: function () {
+                return '<div class="no-results">ไม่พบลูกค้าที่ตรงกับคำค้น</div>';
+            },
+        },
+    });
+});
+</script>
+{% endblock %}

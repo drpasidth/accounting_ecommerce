@@ -1,0 +1,210 @@
+{% load accounting_extras %}
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="utf-8">
+    <title>รายงานปิดงวดภาษี {{ vat_report.tax_month_label }}</title>
+    <style>
+        body { font-family: "Sarabun", "TH Sarabun New", sans-serif; color: #111; margin: 24px; font-size: 14px; }
+        h1 { font-size: 1.4rem; margin: 0 0 .25rem; }
+        h2 { font-size: 1.1rem; margin: 1.5rem 0 .5rem; border-bottom: 1px solid #ccc; padding-bottom: .25rem; }
+        .muted { color: #666; }
+        table { width: 100%; border-collapse: collapse; margin-bottom: 1rem; }
+        th, td { border: 1px solid #bbb; padding: .35rem .5rem; }
+        th { background: #f3f3f3; text-align: left; }
+        .num { text-align: right; }
+        .summary { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; margin: 1rem 0; }
+        .box { border: 1px solid #bbb; padding: .75rem 1rem; }
+        .actions { margin-bottom: 1rem; }
+        @media print {
+            .actions { display: none; }
+            body { margin: 12mm; }
+        }
+    </style>
+</head>
+<body>
+    <div class="actions">
+        <button onclick="window.print()">พิมพ์</button>
+        <a href="{% tenant_url 'accounting:export_rd_prep_combined_zip' %}?month={{ tax_month_value }}">ดาวน์โหลด RD Prep ZIP</a>
+        <a href="{% tenant_url 'accounting:tax_month_close' %}?tax_month={{ tax_month_value }}">กลับ</a>
+    </div>
+
+    <h1>รายงานปิดงวดภาษีเพื่อนำส่งกรมสรรพากร</h1>
+    <div class="muted">
+        {{ company_settings.company_name|default:"" }}
+        {% if company_settings.tax_id %} · เลขประจำตัวผู้เสียภาษี {{ company_settings.tax_id }}{% endif %}
+        {% if company_settings.branch_code %} · สาขา {{ company_settings.branch_code }}{% endif %}
+    </div>
+    <div class="muted">งวดภาษี {{ vat_report.tax_month_label }} ({{ vat_report.tax_period_start|date:"d/m/Y" }} - {{ vat_report.tax_period_end|date:"d/m/Y" }})</div>
+    {% if month_close.status == 'closed' %}
+    <div class="muted">สถานะ: ปิดงวดแล้ว {% if month_close.closed_at %}เมื่อ {{ month_close.closed_at|date:"d/m/Y H:i" }}{% endif %}</div>
+    {% else %}
+    <div class="muted">สถานะ: ยังไม่ปิดงวด (รายงานสรุปเบื้องต้น)</div>
+    {% endif %}
+
+    <div class="summary">
+        <div class="box">
+            <strong>ภาษีมูลค่าเพิ่ม (ภ.พ.30)</strong>
+            <div>ภาษีขาย: {{ vat_report.sales_vat_total|currency }}</div>
+            <div>ภาษีซื้อ: {{ vat_report.purchase_vat_total|currency }}</div>
+            <div><strong>VAT สุทธิ: {{ vat_report.net_vat_payable|currency }}</strong></div>
+        </div>
+        <div class="box">
+            <strong>ภาษีหัก ณ ที่จ่าย</strong>
+            <div>ภ.ง.ด.1: {{ wht_report.pnd1_withheld_total|currency }}</div>
+            <div>ภ.ง.ด.2: {{ wht_report.pnd2_withheld_total|currency }}</div>
+            <div>ภ.ง.ด.3: {{ wht_report.pnd3_withheld_total|currency }}</div>
+            <div>ภ.ง.ด.53: {{ wht_report.pnd53_withheld_total|currency }}</div>
+            <div>ภ.ง.ด.54: {{ wht_report.pnd54_withheld_total|currency }}</div>
+            <div>ภ.ง.ด.1ก (ทั้งปี {{ wht_report.tax_year }}): {{ wht_report.pnd1k_withheld_total|currency }}</div>
+        </div>
+    </div>
+
+    <h2>รายงานภาษีขาย</h2>
+    <table>
+        <thead>
+            <tr><th>วันที่</th><th>เลขที่</th><th>ลูกค้า</th><th>เลขผู้เสียภาษี</th><th class="num">ฐานภาษี</th><th class="num">VAT</th></tr>
+        </thead>
+        <tbody>
+            {% for row in vat_report.sales_vat_rows %}
+            <tr>
+                <td>{{ row.date|date:"d/m/Y" }}</td>
+                <td>{{ row.doc_no }}</td>
+                <td>{{ row.party_name }}</td>
+                <td>{{ row.tax_id|default:"-" }}</td>
+                <td class="num">{{ row.taxable_amount|currency }}</td>
+                <td class="num">{{ row.vat|currency }}</td>
+            </tr>
+            {% empty %}
+            <tr><td colspan="6" class="muted">ไม่มีรายการ</td></tr>
+            {% endfor %}
+        </tbody>
+    </table>
+
+    <h2>รายงานภาษีซื้อ</h2>
+    <table>
+        <thead>
+            <tr><th>วันที่</th><th>เลขที่</th><th>ผู้ขาย</th><th>เลขผู้เสียภาษี</th><th class="num">ฐานภาษี</th><th class="num">VAT</th></tr>
+        </thead>
+        <tbody>
+            {% for row in vat_report.purchase_vat_rows %}
+            <tr>
+                <td>{{ row.date|date:"d/m/Y" }}</td>
+                <td>{{ row.doc_no }}</td>
+                <td>{{ row.party_name }}</td>
+                <td>{{ row.tax_id|default:"-" }}</td>
+                <td class="num">{{ row.taxable_amount|currency }}</td>
+                <td class="num">{{ row.vat|currency }}</td>
+            </tr>
+            {% empty %}
+            <tr><td colspan="6" class="muted">ไม่มีรายการ</td></tr>
+            {% endfor %}
+        </tbody>
+    </table>
+
+    <h2>ภ.ง.ด.1 — เงินเดือน (งวดนี้)</h2>
+    <table>
+        <thead><tr><th>พนักงาน</th><th>เลขผู้เสียภาษี</th><th>วันที่จ่าย</th><th class="num">จำนวนเงิน</th><th class="num">ภาษีหัก</th></tr></thead>
+        <tbody>
+            {% for row in wht_report.pnd1_rows %}
+            <tr>
+                <td>{{ row.employee_name }}</td>
+                <td>{{ row.tax_id|default:"-" }}</td>
+                <td>{{ row.pay_date|date:"d/m/Y" }}</td>
+                <td class="num">{{ row.gross_amount|currency }}</td>
+                <td class="num">{{ row.withheld_amount|currency }}</td>
+            </tr>
+            {% empty %}<tr><td colspan="5" class="muted">ไม่มีรายการ</td></tr>{% endfor %}
+        </tbody>
+    </table>
+
+    <h2>ภ.ง.ด.1ก — สรุปเงินเดือนทั้งปี {{ wht_report.tax_year }}</h2>
+    <table>
+        <thead><tr><th>เดือน</th><th>พนักงาน</th><th>เลขผู้เสียภาษี</th><th>วันที่จ่าย</th><th class="num">จำนวนเงิน</th><th class="num">ภาษีหัก</th></tr></thead>
+        <tbody>
+            {% for row in wht_report.pnd1k_rows %}
+            <tr>
+                <td>{{ row.period_month }}</td>
+                <td>{{ row.employee_name }}</td>
+                <td>{{ row.tax_id|default:"-" }}</td>
+                <td>{{ row.pay_date|date:"d/m/Y" }}</td>
+                <td class="num">{{ row.gross_amount|currency }}</td>
+                <td class="num">{{ row.withheld_amount|currency }}</td>
+            </tr>
+            {% empty %}<tr><td colspan="6" class="muted">ไม่มีรายการ</td></tr>{% endfor %}
+        </tbody>
+    </table>
+
+    <h2>ภ.ง.ด.2</h2>
+    <table>
+        <thead><tr><th>เลขที่</th><th>ผู้ถูกหัก</th><th>เลขผู้เสียภาษี</th><th>วันที่จ่าย</th><th>ประเภทเงินได้</th><th class="num">จำนวนเงิน</th><th class="num">ภาษีหัก</th></tr></thead>
+        <tbody>
+            {% for row in wht_report.pnd2_rows %}
+            <tr>
+                <td>{{ row.certificate_no }}</td>
+                <td>{{ row.payee_name }}</td>
+                <td>{{ row.tax_id|default:"-" }}</td>
+                <td>{{ row.pay_date|date:"d/m/Y" }}</td>
+                <td>{{ row.income_type }}</td>
+                <td class="num">{{ row.gross_amount|currency }}</td>
+                <td class="num">{{ row.withheld_amount|currency }}</td>
+            </tr>
+            {% empty %}<tr><td colspan="7" class="muted">ไม่มีรายการ</td></tr>{% endfor %}
+        </tbody>
+    </table>
+
+    <h2>ภ.ง.ด.3</h2>
+    <table>
+        <thead><tr><th>เลขที่</th><th>ผู้ถูกหัก</th><th>เลขผู้เสียภาษี</th><th>วันที่จ่าย</th><th>ประเภทเงินได้</th><th class="num">จำนวนเงิน</th><th class="num">ภาษีหัก</th></tr></thead>
+        <tbody>
+            {% for row in wht_report.pnd3_rows %}
+            <tr>
+                <td>{{ row.certificate_no }}</td>
+                <td>{{ row.payee_name }}</td>
+                <td>{{ row.tax_id|default:"-" }}</td>
+                <td>{{ row.pay_date|date:"d/m/Y" }}</td>
+                <td>{{ row.income_type }}</td>
+                <td class="num">{{ row.gross_amount|currency }}</td>
+                <td class="num">{{ row.withheld_amount|currency }}</td>
+            </tr>
+            {% empty %}<tr><td colspan="7" class="muted">ไม่มีรายการ</td></tr>{% endfor %}
+        </tbody>
+    </table>
+
+    <h2>ภ.ง.ด.53</h2>
+    <table>
+        <thead><tr><th>เลขที่</th><th>ผู้ถูกหัก</th><th>เลขผู้เสียภาษี</th><th>วันที่จ่าย</th><th>ประเภทเงินได้</th><th class="num">จำนวนเงิน</th><th class="num">ภาษีหัก</th></tr></thead>
+        <tbody>
+            {% for row in wht_report.pnd53_rows %}
+            <tr>
+                <td>{{ row.certificate_no }}</td>
+                <td>{{ row.payee_name }}</td>
+                <td>{{ row.tax_id|default:"-" }}</td>
+                <td>{{ row.pay_date|date:"d/m/Y" }}</td>
+                <td>{{ row.income_type }}</td>
+                <td class="num">{{ row.gross_amount|currency }}</td>
+                <td class="num">{{ row.withheld_amount|currency }}</td>
+            </tr>
+            {% empty %}<tr><td colspan="7" class="muted">ไม่มีรายการ</td></tr>{% endfor %}
+        </tbody>
+    </table>
+
+    <h2>ภ.ง.ด.54</h2>
+    <table>
+        <thead><tr><th>เลขที่</th><th>ผู้ถูกหัก</th><th>เลขผู้เสียภาษี</th><th>วันที่จ่าย</th><th>ประเภทเงินได้</th><th class="num">จำนวนเงิน</th><th class="num">ภาษีหัก</th></tr></thead>
+        <tbody>
+            {% for row in wht_report.pnd54_rows %}
+            <tr>
+                <td>{{ row.certificate_no }}</td>
+                <td>{{ row.payee_name }}</td>
+                <td>{{ row.tax_id|default:"-" }}</td>
+                <td>{{ row.pay_date|date:"d/m/Y" }}</td>
+                <td>{{ row.income_type }}</td>
+                <td class="num">{{ row.gross_amount|currency }}</td>
+                <td class="num">{{ row.withheld_amount|currency }}</td>
+            </tr>
+            {% empty %}<tr><td colspan="7" class="muted">ไม่มีรายการ</td></tr>{% endfor %}
+        </tbody>
+    </table>
+</body>
+</html>

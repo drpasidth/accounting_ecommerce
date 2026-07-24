@@ -1,0 +1,29 @@
+<style>
+    [data-print-lang="th"] .lang-en,
+    [data-print-lang="th"] .lang-both-only { display: none !important; }
+    [data-print-lang="en"] .lang-th,
+    [data-print-lang="en"] .lang-both-only { display: none !important; }
+    [data-print-lang="both"] .lang-th-only,
+    [data-print-lang="both"] .lang-en-only { display: none !important; }
+    .lang-both-stack .lang-th,
+    .lang-both-stack .lang-en { display: block; }
+    .lang-both-stack .lang-en { font-size: 0.92em; color: #475569; }
+    .print-lang-toolbar .btn.active { font-weight: 600; }
+</style>
+<script>
+function setPrintLang(lang) {
+    document.body.dataset.printLang = lang;
+    document.querySelectorAll('.print-lang-toolbar [data-print-lang-btn]').forEach(function (btn) {
+        btn.classList.toggle('active', btn.dataset.printLangBtn === lang);
+        btn.classList.toggle('btn-primary', btn.dataset.printLangBtn === lang);
+        btn.classList.toggle('btn-outline-primary', btn.dataset.printLangBtn !== lang);
+    });
+    try { localStorage.setItem('print_doc_lang', lang); } catch (e) {}
+}
+document.addEventListener('DOMContentLoaded', function () {
+    var saved = 'th';
+    try { saved = localStorage.getItem('print_doc_lang') || 'th'; } catch (e) {}
+    if (['th', 'en', 'both'].indexOf(saved) === -1) saved = 'th';
+    setPrintLang(saved);
+});
+</script>

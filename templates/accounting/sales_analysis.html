@@ -1,0 +1,98 @@
+{% extends 'accounting/base.html' %}
+{% load accounting_extras %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-start mb-3 flex-wrap gap-2">
+    <div>
+        <h1 class="mb-0">📈 วิเคราะห์ยอดขาย</h1>
+        <small class="text-muted">
+            {% if view_mode == 'customer' %}แยกตามลูกค้า{% elif view_mode == 'product' %}แยกตามสินค้า/บริการ{% else %}แยกตามเดือน{% endif %}
+            {% if current_fy %} — ปีงบประมาณ {{ current_fy.year_label }}{% endif %}
+        </small>
+    </div>
+    <a href="{% tenant_url 'accounting:business_analysis' %}" class="btn btn-outline-secondary btn-sm">← กลับภาพรวม</a>
+</div>
+
+<div class="card panel p-3 mb-4">
+    <form method="get" class="row g-3 align-items-end">
+        <div class="col-md-2">
+            <label class="form-label">มุมมอง</label>
+            <select name="view" class="form-select">
+                <option value="customer" {% if view_mode == 'customer' %}selected{% endif %}>ตามลูกค้า</option>
+                <option value="product" {% if view_mode == 'product' %}selected{% endif %}>ตามสินค้า</option>
+                <option value="month" {% if view_mode == 'month' %}selected{% endif %}>ตามเดือน</option>
+            </select>
+        </div>
+        <div class="col-md-2">
+            <label class="form-label">วันที่เริ่ม</label>
+            <input type="date" name="start_date" class="form-control" value="{{ start_date|date:'Y-m-d' }}">
+        </div>
+        <div class="col-md-2">
+            <label class="form-label">วันที่สิ้นสุด</label>
+            <input type="date" name="end_date" class="form-control" value="{{ end_date|date:'Y-m-d' }}">
+        </div>
+        <div class="col-md-2">
+            <button type="submit" class="btn btn-primary w-100">แสดงรายงาน</button>
+        </div>
+        <div class="col-md-2">
+            <a href="{% tenant_url 'accounting:sales_analysis' %}" class="btn btn-outline-secondary w-100">ล้างตัวกรอง</a>
+        </div>
+    </form>
+</div>
+
+<div class="card panel p-0">
+    <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0">
+            <thead class="table-dark">
+                <tr>
+                    {% if view_mode == 'month' %}
+                    <th>เดือน</th>
+                    <th class="text-end">จำนวนใบ</th>
+                    <th class="text-end">ยอดขาย</th>
+                    {% elif view_mode == 'product' %}
+                    <th>รหัส</th>
+                    <th>สินค้า/บริการ</th>
+                    <th class="text-end">จำนวน</th>
+                    <th class="text-end">ยอดขาย</th>
+                    {% else %}
+                    <th>รหัส</th>
+                    <th>ลูกค้า</th>
+                    <th class="text-end">จำนวนใบ</th>
+                    <th class="text-end">ยอดขาย</th>
+                    {% endif %}
+                </tr>
+            </thead>
+            <tbody>
+            {% for row in rows %}
+                <tr>
+                    {% if view_mode == 'month' %}
+                    <td>{{ row.label }}</td>
+                    <td class="text-end">{{ row.invoice_count }}</td>
+                    <td class="text-end">{{ row.total|currency }}</td>
+                    {% elif view_mode == 'product' %}
+                    <td>{{ row.code }}</td>
+                    <td>{{ row.name }}</td>
+                    <td class="text-end">{{ row.qty }}</td>
+                    <td class="text-end">{{ row.total|currency }}</td>
+                    {% else %}
+                    <td>{{ row.code }}</td>
+                    <td>{{ row.name }}</td>
+                    <td class="text-end">{{ row.invoice_count }}</td>
+                    <td class="text-end">{{ row.total|currency }}</td>
+                    {% endif %}
+                </tr>
+            {% empty %}
+                <tr><td colspan="4" class="text-center text-muted py-4">ไม่มีข้อมูลยอดขายในช่วงที่เลือก</td></tr>
+            {% endfor %}
+            </tbody>
+            {% if rows %}
+            <tfoot class="table-light">
+                <tr>
+                    <th colspan="{% if view_mode == 'month' or view_mode == 'customer' %}2{% else %}3{% endif %}" class="text-end">รวมทั้งสิ้น</th>
+                    <th class="text-end">{{ grand_total|currency }}</th>
+                </tr>
+            </tfoot>
+            {% endif %}
+        </table>
+    </div>
+</div>
+{% endblock %}

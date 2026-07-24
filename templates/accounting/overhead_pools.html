@@ -1,0 +1,99 @@
+{% extends 'accounting/base.html' %}
+{% load accounting_extras %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-3">
+    <div>
+        <h1 class="mb-0">⚙️ ค่าโสหุ้ย</h1>
+        <small class="text-muted">กำหนดบัญชีค่าโสหุ้ยและฐานการจัดสรร</small>
+    </div>
+    <button class="btn btn-warning" data-bs-toggle="modal" data-bs-target="#createPoolModal">+ เพิ่มค่าโสหุ้ย</button>
+</div>
+
+{% if messages %}{% for msg in messages %}<div class="alert alert-{{ msg.tags|default:'info' }}">{{ msg }}</div>{% endfor %}{% endif %}
+
+{% for row in pool_rows %}
+{% with pool=row.pool %}
+<div class="card panel p-3 mb-3">
+    <div class="d-flex justify-content-between align-items-start mb-2">
+        <div>
+            <h5 class="mb-1">{{ pool.code }} — {{ pool.name }}</h5>
+            <small class="text-muted">ฐานจัดสรร: {{ pool.get_allocation_base_display }}</small>
+        </div>
+        <span class="badge {% if pool.is_active %}bg-success{% else %}bg-secondary{% endif %}">{% if pool.is_active %}ใช้งาน{% else %}ปิด{% endif %}</span>
+    </div>
+    <div class="mb-2"><strong>บัญชีค่าโสหุ้ย:</strong>
+        {% for pa in pool.accounts.all %}<span class="badge bg-light text-dark me-1">{{ pa.account.code }} {{ pa.account.name }}</span>{% empty %}<span class="text-muted">ยังไม่ได้เลือกบัญชี</span>{% endfor %}
+    </div>
+    <div class="d-flex gap-2">
+        <button class="btn btn-sm btn-outline-primary" data-bs-toggle="modal" data-bs-target="#editPool{{ pool.id }}">แก้ไข</button>
+        <form method="post" class="d-inline" onsubmit="return confirm('ลบค่าโสหุ้ย {{ pool.code }} — {{ pool.name }}?{% if pool.runs.count %} ประวัติจัดสรร {{ pool.runs.count }} รายการจะถูกลบด้วย{% endif %}');">
+            {% csrf_token %}
+            <input type="hidden" name="action" value="delete_pool">
+            <input type="hidden" name="pool_id" value="{{ pool.id }}">
+            <button type="submit" class="btn btn-sm btn-outline-danger">ลบ</button>
+        </form>
+    </div>
+    <div class="modal fade" id="editPool{{ pool.id }}" tabindex="-1">
+        <div class="modal-dialog modal-lg">
+            <form method="post" class="modal-content">
+                {% csrf_token %}
+                <input type="hidden" name="action" value="update_pool">
+                <input type="hidden" name="pool_id" value="{{ pool.id }}">
+                <div class="modal-header"><h5 class="modal-title">แก้ไข {{ pool.code }}</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+                <div class="modal-body">
+                    <div class="mb-2"><label class="form-label">ชื่อค่าโสหุ้ย</label><input type="text" name="name" class="form-control" value="{{ pool.name }}"></div>
+                    <div class="mb-2"><label class="form-label">ฐานจัดสรร</label>
+                        <select name="allocation_base" class="form-select">
+                            <option value="direct_labor" {% if pool.allocation_base == 'direct_labor' %}selected{% endif %}>ตามสัดส่วนค่าแรงงานตรง</option>
+                            <option value="direct_material" {% if pool.allocation_base == 'direct_material' %}selected{% endif %}>ตามสัดส่วนวัตถุดิบตรง</option>
+                            <option value="equal" {% if pool.allocation_base == 'equal' %}selected{% endif %}>แบ่งเท่า ๆ กัน</option>
+                        </select>
+                    </div>
+                    <div class="mb-2 form-check"><input class="form-check-input" type="checkbox" name="is_active" id="active{{ pool.id }}" {% if pool.is_active %}checked{% endif %}><label class="form-check-label" for="active{{ pool.id }}">ใช้งาน</label></div>
+                    <div class="mb-2"><label class="form-label">บัญชีค่าโสหุ้ย</label>
+                        <select name="account_ids" class="form-select" multiple size="8">
+                            {% for acc in expense_accounts %}
+                            <option value="{{ acc.id }}" {% if acc.id in row.selected_ids %}selected{% endif %}>{{ acc.code }} — {{ acc.name }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                </div>
+                <div class="modal-footer"><button type="submit" class="btn btn-primary">บันทึก</button></div>
+            </form>
+        </div>
+    </div>
+</div>
+{% endwith %}
+{% empty %}
+<div class="alert alert-info">ยังไม่มีค่าโสหุ้ย — ระบบจะสร้างรายการเริ่มต้นเมื่อเข้าหน้านี้ครั้งแรก</div>
+{% endfor %}
+
+<div class="modal fade" id="createPoolModal" tabindex="-1">
+    <div class="modal-dialog modal-lg">
+        <form method="post" class="modal-content">
+            {% csrf_token %}
+            <input type="hidden" name="action" value="create_pool">
+            <div class="modal-header"><h5 class="modal-title">สร้างค่าโสหุ้ย</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+            <div class="modal-body">
+                <div class="row g-3">
+                    <div class="col-md-4"><label class="form-label">รหัส</label><input type="text" name="code" class="form-control" required placeholder="OH02"></div>
+                    <div class="col-md-8"><label class="form-label">ชื่อค่าโสหุ้ย</label><input type="text" name="name" class="form-control" required></div>
+                    <div class="col-12"><label class="form-label">ฐานจัดสรร</label>
+                        <select name="allocation_base" class="form-select">
+                            <option value="direct_labor">ตามสัดส่วนค่าแรงงานตรง</option>
+                            <option value="direct_material">ตามสัดส่วนวัตถุดิบตรง</option>
+                            <option value="equal">แบ่งเท่า ๆ กัน</option>
+                        </select>
+                    </div>
+                    <div class="col-12"><label class="form-label">บัญชีค่าโสหุ้ย (กด Ctrl เพื่อเลือกหลายรายการ)</label>
+                        <select name="account_ids" class="form-select" multiple size="8">
+                            {% for acc in expense_accounts %}<option value="{{ acc.id }}">{{ acc.code }} — {{ acc.name }}</option>{% endfor %}
+                        </select>
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer"><button type="submit" class="btn btn-warning">บันทึก</button></div>
+        </form>
+    </div>
+</div>
+{% endblock %}

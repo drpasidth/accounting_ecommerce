@@ -1,0 +1,55 @@
+# Python / Django
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+venv/
+.venv/
+env/
+*.egg-info/
+.eggs/
+dist/
+build/
+
+# Local / secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+secrets/
+local_settings.py
+
+# Django runtime
+db.sqlite3
+db.sqlite3-journal
+*.sqlite3
+media/
+staticfiles/
+vat_form_layouts.json
+
+# IDE / OS
+.idea/
+.vscode/
+*.swp
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Logs & temp
+*.log
+logs/
+tmp/
+_tmp*/
+_recover/
+_recover_*/
+*.zip
+
+# Broken / local junk paths
+admin/
+
+# Deploy / local scratch
+deploy_scp.ps1
+*.bak
+*.orig

@@ -1,0 +1,2256 @@
+import csv
+import io
+import re
+import zipfile
+from copy import deepcopy
+from datetime import date
+from decimal import Decimal
+from pathlib import Path
+
+from reportlab.lib import colors
+from reportlab.lib.pagesizes import A4, landscape
+from reportlab.lib.styles import ParagraphStyle
+from reportlab.lib.units import mm
+from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+
+
+_THAI_FONT_NAMES = None
+
+
+def _project_root():
+    try:
+        from django.conf import settings
+        return Path(settings.BASE_DIR)
+    except Exception:
+        return Path(__file__).resolve().parent.parent
+
+
+def _font_has_thai_and_latin(font_name):
+    """Noto Sans Thai has Thai glyphs but no Latin digits — PDF amounts render blank."""
+    try:
+        from reportlab.pdfbase import pdfmetrics
+        widths = pdfmetrics.getFont(font_name).face.charWidths
+        return bool(widths.get(0x0E01)) and bool(widths.get(ord('0'))) and bool(widths.get(ord('A')))
+    except Exception:
+        return False
+
+
+def _thai_font():
+    """Register a Thai+Latin TTF for ReportLab (Windows, Linux, or bundled).
+
+    Prefer fonts that include both Thai and Latin digits. NotoSansThai alone
+    drops numbers/dates in PDF tables on Linux.
+    """
+    global _THAI_FONT_NAMES
+    from reportlab.pdfbase import pdfmetrics
+    from reportlab.pdfbase.ttfonts import TTFont
+
+    regular_name = 'AcctThai'
+    bold_name = 'AcctThaiBd'
+
+    if _THAI_FONT_NAMES:
+        return _THAI_FONT_NAMES
+
+    if regular_name in pdfmetrics._fonts and _font_has_thai_and_latin(regular_name):
+        _THAI_FONT_NAMES = (regular_name, bold_name)
+        return _THAI_FONT_NAMES
+
+    base = _project_root()
+    # Dual-script fonts first (Thai + Latin digits). NotoSansThai is Thai-only.
+    regular_candidates = [
+        base / 'assets' / 'fonts' / 'tahoma.ttf',
+        Path('C:/Windows/Fonts/tahoma.ttf'),
+        Path('/usr/share/fonts/truetype/tlwg/Garuda.ttf'),
+        Path('/usr/share/fonts/truetype/tlwg/Laksaman.ttf'),
+        Path('/usr/share/fonts/truetype/tlwg/Waree.ttf'),
+        base / 'assets' / 'fonts' / 'NotoSansThai-Regular.ttf',
+        Path('/usr/share/fonts/truetype/noto/NotoSansThai-Regular.ttf'),
+    ]
+    bold_candidates = [
+        base / 'assets' / 'fonts' / 'tahomabd.ttf',
+        Path('C:/Windows/Fonts/tahomabd.ttf'),
+        Path('/usr/share/fonts/truetype/tlwg/Garuda-Bold.ttf'),
+        Path('/usr/share/fonts/truetype/tlwg/Laksaman-Bold.ttf'),
+        Path('/usr/share/fonts/truetype/tlwg/Waree-Bold.ttf'),
+        base / 'assets' / 'fonts' / 'NotoSansThai-Bold.ttf',
+        Path('/usr/share/fonts/truetype/noto/NotoSansThai-Bold.ttf'),
+    ]
+
+    for regular_path in regular_candidates:
+        if not regular_path.is_file():
+            continue
+        bold_path = next((p for p in bold_candidates if p.is_file()), None)
+        try:
+            pdfmetrics.registerFont(TTFont(regular_name, str(regular_path)))
+            pdfmetrics.registerFont(TTFont(bold_name, str(bold_path or regular_path)))
+            if _font_has_thai_and_latin(regular_name):
+                _THAI_FONT_NAMES = (regular_name, bold_name)
+                return _THAI_FONT_NAMES
+        except Exception:
+            continue
+
+    _THAI_FONT_NAMES = ('Helvetica', 'Helvetica-Bold')
+    return _THAI_FONT_NAMES
+
+
+THAI_MONTH_NAMES = [
+    '',
+    'มกราคม',
+    'กุมภาพันธ์',
+    'มีนาคม',
+    'เมษายน',
+    'พฤษภาคม',
+    'มิถุนายน',
+    'กรกฎาคม',
+    'สิงหาคม',
+    'กันยายน',
+    'ตุลาคม',
+    'พฤศจิกายน',
+    'ธันวาคม',
+]
+
+
+def _clip_text(text, max_chars):
+    text = str(text or '').strip()
+    max_chars = int(max_chars)
+    return text if len(text) <= max_chars else text[:max_chars - 1] + '.'
+
+
+def _fmt_decimal(value):
+    return f"{Decimal(value or '0.00'):,.2f}"
+
+
+def _digits_only(text):
+    return ''.join(char for char in str(text or '') if char.isdigit())
+
+
+def _draw_boxed_digits(canvas_obj, x, y, text, font_name, font_size=8, spacing=13.25):
+    canvas_obj.setFont(font_name, font_size)
+    for index, digit in enumerate(_digits_only(text)[:13]):
+        canvas_obj.drawCentredString(x + (index * spacing), y, digit)
+
+
+def _draw_right(canvas_obj, x, y, text, font_name, font_size=8):
+    canvas_obj.setFont(font_name, font_size)
+    canvas_obj.drawRightString(x, y, str(text or ''))
+
+
+def _ensure_hashlib_md5_compat():
+    """Make openssl_md5 / bound md5 copies accept (and ignore) usedforsecurity=.
+
+    reportlab does `from hashlib import md5` at import time, so we must rebind
+    those module-level names too — not only hashlib.md5.
+    """
+    import hashlib
+    import sys
+
+    if getattr(hashlib, '_accounting_openssl_md5_patched', False):
+        # Still refresh reportlab bindings in case they loaded after first patch.
+        pass
+
+    try:
+        import _hashlib
+    except Exception:
+        hashlib._accounting_openssl_md5_patched = True
+        return
+
+    _orig_openssl = getattr(_hashlib, 'openssl_md5', None)
+    _orig_hashlib_md5 = getattr(hashlib, '_accounting_orig_md5', None) or hashlib.md5
+
+    if not getattr(hashlib, '_accounting_orig_md5', None):
+        hashlib._accounting_orig_md5 = hashlib.md5
+        _orig_hashlib_md5 = hashlib.md5
+
+    if _orig_openssl is None:
+        hashlib._accounting_openssl_md5_patched = True
+        return
+
+    # Keep the real C constructor once (even after we replace the attribute).
+    if not getattr(hashlib, '_accounting_real_openssl_md5', None):
+        # If already replaced with our compat wrapper, don't nest forever.
+        real = _orig_openssl
+        if getattr(real, '_accounting_is_compat', False):
+            real = getattr(hashlib, '_accounting_real_openssl_md5', real)
+        hashlib._accounting_real_openssl_md5 = real
+    real_openssl = hashlib._accounting_real_openssl_md5
+
+    def _openssl_md5_compat(data=b'', *args, **kwargs):
+        kwargs.pop('usedforsecurity', None)
+        string = kwargs.pop('string', None)
+        if string is not None:
+            data = string.encode('utf-8') if isinstance(string, str) else string
+        if data is None:
+            data = b''
+        if not isinstance(data, (bytes, bytearray, memoryview)):
+            data = bytes(data)
+        try:
+            return real_openssl(data)
+        except TypeError:
+            hasher = real_openssl()
+            if data:
+                hasher.update(data)
+            return hasher
+
+    _openssl_md5_compat._accounting_is_compat = True
+
+    def _md5(data=b'', *args, **kwargs):
+        kwargs.pop('usedforsecurity', None)
+        string = kwargs.pop('string', None)
+        if string is not None:
+            data = string.encode('utf-8') if isinstance(string, str) else string
+        if data is None:
+            data = b''
+        if args and data == b'':
+            # md5(data) positional already in data; ignore extras
+            pass
+        return _openssl_md5_compat(data)
+
+    try:
+        _hashlib.openssl_md5 = _openssl_md5_compat
+    except Exception:
+        pass
+    try:
+        hashlib.md5 = _md5
+    except Exception:
+        pass
+
+    # Rebind `from hashlib import md5` copies (reportlab, pypdf, ...).
+    targets = {_orig_hashlib_md5, real_openssl}
+    for mod_name, module in list(sys.modules.items()):
+        if module is None:
+            continue
+        try:
+            current = getattr(module, 'md5', None)
+        except Exception:
+            continue
+        if current is None:
+            continue
+        if current is _md5 or getattr(current, '_accounting_is_compat', False):
+            continue
+        # Replace hashlib.md5-like callables that still hit broken openssl.
+        if current in targets or getattr(current, '__name__', '') == 'openssl_md5':
+            try:
+                setattr(module, 'md5', _md5)
+            except Exception:
+                pass
+
+    hashlib._accounting_openssl_md5_patched = True
+
+
+# Apply as early as possible when this module is imported.
+_ensure_hashlib_md5_compat()
+
+WHT_EXPORT_REV = 'wht-pillow-20260715e'
+
+
+def _merge_overlay_pdf_with_fitz(template_path, overlay_bytes):
+    import fitz  # PyMuPDF
+
+    base = fitz.open(str(template_path))
+    try:
+        overlay = fitz.open(stream=overlay_bytes, filetype='pdf')
+        try:
+            for index in range(base.page_count):
+                page = base[index]
+                if index < overlay.page_count:
+                    page.show_pdf_page(page.rect, overlay, index)
+            return base.tobytes(deflate=True)
+        finally:
+            overlay.close()
+    finally:
+        base.close()
+
+
+def _merge_overlay_pdf(template_path, overlay_bytes):
+    _ensure_hashlib_md5_compat()
+
+    # 1) PyMuPDF — no hashlib.md5 involvement
+    try:
+        return _merge_overlay_pdf_with_fitz(template_path, overlay_bytes)
+    except Exception:
+        pass
+
+    # 2) pypdf after openssl_md5 patch
+    from pypdf import PdfReader, PdfWriter
+
+    template_reader = PdfReader(str(template_path))
+    overlay_reader = PdfReader(io.BytesIO(overlay_bytes))
+    writer = PdfWriter()
+
+    first_page = template_reader.pages[0]
+    first_page.merge_page(overlay_reader.pages[0])
+    writer.add_page(first_page)
+    for page in template_reader.pages[1:]:
+        writer.add_page(page)
+
+    output = io.BytesIO()
+    writer.write(output)
+    output.seek(0)
+    return output.getvalue()
+
+
+def _draw_vat_form_header(c, layout, company_name, tax_id, month_name, buddhist_year, fn):
+    header = layout['header']
+    c.setFont(fn, 10)
+    c.drawString(*header['month'], month_name)
+    c.drawString(*header['year'], str(buddhist_year))
+    c.drawString(*header['company'], _clip_text(company_name, 45))
+    tax_box = header['tax_id_boxes']
+    _draw_boxed_digits(c, tax_box[0], tax_box[1], tax_id, fn, 8, spacing=tax_box[2])
+    c.drawString(*header['establishment'], _clip_text(company_name, 45))
+    c.drawString(*header['hq_mark'], 'X')
+
+
+def _merge_layout(base_layout, overrides=None):
+    layout = deepcopy(base_layout)
+    if not overrides:
+        return layout
+    for section_name, values in overrides.items():
+        if section_name not in layout or not isinstance(values, dict):
+            continue
+        for key, value in values.items():
+            if key in layout[section_name]:
+                layout[section_name][key] = value
+    return layout
+
+
+def _draw_vat_sales_row(c, row, y, fn, layout):
+    table = layout['table']
+    c.setFont(fn, 7)
+    c.drawString(table['date_x'], y, row['date'].strftime('%d/%m/%Y'))
+    c.drawString(table['doc_no_x'], y, _clip_text(row['doc_no'], 14))
+    c.drawString(table['party_x'], y, _clip_text(row['party_name'], table['party_max']))
+    if row['tax_id']:
+        _draw_boxed_digits(
+            c, table['tax_id_boxes_x'], y, row['tax_id'], fn, 7,
+            spacing=table['tax_id_spacing'],
+        )
+    c.drawCentredString(table['branch_x'], y, '00000')
+    _draw_right(c, table['taxable_x'], y, _fmt_decimal(row['taxable_amount']), fn, 7)
+    _draw_right(c, table['vat_x'], y, _fmt_decimal(row['vat']), fn, 7)
+
+
+def _draw_vat_purchase_row(c, row, y, index, fn, layout):
+    table = layout['table']
+    c.setFont(fn, 7)
+    c.drawCentredString(table['seq_x'], y, str(index))
+    c.drawCentredString(table['day_x'], y, row['date'].strftime('%d'))
+    c.drawCentredString(table['month_x'], y, row['date'].strftime('%m'))
+    c.drawCentredString(table['year_x'], y, row['date'].strftime('%Y'))
+    c.drawString(table['doc_no_x'], y, _clip_text(row['doc_no'], 10))
+    c.drawString(table['party_x'], y, _clip_text(row['party_name'], table['party_max']))
+    if row['tax_id']:
+        _draw_boxed_digits(
+            c, table['tax_id_boxes_x'], y, row['tax_id'], fn, 7,
+            spacing=table['tax_id_spacing'],
+        )
+    c.drawCentredString(table['branch_x'], y, '00000')
+    _draw_right(c, table['taxable_x'], y, _fmt_decimal(row['taxable_amount']), fn, 7)
+    _draw_right(c, table['vat_x'], y, _fmt_decimal(row['vat']), fn, 7)
+
+
+VAT_FORM_LAYOUTS = {
+    'sales': {
+        'header': {
+            'month': (130, 737),
+            'year': (320, 737),
+            'company': (145, 700),
+            'tax_id_boxes': (363, 674, 13.9),
+            'establishment': (150, 621),
+            'hq_mark': (369, 624),
+        },
+        'table': {
+            'start_y': 522,
+            'row_height': 21,
+            'totals_y': 184,
+            'taxable_x': 486,
+            'vat_x': 565,
+            'date_x': 36,
+            'doc_no_x': 86,
+            'party_x': 150,
+            'party_max': 25,
+            'tax_id_boxes_x': 272,
+            'tax_id_spacing': 11.8,
+            'branch_x': 368,
+        },
+    },
+    'purchase': {
+        'header': {
+            'month': (130, 731),
+            'year': (320, 731),
+            'company': (145, 693),
+            'tax_id_boxes': (363, 678, 13.9),
+            'establishment': (150, 614),
+            'hq_mark': (371, 617),
+        },
+        'table': {
+            'start_y': 527,
+            'row_height': 20.5,
+            'totals_y': 184,
+            'taxable_x': 500,
+            'vat_x': 578,
+            'seq_x': 23,
+            'day_x': 52,
+            'month_x': 68,
+            'year_x': 88,
+            'doc_no_x': 118,
+            'party_x': 176,
+            'party_max': 20,
+            'tax_id_boxes_x': 292,
+            'tax_id_spacing': 11.5,
+            'branch_x': 402,
+        },
+    },
+}
+
+
+def export_vat_form_pdf(report, company_setting, template_path, report_type, layout_overrides=None):
+    from reportlab.pdfgen import canvas
+
+    template_path = Path(template_path) if template_path else None
+    if not template_path or not template_path.exists():
+        return export_vat_report_pdf(report, company_setting, report_type)
+
+    fn, fnb = _thai_font()
+    layout = _merge_layout(VAT_FORM_LAYOUTS[report_type], layout_overrides)
+    overlay = io.BytesIO()
+    c = canvas.Canvas(overlay, pagesize=A4)
+    c.setFillColor(colors.black)
+
+    company_name = getattr(company_setting, 'company_name', '') or ''
+    tax_id = getattr(company_setting, 'tax_id', '') or ''
+    month_name = THAI_MONTH_NAMES[report['tax_period_start'].month]
+    buddhist_year = report['tax_period_start'].year + 543
+
+    _draw_vat_form_header(c, layout, company_name, tax_id, month_name, buddhist_year, fn)
+
+    rows = report['sales_vat_rows'] if report_type == 'sales' else report['purchase_vat_rows']
+    total_taxable = report['sales_taxable_total'] if report_type == 'sales' else report['purchase_taxable_total']
+    total_vat = report['sales_vat_total'] if report_type == 'sales' else report['purchase_vat_total']
+
+    table = layout['table']
+    y = table['start_y']
+    max_rows = 15
+    for index, row in enumerate(rows[:max_rows], start=1):
+        if report_type == 'purchase':
+            _draw_vat_purchase_row(c, row, y, index, fn, layout)
+        else:
+            _draw_vat_sales_row(c, row, y, fn, layout)
+        y -= table['row_height']
+
+    c.setFont(fnb, 8)
+    _draw_right(c, table['taxable_x'], table['totals_y'], _fmt_decimal(total_taxable), fnb, 8)
+    _draw_right(c, table['vat_x'], table['totals_y'], _fmt_decimal(total_vat), fnb, 8)
+    if len(rows) > max_rows:
+        c.setFont(fn, 7)
+        c.drawString(36, 160, f'หมายเหตุ: มีรายการทั้งหมด {len(rows)} รายการ แสดงในแบบฟอร์มหน้าแรก {max_rows} รายการ')
+
+    c.save()
+    overlay.seek(0)
+    return _merge_overlay_pdf(template_path, overlay.getvalue())
+
+
+def export_vat_report_pdf(report, company_setting, report_type):
+    fn, fnb = _thai_font()
+    title = 'รายงานภาษีขาย' if report_type == 'sales' else 'รายงานภาษีซื้อ'
+    rows = report['sales_vat_rows'] if report_type == 'sales' else report['purchase_vat_rows']
+    total_taxable = report['sales_taxable_total'] if report_type == 'sales' else report['purchase_taxable_total']
+    total_vat = report['sales_vat_total'] if report_type == 'sales' else report['purchase_vat_total']
+    company_name = getattr(company_setting, 'company_name', '') or ''
+    tax_id = getattr(company_setting, 'tax_id', '') or ''
+    month_name = THAI_MONTH_NAMES[report['tax_period_start'].month]
+    buddhist_year = report['tax_period_start'].year + 543
+
+    buf = io.BytesIO()
+    doc = SimpleDocTemplate(buf, pagesize=A4, leftMargin=15 * mm, rightMargin=15 * mm, topMargin=15 * mm, bottomMargin=15 * mm)
+    styles = [
+        ParagraphStyle('Title', fontName=fnb, fontSize=14, leading=18),
+        ParagraphStyle('Meta', fontName=fn, fontSize=10, leading=14),
+        ParagraphStyle('Cell', fontName=fn, fontSize=8, leading=10),
+        ParagraphStyle('CellRight', fontName=fn, fontSize=8, leading=10, alignment=2),
+    ]
+
+    elements = [
+        Paragraph(title, styles[0]),
+        Paragraph(f"งวด {report['tax_month_label']} ({report['tax_period_start'].strftime('%d/%m/%Y')} - {report['tax_period_end'].strftime('%d/%m/%Y')})", styles[1]),
+        Paragraph(f"ผู้ประกอบการ: {company_name} | เลขประจำตัวผู้เสียภาษี: {tax_id}", styles[1]),
+        Paragraph(f"เดือนภาษี {month_name} ปี {buddhist_year}", styles[1]),
+        Spacer(1, 8),
+    ]
+
+    table_data = [[
+        Paragraph('วันที่', styles[0]),
+        Paragraph('เลขที่เอกสาร', styles[0]),
+        Paragraph('ชื่อคู่ค้า', styles[0]),
+        Paragraph('เลขผู้เสียภาษี', styles[0]),
+        Paragraph('ยอดก่อนภาษี', styles[0]),
+        Paragraph('VAT', styles[0]),
+    ]]
+    for row in rows:
+        table_data.append([
+            Paragraph(row['date'].strftime('%d/%m/%Y'), styles[2]),
+            Paragraph(_clip_text(row['doc_no'], 18), styles[2]),
+            Paragraph(_clip_text(row['party_name'], 28), styles[2]),
+            Paragraph(_clip_text(row['tax_id'], 13), styles[2]),
+            Paragraph(_fmt_decimal(row['taxable_amount']), styles[3]),
+            Paragraph(_fmt_decimal(row['vat']), styles[3]),
+        ])
+    table_data.append([
+        '', '', '', Paragraph('รวม', styles[0]),
+        Paragraph(_fmt_decimal(total_taxable), styles[3]),
+        Paragraph(_fmt_decimal(total_vat), styles[3]),
+    ])
+
+    table = Table(table_data, colWidths=[55, 70, 150, 80, 70, 55], repeatRows=1)
+    table.setStyle(TableStyle([
+        ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#17385D')),
+        ('TEXTCOLOR', (0, 0), (-1, 0), colors.white),
+        ('GRID', (0, 0), (-1, -1), 0.25, colors.grey),
+        ('VALIGN', (0, 0), (-1, -1), 'TOP'),
+        ('FONTNAME', (0, 0), (-1, -1), fn),
+        ('FONTSIZE', (0, 0), (-1, -1), 8),
+        ('BACKGROUND', (0, -1), (-1, -1), colors.HexColor('#f3f4f6')),
+    ]))
+    elements.append(table)
+    doc.build(elements)
+    buf.seek(0)
+    return buf.getvalue()
+
+
+def export_trial_balance_excel(rows, total_dr, total_cr):
+    import openpyxl
+    from openpyxl.styles import Alignment, Font, PatternFill
+    buf = io.BytesIO()
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = 'Trial Balance'
+    headers = ['รหัส', 'ชื่อบัญชี', 'ประเภท', 'เดบิต', 'เครดิต']
+    ws.append(headers)
+    for row in rows:
+        ws.append([row['code'], row['name'], row['type'], float(row['debit']), float(row['credit'])])
+    ws.append(['', 'รวมทั้งสิ้น', '', float(total_dr), float(total_cr)])
+    for cell in ws[1]:
+        cell.fill = PatternFill('solid', fgColor='17385D')
+        cell.font = Font(color='FFFFFF', bold=True)
+    for cell in ws[ws.max_row]:
+        cell.font = Font(bold=True)
+        cell.fill = PatternFill('solid', fgColor='E7F1FF')
+    for col in ws.columns:
+        ws.column_dimensions[col[0].column_letter].width = min(max(len(str(c.value or '')) for c in col) + 3, 40)
+    for row in ws.iter_rows(min_row=2, min_col=4, max_col=5):
+        for cell in row:
+            cell.number_format = '#,##0.00'
+            cell.alignment = Alignment(horizontal='right')
+    wb.save(buf)
+    buf.seek(0)
+    return buf.getvalue()
+
+
+def export_income_statement_excel(report):
+    import openpyxl
+    from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
+    from openpyxl.utils import get_column_letter
+
+    revenue        = report['revenue']
+    cogs           = report['cogs']
+    gross_profit   = report['gross_profit']
+    expenses       = report['expenses']
+    net_profit     = report['net_profit']
+    budget_revenue      = report.get('budget_revenue', 0)
+    budget_cogs         = report.get('budget_cogs', 0)
+    budget_gross_profit = report.get('budget_gross_profit', 0)
+    budget_expenses     = report.get('budget_expenses', 0)
+    budget_net_profit   = report.get('budget_net_profit', 0)
+    var_revenue      = report.get('var_revenue', 0)
+    var_cogs         = report.get('var_cogs', 0)
+    var_gross_profit = report.get('var_gross_profit', 0)
+    var_expenses     = report.get('var_expenses', 0)
+    var_net_profit   = report.get('var_net_profit', 0)
+    revenue_items  = report.get('revenue_items', [])
+    cogs_items     = report.get('cogs_items', [])
+    expense_items  = report.get('expense_items', [])
+
+    def pct(amount):
+        try:
+            return round(float(amount) / float(revenue) * 100, 2) if revenue else 0.0
+        except Exception:
+            return 0.0
+
+    buf = io.BytesIO()
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = 'Income Statement'
+
+    hdr_fill   = PatternFill('solid', fgColor='1F3864')
+    grn_fill   = PatternFill('solid', fgColor='E2EFDA')
+    ylw_fill   = PatternFill('solid', fgColor='FFF2CC')
+    sub_fill   = PatternFill('solid', fgColor='F2F2F2')
+    tot_fill   = PatternFill('solid', fgColor='1F3864')
+    bold_white = Font(bold=True, color='FFFFFF')
+    bold       = Font(bold=True)
+    num_fmt    = '#,##0.00'
+    thin       = Side(style='thin')
+    border_top = Border(top=Side(style='medium'))
+
+    col_widths = [6, 32, 16, 16, 16, 12]
+    col_letters = [get_column_letter(i+1) for i in range(6)]
+    for i, w in enumerate(col_widths):
+        ws.column_dimensions[col_letters[i]].width = w
+
+    # Title
+    ws.merge_cells('A1:F1')
+    ws['A1'] = 'งบกำไร-ขาดทุน'
+    ws['A1'].font = Font(bold=True, size=14)
+    ws['A1'].alignment = Alignment(horizontal='center')
+    ws.merge_cells('A2:F2')
+    ws['A2'] = f'ณ วันที่ {date.today().strftime("%d/%m/%Y")}'
+    ws['A2'].alignment = Alignment(horizontal='center')
+    ws.append([])
+
+    # Header row
+    headers = ['รหัส', 'รายการ', 'จริง (บาท)', 'งบประมาณ', 'ผลต่าง', '% รายได้']
+    ws.append(headers)
+    for c, h in zip(col_letters, headers):
+        cell = ws[f'{c}4']
+        cell.fill = hdr_fill
+        cell.font = bold_white
+        cell.alignment = Alignment(horizontal='center')
+
+    def append_section_header(label, fill):
+        row = [None, label, None, None, None, None]
+        ws.append(row)
+        r = ws.max_row
+        for c in col_letters:
+            ws[f'{c}{r}'].fill = fill
+            ws[f'{c}{r}'].font = bold
+
+    def append_item(item, sign=1):
+        bal     = float(item.get('balance') or 0) * sign
+        bud     = float(item.get('budget') or 0) if item.get('budget') else None
+        var     = float(item.get('variance') or 0) * sign if item.get('budget') else None
+        p       = pct(item.get('balance') or 0)
+        ws.append([item['code'], item['name'], bal, bud, var, p])
+        r = ws.max_row
+        for ci, col in enumerate(col_letters):
+            cell = ws[f'{col}{r}']
+            cell.fill = sub_fill
+            if ci >= 2:
+                cell.number_format = num_fmt
+                cell.alignment = Alignment(horizontal='right')
+
+    def append_total(label, actual, budget_val, var_val, pct_val, fill):
+        ws.append([None, label, float(actual), float(budget_val), float(var_val), float(pct_val)])
+        r = ws.max_row
+        for ci, col in enumerate(col_letters):
+            cell = ws[f'{col}{r}']
+            cell.fill = fill
+            cell.font = bold
+            if ci >= 2:
+                cell.number_format = num_fmt
+                cell.alignment = Alignment(horizontal='right')
+
+    # ---- รายได้ ----
+    append_section_header('รายได้', grn_fill)
+    for item in revenue_items:
+        append_item(item)
+    append_total('รวมรายได้', revenue, budget_revenue, var_revenue, 100.00, grn_fill)
+
+    ws.append([])
+
+    # ---- ต้นทุนขาย ----
+    append_section_header('ต้นทุนขาย (COGS)', ylw_fill)
+    for item in cogs_items:
+        append_item(item)
+    append_total('รวมต้นทุนขาย', cogs, budget_cogs, var_cogs, pct(cogs), ylw_fill)
+
+    ws.append([])
+
+    # ---- กำไรขั้นต้น ----
+    append_total('กำไรขั้นต้น', gross_profit, budget_gross_profit, var_gross_profit, pct(gross_profit), sub_fill)
+
+    ws.append([])
+
+    # ---- ค่าใช้จ่าย ----
+    append_section_header('ค่าใช้จ่าย', ylw_fill)
+    for item in expense_items:
+        append_item(item)
+    append_total('รวมค่าใช้จ่าย', expenses, budget_expenses, var_expenses, pct(expenses), ylw_fill)
+
+    ws.append([])
+
+    # ---- กำไรสุทธิ ----
+    append_total('กำไรสุทธิ', net_profit, budget_net_profit, var_net_profit, pct(net_profit), tot_fill)
+    # override font color for dark fill
+    r = ws.max_row
+    for col in col_letters:
+        ws[f'{col}{r}'].font = bold_white
+
+    wb.save(buf)
+    buf.seek(0)
+    return buf.getvalue()
+
+
+def export_balance_sheet_excel(assets, liabilities, equity, net_profit, total_assets, total_liabilities, total_equity):
+    import openpyxl
+    buf = io.BytesIO()
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = 'Balance Sheet'
+    ws.append(['งบดุล', ''])
+    ws.append([f'ณ วันที่ {date.today().strftime("%d/%m/%Y")}', ''])
+    ws.append([])
+    ws.append(['สินทรัพย์', ''])
+    for item in assets:
+        if item['balance']:
+            ws.append([f"{item['code']} — {item['name']}", float(item['balance'])])
+    ws.append(['รวมสินทรัพย์', float(total_assets)])
+    ws.append(['หนี้สิน', ''])
+    for item in liabilities:
+        if item['balance']:
+            ws.append([f"{item['code']} — {item['name']}", float(item['balance'])])
+    ws.append(['รวมหนี้สิน', float(total_liabilities)])
+    ws.append(['ส่วนของผู้ถือหุ้น', ''])
+    for item in equity:
+        if item['balance']:
+            ws.append([f"{item['code']} — {item['name']}", float(item['balance'])])
+    ws.append(['กำไรสุทธิ', float(net_profit)])
+    ws.append(['รวมส่วนของผู้ถือหุ้น', float(total_equity)])
+    for col in ws.columns:
+        ws.column_dimensions[col[0].column_letter].width = 36
+    for row in ws.iter_rows(min_row=1, max_col=2):
+        for cell in row:
+            if isinstance(cell.value, (int, float)):
+                cell.number_format = '#,##0.00'
+    wb.save(buf)
+    buf.seek(0)
+    return buf.getvalue()
+
+
+def export_cash_flow_excel(cash_accounts, operating_cash_flow, investing_cash_flow, financing_cash_flow, net_cash_flow, total_cash):
+    import openpyxl
+    buf = io.BytesIO()
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = 'Cash Flow'
+    ws.append(['งบกระแสเงินสด', ''])
+    ws.append([f'ณ วันที่ {date.today().strftime("%d/%m/%Y")}', ''])
+    ws.append([])
+    ws.append(['รายการ', 'จำนวน'])
+    ws.append(['กระแสเงินสดจากกิจกรรมดำเนินงาน', float(operating_cash_flow)])
+    ws.append(['กระแสเงินสดจากกิจกรรมลงทุน', float(investing_cash_flow)])
+    ws.append(['กระแสเงินสดจากกิจกรรมจัดหาเงิน', float(financing_cash_flow)])
+    ws.append(['กระแสเงินสดสุทธิ', float(net_cash_flow)])
+    ws.append([])
+    ws.append(['เงินสดและรายการเทียบเท่าเงินสด', ''])
+    for item in cash_accounts:
+        if item['balance']:
+            ws.append([f"{item['code']} — {item['name']}", float(item['balance'])])
+    ws.append(['รวมเงินสดและรายการเทียบเท่าเงินสด', float(total_cash)])
+    for col in ws.columns:
+        ws.column_dimensions[col[0].column_letter].width = 40
+    for row in ws.iter_rows(min_row=1, max_col=2):
+        for cell in row:
+            if isinstance(cell.value, (int, float)):
+                cell.number_format = '#,##0.00'
+    wb.save(buf)
+    buf.seek(0)
+    return buf.getvalue()
+
+
+def export_monthly_vat_excel(report):
+    import openpyxl
+    from openpyxl.styles import Alignment, Font, PatternFill
+
+    buf = io.BytesIO()
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = 'Monthly VAT'
+
+    ws.append(['รายงานภาษีซื้อ-ภาษีขายประจำเดือน'])
+    ws.append([f"งวด {report['tax_month_label']} ({report['tax_period_start'].strftime('%d/%m/%Y')} - {report['tax_period_end'].strftime('%d/%m/%Y')})"])
+    ws.append([])
+    ws.append(['สรุป', 'ยอดก่อนภาษี', 'VAT', 'ยอดรวม'])
+    ws.append(['ภาษีขาย', float(report['sales_taxable_total']), float(report['sales_vat_total']), float(report['sales_total'])])
+    ws.append(['ภาษีซื้อ', float(report['purchase_taxable_total']), float(report['purchase_vat_total']), float(report['purchase_total'])])
+    ws.append(['VAT สุทธิที่ต้องชำระ/(ขอคืน)', '', float(report['net_vat_payable']), ''])
+    ws.append([])
+
+    def append_section(title, rows):
+        ws.append([title])
+        header_row = ws.max_row + 1
+        ws.append(['วันที่', 'เลขที่เอกสาร', 'ชื่อคู่ค้า', 'เลขประจำตัวผู้เสียภาษี', 'ยอดก่อนภาษี', 'VAT', 'ยอดรวม', 'สถานะ'])
+        for row in rows:
+            ws.append([
+                row['date'].strftime('%d/%m/%Y'),
+                row['doc_no'],
+                row['party_name'],
+                row['tax_id'],
+                float(row['taxable_amount']),
+                float(row['vat']),
+                float(row['total']),
+                row['status'],
+            ])
+        return header_row
+
+    header_rows = [4, append_section('ภาษีขาย', report['sales_vat_rows'])]
+    ws.append([])
+    header_rows.append(append_section('ภาษีซื้อ', report['purchase_vat_rows']))
+
+    header_fill = PatternFill('solid', fgColor='17385D')
+    for row_idx in header_rows:
+        for cell in ws[row_idx]:
+            cell.fill = header_fill
+            cell.font = Font(color='FFFFFF', bold=True)
+            cell.alignment = Alignment(horizontal='center')
+
+    for row_idx in [1, 2, 9 + len(report['sales_vat_rows'])]:
+        for cell in ws[row_idx]:
+            cell.font = Font(bold=True)
+
+    for row in ws.iter_rows(min_row=5):
+        for cell in row:
+            if isinstance(cell.value, (int, float)):
+                cell.number_format = '#,##0.00'
+                cell.alignment = Alignment(horizontal='right')
+
+    for col in ws.columns:
+        ws.column_dimensions[col[0].column_letter].width = min(max(len(str(c.value or '')) for c in col) + 3, 42)
+
+    wb.save(buf)
+    buf.seek(0)
+    return buf.getvalue()
+
+
+RD_PREP_DELIMITER = '|'
+
+RD_PREP_SALES_HEADERS = [
+    'ลำดับที่',
+    'วัน',
+    'เดือน',
+    'ปี',
+    'เลขที่ใบกำกับภาษี',
+    'ชื่อผู้ซื้อสินค้า/ผู้รับบริการ',
+    'เลขประจำตัวผู้เสียภาษี',
+    'สาขา',
+    'มูลค่าสินค้าหรือบริการ',
+    'ภาษีขาย',
+]
+
+RD_PREP_PURCHASE_HEADERS = [
+    'ลำดับที่',
+    'วัน',
+    'เดือน',
+    'ปี',
+    'เลขที่ใบกำกับภาษี',
+    'ชื่อผู้ขายสินค้า/ผู้ให้บริการ',
+    'เลขประจำตัวผู้เสียภาษี',
+    'สาขา',
+    'มูลค่าสินค้าหรือบริการ',
+    'ภาษีซื้อ',
+]
+
+RD_PREP_SUMMARY_HEADERS = [
+    'ประเภทรายการ',
+    'เลขประจำตัวผู้เสียภาษี',
+    'สาขาที่',
+    'เดือนที่ยื่น',
+    'ปีพ.ศ.',
+    'ยอดขายในเดือนนี้',
+    'ยอดขายที่เสียภาษีในอัตราร้อยละ 0',
+    'ยอดขายที่ได้รับยกเว้น',
+    'ยอดขายที่ต้องเสียภาษี',
+    'ภาษีขายเดือนนี้',
+    'ยอดซื้อ',
+    'ภาษีซื้อเดือนนี้',
+    'ภาษีต้องชำระ',
+    'ภาษีชำระเกิน',
+    'เงินเพิ่ม',
+    'เบี้ยปรับ',
+    'ยอดชำระจริง',
+]
+
+RD_PREP_README = """คำแนะนำการนำเข้า RD Prep สำหรับแบบ ภ.พ.30
+================================================
+
+ไฟล์หลัก: vat_summary_rd_prep.txt
+- คอลัมน์ตรงแบบ ภ.พ.30 ข้อ 1-9 (ยอดขายในเดือนนี้, ภาษีขายเดือนนี้, ยอดซื้อ, ฯลฯ)
+- ตั้งค่า: ตัวคั่น | , เปิด "บรรทัดแรกชื่อคอลัมน์"
+- สำนักงานใหญ่: สาขาที่ = 00000
+
+ก่อนดาวน์โหลด: ตั้งเลขประจำตัวผู้เสียภาษี 13 หลักในเมนูตั้งค่าบริษัท
+
+ไฟล์เสริม (ใบแนบรายการ):
+- rdprep_sales_vat_*.txt
+- rdprep_purchase_vat_*.txt
+"""
+
+
+def _split_tax_id_and_branch(tax_id_raw):
+    if not tax_id_raw:
+        return '', '00000'
+    cleaned = re.sub(r'[^\d]', '', str(tax_id_raw))
+    if len(cleaned) >= 18:
+        return cleaned[:13], _format_rd_prep_branch(cleaned[13:18])
+    if len(cleaned) >= 13:
+        return cleaned[:13], '00000'
+    return cleaned, '00000'
+
+
+def _format_rd_prep_branch(branch):
+    digits = re.sub(r'[^\d]', '', str(branch or ''))
+    if not digits or set(digits) == {'0'}:
+        return '00000'
+    return digits.zfill(5)[-5:]
+
+
+def _format_rd_prep_money(value):
+    amount = Decimal(str(value or 0))
+    return f'{amount:.2f}'
+
+
+def _rd_prep_date_parts(value):
+    if not value:
+        return '', '', ''
+    return (
+        f'{value.day:02d}',
+        f'{value.month:02d}',
+        str(value.year + 543),
+    )
+
+
+def _rd_prep_vat_dataset(report, report_type):
+    if report_type == 'sales':
+        return report['sales_vat_rows'], RD_PREP_SALES_HEADERS
+    if report_type == 'purchase':
+        return report['purchase_vat_rows'], RD_PREP_PURCHASE_HEADERS
+    raise ValueError(f'Unsupported RD Prep report type: {report_type}')
+
+
+def _build_rd_prep_vat_records(report, report_type):
+    rows, headers = _rd_prep_vat_dataset(report, report_type)
+    records = []
+    for seq, row in enumerate(rows, start=1):
+        tax_id, branch = _split_tax_id_and_branch(row.get('tax_id'))
+        day, month, year = _rd_prep_date_parts(row['date'])
+        records.append([
+            str(seq),
+            day,
+            month,
+            year,
+            str(row.get('doc_no') or ''),
+            str(row.get('party_name') or '').replace('|', ' '),
+            tax_id,
+            branch,
+            _format_rd_prep_money(row.get('taxable_amount')),
+            _format_rd_prep_money(row.get('vat')),
+        ])
+    return headers, records
+
+
+def _rd_prep_summary_amounts(report):
+    net_vat = report['net_vat_payable']
+    if net_vat >= Decimal('0'):
+        return net_vat, Decimal('0.00'), net_vat
+    return Decimal('0.00'), abs(net_vat), Decimal('0.00')
+
+
+def export_rd_prep_vat_summary_txt(report, company_setting=None, entry_type='1'):
+    tax_id_raw = getattr(company_setting, 'tax_id', '') if company_setting else ''
+    tax_id, branch = _split_tax_id_and_branch(tax_id_raw)
+    period_start = report['tax_period_start']
+    sales_base = report['sales_taxable_total']
+    zero = Decimal('0.00')
+    vat_payable, vat_excess, actual_payment = _rd_prep_summary_amounts(report)
+    record = [
+        str(entry_type),
+        tax_id,
+        branch,
+        f'{period_start.month:02d}',
+        str(period_start.year + 543),
+        _format_rd_prep_money(sales_base),
+        _format_rd_prep_money(zero),
+        _format_rd_prep_money(zero),
+        _format_rd_prep_money(sales_base),
+        _format_rd_prep_money(report['sales_vat_total']),
+        _format_rd_prep_money(report['purchase_taxable_total']),
+        _format_rd_prep_money(report['purchase_vat_total']),
+        _format_rd_prep_money(vat_payable),
+        _format_rd_prep_money(vat_excess),
+        _format_rd_prep_money(zero),
+        _format_rd_prep_money(zero),
+        _format_rd_prep_money(actual_payment),
+    ]
+    lines = [
+        RD_PREP_DELIMITER.join(RD_PREP_SUMMARY_HEADERS),
+        RD_PREP_DELIMITER.join(record),
+    ]
+    return '\r\n'.join(lines).encode('utf-8-sig')
+
+
+def export_rd_prep_vat_txt(report, report_type):
+    headers, records = _build_rd_prep_vat_records(report, report_type)
+    lines = [RD_PREP_DELIMITER.join(headers)]
+    lines.extend(RD_PREP_DELIMITER.join(record) for record in records)
+    return '\r\n'.join(lines).encode('utf-8-sig')
+
+
+def export_rd_prep_vat_csv(report, report_type):
+    headers, records = _build_rd_prep_vat_records(report, report_type)
+    buf = io.StringIO()
+    writer = csv.writer(buf, lineterminator='\r\n')
+    writer.writerow(headers)
+    writer.writerows(records)
+    return buf.getvalue().encode('utf-8-sig')
+
+
+def export_rd_prep_vat_zip(report, company_setting=None):
+    month = report['tax_month_value']
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, 'w', zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr(
+            'vat_summary_rd_prep.txt',
+            export_rd_prep_vat_summary_txt(report, company_setting),
+        )
+        archive.writestr(
+            f'rdprep_sales_vat_{month}.txt',
+            export_rd_prep_vat_txt(report, 'sales'),
+        )
+        archive.writestr(
+            f'rdprep_purchase_vat_{month}.txt',
+            export_rd_prep_vat_txt(report, 'purchase'),
+        )
+        archive.writestr('README.txt', RD_PREP_README.encode('utf-8-sig'))
+    buf.seek(0)
+    return buf.getvalue()
+
+
+def export_account_ledger_excel(account, ledger_rows):
+    import openpyxl
+    from openpyxl.styles import Alignment, Font, PatternFill
+    buf = io.BytesIO()
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    _write_account_ledger_excel_sheet(ws, account, ledger_rows, title='Account Ledger')
+    wb.save(buf)
+    buf.seek(0)
+    return buf.getvalue()
+
+
+def _write_account_ledger_excel_sheet(ws, account, ledger_rows, title=None):
+    from openpyxl.styles import Alignment, Font, PatternFill
+
+    ws.title = (title or f'{account.code}')[:31]
+    ws.append(['สมุดบัญชีแยกประเภท'])
+    ws.append([f'{account.code} - {account.name}'])
+    ws.append([])
+    ws.append(['วันที่', 'เลขที่', 'รายการ', 'รายละเอียด', 'เดบิต', 'เครดิต', 'ยอดคงเหลือ'])
+    for row in ledger_rows:
+        ws.append([
+            row['line'].journal.jdate.strftime('%d/%m/%Y') if getattr(row['line'].journal, 'jdate', None) else str(row['line'].journal.jdate),
+            row['line'].journal.entry_no,
+            row['line'].journal.description,
+            row['line'].description,
+            float(row['line'].debit),
+            float(row['line'].credit),
+            float(row['running_balance']),
+        ])
+    for cell in ws[4]:
+        cell.fill = PatternFill('solid', fgColor='17385D')
+        cell.font = Font(color='FFFFFF', bold=True)
+    for col in ws.columns:
+        ws.column_dimensions[col[0].column_letter].width = min(max(len(str(c.value or '')) for c in col) + 3, 40)
+    for row in ws.iter_rows(min_row=5, min_col=5, max_col=7):
+        for cell in row:
+            cell.number_format = '#,##0.00'
+            cell.alignment = Alignment(horizontal='right')
+
+
+def export_account_ledgers_excel(ledger_packs):
+    """Export multiple account ledgers into one workbook (one sheet per account)."""
+    import openpyxl
+
+    if not ledger_packs:
+        return b''
+    buf = io.BytesIO()
+    wb = openpyxl.Workbook()
+    wb.remove(wb.active)
+    used_names = set()
+    for account, ledger_rows in ledger_packs:
+        base = f'{account.code}'[:31] or 'Ledger'
+        sheet_name = base
+        suffix = 2
+        while sheet_name in used_names:
+            sheet_name = f'{base[:28]}-{suffix}'[:31]
+            suffix += 1
+        used_names.add(sheet_name)
+        ws = wb.create_sheet(sheet_name)
+        _write_account_ledger_excel_sheet(ws, account, ledger_rows, title=sheet_name)
+    wb.save(buf)
+    buf.seek(0)
+    return buf.getvalue()
+
+
+def export_account_ledger_pdf(account, ledger_rows, company_setting=None):
+    company_name = (getattr(company_setting, 'company_name', '') or '').strip()
+    buf = io.BytesIO()
+    fn, fnb = _thai_font()
+    page_size = landscape(A4)
+    margin = 12 * mm
+    doc = SimpleDocTemplate(
+        buf, pagesize=page_size, leftMargin=margin, rightMargin=margin, topMargin=12 * mm, bottomMargin=12 * mm,
+    )
+    story = []
+    _build_pdf_report_header(
+        story,
+        fn,
+        fnb,
+        'สมุดบัญชีแยกประเภท',
+        [
+            company_name or '—',
+            f'{account.code} — {account.name}',
+            f"ณ วันที่ {date.today().strftime('%d/%m/%Y')}",
+        ],
+    )
+    cell_style = ParagraphStyle(f'led{account.code}cell', fontName=fn, fontSize=8, leading=10)
+    header_style = ParagraphStyle(f'led{account.code}hdr', fontName=fnb, fontSize=8, leading=10, textColor=colors.white)
+    data = [[
+        Paragraph('วันที่', header_style),
+        Paragraph('เลขที่', header_style),
+        Paragraph('รายการ', header_style),
+        Paragraph('รายละเอียด', header_style),
+        Paragraph('เดบิต', header_style),
+        Paragraph('เครดิต', header_style),
+        Paragraph('ยอดคงเหลือ', header_style),
+    ]]
+    total_dr = Decimal('0.00')
+    total_cr = Decimal('0.00')
+    for row in ledger_rows:
+        line = row['line']
+        total_dr += Decimal(str(line.debit or 0))
+        total_cr += Decimal(str(line.credit or 0))
+        data.append([
+            Paragraph(line.journal.jdate.strftime('%d/%m/%Y'), cell_style),
+            Paragraph(line.journal.entry_no or '—', cell_style),
+            Paragraph(line.journal.description or '—', cell_style),
+            Paragraph(line.description or '—', cell_style),
+            Paragraph(_fmt_decimal(line.debit), cell_style),
+            Paragraph(_fmt_decimal(line.credit), cell_style),
+            Paragraph(_fmt_decimal(row['running_balance']), cell_style),
+        ])
+    if not ledger_rows:
+        data.append([
+            Paragraph('—', cell_style),
+            Paragraph('—', cell_style),
+            Paragraph('ยังไม่มีรายการในบัญชีนี้', cell_style),
+            Paragraph('—', cell_style),
+            Paragraph('0.00', cell_style),
+            Paragraph('0.00', cell_style),
+            Paragraph('0.00', cell_style),
+        ])
+    bold_style = ParagraphStyle(f'led{account.code}tot', fontName=fnb, fontSize=8, leading=10)
+    data.append([
+        '', '', '',
+        Paragraph('รวม', bold_style),
+        Paragraph(_fmt_decimal(total_dr), bold_style),
+        Paragraph(_fmt_decimal(total_cr), bold_style),
+        '',
+    ])
+    col_widths = _pdf_col_widths(page_size, margin, [1.1, 1.3, 2.6, 2.4, 1.2, 1.2, 1.3])
+    table = Table(data, colWidths=col_widths, repeatRows=1)
+    table.setStyle(TableStyle([
+        ('FONTNAME', (0, 0), (-1, -1), fn),
+        ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#17385D')),
+        ('BACKGROUND', (0, -1), (-1, -1), colors.HexColor('#E7F1FF')),
+        ('ALIGN', (4, 0), (-1, -1), 'RIGHT'),
+        ('GRID', (0, 0), (-1, -1), 0.3, colors.grey),
+        ('VALIGN', (0, 0), (-1, -1), 'TOP'),
+        ('LEFTPADDING', (0, 0), (-1, -1), 4),
+        ('RIGHTPADDING', (0, 0), (-1, -1), 4),
+        ('TOPPADDING', (0, 0), (-1, -1), 3),
+        ('BOTTOMPADDING', (0, 0), (-1, -1), 3),
+    ]))
+    story.append(table)
+    doc.build(story)
+    buf.seek(0)
+    return buf.getvalue()
+
+
+def export_account_ledgers_pdf(ledger_packs, company_setting=None):
+    pdf_chunks = []
+    for account, ledger_rows in ledger_packs:
+        pdf_chunks.append(export_account_ledger_pdf(account, ledger_rows, company_setting))
+    return _merge_pdf_bytes_list(pdf_chunks)
+
+
+def export_stock_moves_excel(moves):
+    import openpyxl
+    from openpyxl.styles import Alignment, Font, PatternFill
+    buf = io.BytesIO()
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = 'Stock Movements'
+    ws.append(['วันที่', 'สินค้า', 'ประเภท', 'จำนวน', 'ต้นทุน', 'อ้างอิง', 'หมายเหตุ'])
+    for move in moves:
+        ws.append([
+            str(move.sdate),
+            f'{move.product.code} — {move.product.name}',
+            move.get_move_type_display(),
+            float(move.qty),
+            float(move.cost),
+            f'{move.ref_type} {move.ref_id}'.strip(),
+            move.note,
+        ])
+    for cell in ws[1]:
+        cell.fill = PatternFill('solid', fgColor='17385D')
+        cell.font = Font(color='FFFFFF', bold=True)
+    for col in ws.columns:
+        ws.column_dimensions[col[0].column_letter].width = min(max(len(str(c.value or '')) for c in col) + 3, 40)
+    for row in ws.iter_rows(min_row=2, min_col=4, max_col=5):
+        for cell in row:
+            cell.number_format = '#,##0.00'
+            cell.alignment = Alignment(horizontal='right')
+    wb.save(buf)
+    buf.seek(0)
+    return buf.getvalue()
+
+
+def export_trial_balance_pdf(rows, total_dr, total_cr):
+    buf = io.BytesIO()
+    fn, fnb = _thai_font()
+    doc = SimpleDocTemplate(buf, pagesize=A4, leftMargin=15*mm, rightMargin=15*mm, topMargin=15*mm, bottomMargin=15*mm)
+    story = [
+        Paragraph('Trial Balance — งบทดลอง', ParagraphStyle('h', fontName=fnb, fontSize=14, textColor=colors.HexColor('#17385D'), spaceAfter=4)),
+        Paragraph(f"ณ วันที่ {date.today().strftime('%d/%m/%Y')}", ParagraphStyle('s', fontName=fn, fontSize=9, textColor=colors.grey, spaceAfter=10)),
+    ]
+    data = [['รหัส', 'ชื่อบัญชี', 'ประเภท', 'เดบิต', 'เครดิต']]
+    for row in rows:
+        data.append([row['code'], row['name'], row['type'], f"{row['debit']:,.2f}", f"{row['credit']:,.2f}"])
+    data.append(['', 'รวมทั้งสิ้น', '', f"{total_dr:,.2f}", f"{total_cr:,.2f}"])
+    table = Table(data, colWidths=[20*mm, 65*mm, 30*mm, 30*mm, 30*mm], repeatRows=1)
+    table.setStyle(TableStyle([
+        ('FONTNAME', (0, 0), (-1, -1), fn), ('FONTNAME', (0, 0), (-1, 0), fnb), ('FONTNAME', (0, -1), (-1, -1), fnb),
+        ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#17385D')), ('TEXTCOLOR', (0, 0), (-1, 0), colors.white),
+        ('BACKGROUND', (0, -1), (-1, -1), colors.HexColor('#E7F1FF')), ('ALIGN', (3, 0), (-1, -1), 'RIGHT'),
+        ('GRID', (0, 0), (-1, -1), 0.3, colors.grey), ('FONTSIZE', (0, 0), (-1, -1), 9),
+    ]))
+    story.append(table)
+    doc.build(story)
+    buf.seek(0)
+    return buf.getvalue()
+
+
+def _build_pdf_report_header(story, fn, fnb, title, subtitle_lines=None):
+    story.append(Paragraph(title, ParagraphStyle('h', fontName=fnb, fontSize=14, textColor=colors.HexColor('#17385D'), spaceAfter=4)))
+    for line in subtitle_lines or []:
+        story.append(Paragraph(line, ParagraphStyle('s', fontName=fn, fontSize=9, textColor=colors.grey, spaceAfter=2)))
+    story.append(Spacer(1, 8))
+
+
+def _pdf_col_widths(page_size, margin_mm, ratios):
+    usable = page_size[0] - (2 * margin_mm)
+    total = sum(ratios)
+    return [usable * ratio / total for ratio in ratios]
+
+
+def export_job_cost_summary_pdf(rows, totals, company_name='', period_label='', gl_linked=False):
+    buf = io.BytesIO()
+    fn, fnb = _thai_font()
+    page_size = landscape(A4)
+    margin = 10 * mm
+    doc = SimpleDocTemplate(
+        buf, pagesize=page_size, leftMargin=margin, rightMargin=margin, topMargin=10*mm, bottomMargin=10*mm,
+    )
+    subtitle = [
+        company_name or '—',
+        period_label or f"ณ วันที่ {date.today().strftime('%d/%m/%Y')}",
+        'เชื่อมโยงบัญชี GL' if gl_linked else 'ไม่เชื่อมโยงบัญชี',
+    ]
+    story = []
+    _build_pdf_report_header(story, fn, fnb, 'รายงาน Job Costing — สรุปตามงาน', subtitle)
+    cell_style = ParagraphStyle('cell', fontName=fn, fontSize=7, leading=9)
+    header_style = ParagraphStyle('hdr', fontName=fnb, fontSize=7, leading=9, textColor=colors.white)
+    data = [[
+        Paragraph('เลขที่งาน', header_style),
+        Paragraph('รายละเอียด', header_style),
+        Paragraph('วัตถุดิบ', header_style),
+        Paragraph('ค่าแรง', header_style),
+        Paragraph('ค่าโสหุ้ย', header_style),
+        Paragraph('อื่น ๆ', header_style),
+        Paragraph('ต้นทุนรวม', header_style),
+        Paragraph('รายได้', header_style),
+        Paragraph('กำไร', header_style),
+        Paragraph('% กำไร', header_style),
+    ]]
+    for row in rows:
+        job = row['job']
+        desc = job.description or (job.product.name if job.product else '') or '—'
+        data.append([
+            Paragraph(job.job_no, cell_style),
+            Paragraph(desc, cell_style),
+            Paragraph(_fmt_decimal(row['material']), cell_style),
+            Paragraph(_fmt_decimal(row['labor']), cell_style),
+            Paragraph(_fmt_decimal(row['overhead']), cell_style),
+            Paragraph(_fmt_decimal(row['other']), cell_style),
+            Paragraph(_fmt_decimal(row['total_cost']), cell_style),
+            Paragraph(_fmt_decimal(row['revenue']), cell_style),
+            Paragraph(_fmt_decimal(row['profit']), cell_style),
+            Paragraph(f"{row['margin_pct']:.2f}%", cell_style),
+        ])
+    if rows:
+        bold_style = ParagraphStyle('bold', fontName=fnb, fontSize=7, leading=9)
+        data.append([
+            Paragraph('รวม', bold_style), Paragraph('', cell_style),
+            Paragraph(_fmt_decimal(totals['material']), bold_style),
+            Paragraph(_fmt_decimal(totals['labor']), bold_style),
+            Paragraph(_fmt_decimal(totals['overhead']), bold_style),
+            Paragraph(_fmt_decimal(totals['other']), bold_style),
+            Paragraph(_fmt_decimal(totals['total_cost']), bold_style),
+            Paragraph(_fmt_decimal(totals['revenue']), bold_style),
+            Paragraph(_fmt_decimal(totals['profit']), bold_style),
+            Paragraph('', cell_style),
+        ])
+    col_widths = _pdf_col_widths(page_size, margin, [1.0, 2.4, 1.0, 1.0, 1.0, 0.9, 1.1, 1.1, 1.1, 0.8])
+    table = Table(data, colWidths=col_widths, repeatRows=1)
+    table.setStyle(TableStyle([
+        ('FONTNAME', (0, 0), (-1, -1), fn),
+        ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#17385D')),
+        ('BACKGROUND', (0, -1), (-1, -1), colors.HexColor('#E7F1FF')),
+        ('ALIGN', (2, 0), (-1, -1), 'RIGHT'),
+        ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
+        ('GRID', (0, 0), (-1, -1), 0.3, colors.grey),
+        ('LEFTPADDING', (0, 0), (-1, -1), 3),
+        ('RIGHTPADDING', (0, 0), (-1, -1), 3),
+        ('TOPPADDING', (0, 0), (-1, -1), 3),
+        ('BOTTOMPADDING', (0, 0), (-1, -1), 3),
+    ]))
+    story.append(table)
+    doc.build(story)
+    buf.seek(0)
+    return buf.getvalue()
+
+
+def export_job_cost_detail_pdf(detail_rows, detail_total, company_name='', period_label='', gl_linked=False):
+    buf = io.BytesIO()
+    fn, fnb = _thai_font()
+    page_size = landscape(A4)
+    margin = 10 * mm
+    doc = SimpleDocTemplate(
+        buf, pagesize=page_size, leftMargin=margin, rightMargin=margin, topMargin=10*mm, bottomMargin=10*mm,
+    )
+    subtitle = [
+        company_name or '—',
+        period_label or f"ณ วันที่ {date.today().strftime('%d/%m/%Y')}",
+        'เชื่อมโยงบัญชี GL' if gl_linked else 'ไม่เชื่อมโยงบัญชี',
+    ]
+    story = []
+    _build_pdf_report_header(story, fn, fnb, 'รายงาน Job Costing — แยกรายการ', subtitle)
+    cell_style = ParagraphStyle('cell', fontName=fn, fontSize=7, leading=9)
+    header_style = ParagraphStyle('hdr', fontName=fnb, fontSize=7, leading=9, textColor=colors.white)
+    data = [[
+        Paragraph('วันที่', header_style),
+        Paragraph('เลขที่งาน', header_style),
+        Paragraph('ประเภท', header_style),
+        Paragraph('รายละเอียด', header_style),
+        Paragraph('พนักงาน', header_style),
+        Paragraph('จำนวนเงิน', header_style),
+        Paragraph('อ้างอิง', header_style),
+        Paragraph('GL', header_style),
+    ]]
+    for row in detail_rows:
+        cost = row['cost']
+        ref = ''
+        if cost.ref_type:
+            ref = cost.ref_type
+            if cost.ref_id:
+                ref = f'{ref}: {cost.ref_id}'
+        data.append([
+            Paragraph(cost.cdate.strftime('%d/%m/%Y'), cell_style),
+            Paragraph(row['job'].job_no, cell_style),
+            Paragraph(cost.get_cost_type_display(), cell_style),
+            Paragraph(cost.description or '—', cell_style),
+            Paragraph(cost.employee.name if cost.employee else '—', cell_style),
+            Paragraph(_fmt_decimal(cost.amount), cell_style),
+            Paragraph(ref or '—', cell_style),
+            Paragraph('✓' if row['posted_gl'] else '—', cell_style),
+        ])
+    if detail_rows:
+        bold_style = ParagraphStyle('bold', fontName=fnb, fontSize=7, leading=9)
+        data.append([
+            Paragraph('', cell_style), Paragraph('', cell_style), Paragraph('', cell_style),
+            Paragraph('', cell_style),
+            Paragraph(f'รวม {len(detail_rows)} รายการ', bold_style),
+            Paragraph(_fmt_decimal(detail_total), bold_style),
+            Paragraph('', cell_style), Paragraph('', cell_style),
+        ])
+    col_widths = _pdf_col_widths(page_size, margin, [1.0, 1.1, 1.0, 2.8, 1.6, 1.1, 1.8, 0.5])
+    table = Table(data, colWidths=col_widths, repeatRows=1)
+    table.setStyle(TableStyle([
+        ('FONTNAME', (0, 0), (-1, -1), fn),
+        ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#17385D')),
+        ('BACKGROUND', (0, -1), (-1, -1), colors.HexColor('#E7F1FF')),
+        ('ALIGN', (5, 0), (5, -1), 'RIGHT'),
+        ('ALIGN', (7, 0), (7, -1), 'CENTER'),
+        ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
+        ('GRID', (0, 0), (-1, -1), 0.3, colors.grey),
+        ('LEFTPADDING', (0, 0), (-1, -1), 3),
+        ('RIGHTPADDING', (0, 0), (-1, -1), 3),
+        ('TOPPADDING', (0, 0), (-1, -1), 3),
+        ('BOTTOMPADDING', (0, 0), (-1, -1), 3),
+    ]))
+    story.append(table)
+    doc.build(story)
+    buf.seek(0)
+    return buf.getvalue()
+
+
+def export_simple_statement_pdf(title, lines, total_label, total_value):
+    buf = io.BytesIO()
+    fn, fnb = _thai_font()
+    doc = SimpleDocTemplate(buf, pagesize=A4, leftMargin=18*mm, rightMargin=18*mm, topMargin=15*mm, bottomMargin=15*mm)
+    story = [
+        Paragraph(title, ParagraphStyle('h', fontName=fnb, fontSize=14, textColor=colors.HexColor('#17385D'), spaceAfter=4)),
+        Paragraph(f"ณ วันที่ {date.today().strftime('%d/%m/%Y')}", ParagraphStyle('s', fontName=fn, fontSize=9, textColor=colors.grey, spaceAfter=10)),
+    ]
+    data = [['รายการ', 'จำนวน']]
+    for label, value in lines:
+        data.append([label, f'{value:,.2f}'])
+    data.append([total_label, f'{total_value:,.2f}'])
+    table = Table(data, colWidths=[120*mm, 45*mm], repeatRows=1)
+    table.setStyle(TableStyle([
+        ('FONTNAME', (0, 0), (-1, -1), fn), ('FONTNAME', (0, 0), (-1, 0), fnb), ('FONTNAME', (0, -1), (-1, -1), fnb),
+        ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#17385D')), ('TEXTCOLOR', (0, 0), (-1, 0), colors.white),
+        ('ALIGN', (1, 1), (1, -1), 'RIGHT'), ('GRID', (0, 0), (-1, -1), 0.3, colors.grey), ('FONTSIZE', (0, 0), (-1, -1), 9),
+    ]))
+    story.append(table)
+    doc.build(story)
+    buf.seek(0)
+    return buf.getvalue()
+
+
+# Official RD withholding-tax certificate (ใบ 50 ทวิ) — layout for assets/wht/wht_form_blank.pdf (wht2)
+WHT_CERTIFICATE_LAYOUT = {
+    'certificate_no': (520, 768),
+    'payer_name': (95, 733),
+    'payer_address': (95, 708),
+    'payer_tax_id_y': 748.5,
+    'payer_tax_id_xs': [
+        380.92, 398.00, 409.85, 421.63, 433.56,
+        453.30, 465.15, 476.98, 488.86, 500.62,
+        518.45, 530.14, 550.07,
+    ],
+    # Lowered: payee name/address and tax-id sat too high on blank form
+    'payee_name': (95, 658),
+    'payee_address': (95, 633),
+    'payee_tax_id_y': 680.5,
+    'payee_tax_id_xs': [
+        380.92, 398.00, 409.85, 421.63, 433.56,
+        453.30, 465.15, 476.98, 488.86, 500.62,
+        518.45, 530.14, 550.07,
+    ],
+    'seq_no': (105, 607),
+    'form_type_marks': {
+        'pnd3': (478, 606),
+        'pnd53': (402, 587),
+    },
+    'income_rows': {
+        # Y = PDF points จากล่างขึ้นบน ให้ตรงเส้นจุดของแต่ละแถวบนแบบฟอร์ม
+        '40_1': 536,   # แถว 1 เงินเดือน 40(1)
+        '40_2': 207,   # แถว 6 อื่น ๆ (เดิม 215 ไปทับแถว 5; 200 ต่ำเกินไป)
+        '40_3': 507,   # แถว 3 ค่าแห่งลิขสิทธิ์
+        '40_4a': 492,  # แถว 4 ดอกเบี้ย
+        '40_4b': 478,  # แถว 4 เงินปันผล
+        '40_5': 248,   # แถว 5 มาตรา 3 เตรส (กึ่งกลางแถวสูง)
+        '40_6': 248,
+        '40_7_8': 248,
+        'other': 207,  # แถว 6 อื่น ๆ (ระบุ)
+    },
+    'other_description': (118, 207),
+    'date_x': 335,
+    'gross_int_x': 472,
+    'gross_sat_x': 478,
+    'tax_int_x': 543,
+    'tax_sat_x': 549,
+    'totals_y': 183,
+    'amount_words': (195, 160),
+    'condition_marks': {
+        'withhold': (93, 124),
+        'ongoing': (184, 124),
+        'once': (292, 124),
+    },
+    # Bottom issuance date slots (วัน / เดือน / ปี) under signature — not the signature line
+    'issue_date_day': (350, 76),
+    'issue_date_month': (380, 76),
+    'issue_date_year': (425, 76),
+}
+
+WHT_FORM_TEMPLATE = Path(__file__).resolve().parent.parent / 'assets' / 'wht' / 'wht_form_blank.pdf'
+WHT_FORM_BACKGROUND = Path(__file__).resolve().parent.parent / 'assets' / 'wht' / 'wht_form_blank.png'
+
+
+def _draw_tax_id_at_slots(c, xs, y, tax_id, font_name, font_size):
+    digits = _digits_only(tax_id)[:13]
+    c.setFont(font_name, font_size)
+    for index, digit in enumerate(digits):
+        if index >= len(xs):
+            break
+        c.drawCentredString(xs[index], y, digit)
+
+
+def _draw_checkmark(c, x, y, size=7.5):
+    """Draw a clear ✓ mark (avoids missing-glyph tofu squares from some fonts)."""
+    c.saveState()
+    c.setStrokeColor(colors.black)
+    c.setLineWidth(1.35)
+    c.setLineCap(1)
+    c.setLineJoin(1)
+    c.line(x - size * 0.40, y + size * 0.05, x - size * 0.08, y - size * 0.38)
+    c.line(x - size * 0.08, y - size * 0.38, x + size * 0.48, y + size * 0.42)
+    c.restoreState()
+
+
+def _split_money_parts(value):
+    amount = Decimal(value or '0').quantize(Decimal('0.01'))
+    negative = amount < 0
+    amount = abs(amount)
+    integer_part = int(amount)
+    satang = int((amount - Decimal(integer_part)) * 100)
+    prefix = '-' if negative else ''
+    return f'{prefix}{integer_part:,}', f'{satang:02d}'
+
+
+def _income_row_y(income_type, layout):
+    return layout['income_rows'].get(income_type, layout['income_rows']['other'])
+
+
+def _wht_pillow_font_paths():
+    return [
+        Path(r'C:\Windows\Fonts\tahoma.ttf'),
+        Path(r'C:\Windows\Fonts\tahomabd.ttf'),
+        Path('/usr/share/fonts/truetype/tlwg/Tahoma.ttf'),
+        Path('/usr/share/fonts/truetype/tlwg/Garuda.ttf'),
+        Path('/usr/share/fonts/truetype/noto/NotoSansThai-Regular.ttf'),
+        Path('/usr/share/fonts/opentype/noto/NotoSansThai-Regular.otf'),
+        Path('/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf'),
+    ]
+
+
+def _wht_load_fonts():
+    from PIL import ImageFont
+
+    regular = bold = None
+    for path in _wht_pillow_font_paths():
+        if not path.exists():
+            continue
+        try:
+            if regular is None:
+                regular = str(path)
+            name = path.name.lower()
+            if bold is None and ('bd' in name or 'bold' in name):
+                bold = str(path)
+        except Exception:
+            continue
+    if regular is None:
+        raise RuntimeError(
+            f'No Thai-capable font found for WHT print [{WHT_EXPORT_REV}]. '
+            'Install fonts-tlwg-tahoma or Noto Sans Thai on the server.'
+        )
+    if bold is None:
+        bold = regular
+
+    def font(size, heavy=False):
+        return ImageFont.truetype(bold if heavy else regular, size)
+
+    return font
+
+
+def _wht_pdf_to_px(x, y, scale, font_px=0):
+    """Convert ReportLab PDF coords (origin bottom-left) to Pillow (origin top-left)."""
+    page_h = 841.92
+    return x * scale, (page_h - y) * scale - font_px
+
+
+def export_wht_certificate_pdf(certificate, template_path=None):
+    """Fill official หนังสือรับรองการหักภาษี ณ ที่จ่าย via Pillow (no reportlab/pypdf/md5)."""
+    from PIL import Image, ImageDraw
+
+    from .amount_words import amount_to_thai_words
+
+    background_path = WHT_FORM_BACKGROUND
+    if not background_path.exists():
+        # Fallback may still hit broken md5 on some hosts.
+        return _export_wht_certificate_pdf_via_merge(
+            certificate, Path(template_path) if template_path else WHT_FORM_TEMPLATE,
+        )
+
+    img = Image.open(str(background_path)).convert('RGB')
+    draw = ImageDraw.Draw(img)
+    scale = img.width / 595.32
+    font_for = _wht_load_fonts()
+    layout = WHT_CERTIFICATE_LAYOUT
+
+    def text_at(pdf_x, pdf_y, text, size=9, heavy=False, center=False, right=False):
+        text = str(text or '')
+        if not text:
+            return
+        font_px = max(1, int(round(size * scale)))
+        fnt = font_for(font_px, heavy=heavy)
+        x, y = _wht_pdf_to_px(pdf_x, pdf_y, scale, font_px=0)
+        # Pillow text uses top-left of glyph box; nudge down slightly for baseline-ish look
+        y = y - font_px
+        if center or right:
+            bbox = draw.textbbox((0, 0), text, font=fnt)
+            width = bbox[2] - bbox[0]
+            if center:
+                x -= width / 2
+            elif right:
+                x -= width
+        draw.text((x, y), text, fill='black', font=fnt)
+
+    def check_at(pdf_x, pdf_y, size=7.5):
+        s = size * scale
+        x, y = _wht_pdf_to_px(pdf_x, pdf_y, scale, font_px=0)
+        # y is near baseline; center the check around it
+        cx, cy = x, y - s * 0.15
+        draw.line((cx - s * 0.40, cy + s * 0.05, cx - s * 0.08, cy + s * 0.38), fill='black', width=max(2, int(s * 0.18)))
+        draw.line((cx - s * 0.08, cy + s * 0.38, cx + s * 0.48, cy - s * 0.42), fill='black', width=max(2, int(s * 0.18)))
+
+    def tax_id_at(xs, pdf_y, tax_id, size=9):
+        digits = _digits_only(tax_id)[:13]
+        for index, digit in enumerate(digits):
+            if index >= len(xs):
+                break
+            text_at(xs[index], pdf_y, digit, size=size, center=True)
+
+    pay_date = certificate.payment_date or certificate.certificate_date
+    income_type = certificate.income_type or 'other'
+    row_y = _income_row_y(income_type, layout)
+
+    text_at(*layout['certificate_no'], certificate.certificate_no or '', size=9)
+    text_at(*layout['payer_name'], _clip_text(certificate.payer_name, 55), size=9)
+    if certificate.payer_address:
+        text_at(*layout['payer_address'], _clip_text(certificate.payer_address, 70), size=8)
+    tax_id_at(layout['payer_tax_id_xs'], layout['payer_tax_id_y'], certificate.payer_tax_id)
+
+    text_at(*layout['payee_name'], _clip_text(certificate.payee_name, 55), size=9)
+    if certificate.payee_address:
+        text_at(*layout['payee_address'], _clip_text(certificate.payee_address, 70), size=8)
+    tax_id_at(layout['payee_tax_id_xs'], layout['payee_tax_id_y'], certificate.payee_tax_id)
+
+    text_at(*layout['seq_no'], certificate.id or '', size=9, center=True)
+
+    form_mark = layout['form_type_marks'].get(certificate.form_type)
+    if form_mark:
+        check_at(*form_mark, size=7.5)
+
+    if income_type in ('other', '40_2') and certificate.income_description:
+        text_at(*layout['other_description'], _clip_text(certificate.income_description, 40), size=8)
+    elif income_type in ('40_5', '40_6', '40_7_8') and certificate.income_description:
+        text_at(layout['other_description'][0], row_y, _clip_text(certificate.income_description, 28), size=8)
+
+    date_text = pay_date.strftime('%d/%m/%Y') if pay_date else ''
+    gross_int, gross_sat = _split_money_parts(certificate.gross_amount)
+    tax_int, tax_sat = _split_money_parts(certificate.withheld_amount)
+
+    text_at(layout['date_x'], row_y, date_text, size=9)
+    text_at(layout['gross_int_x'], row_y, gross_int, size=9, right=True)
+    text_at(layout['gross_sat_x'], row_y, gross_sat, size=9)
+    text_at(layout['tax_int_x'], row_y, tax_int, size=9, right=True)
+    text_at(layout['tax_sat_x'], row_y, tax_sat, size=9)
+
+    totals_y = layout['totals_y']
+    text_at(layout['gross_int_x'], totals_y, gross_int, size=9, heavy=True, right=True)
+    text_at(layout['gross_sat_x'], totals_y, gross_sat, size=9, heavy=True)
+    text_at(layout['tax_int_x'], totals_y, tax_int, size=9, heavy=True, right=True)
+    text_at(layout['tax_sat_x'], totals_y, tax_sat, size=9, heavy=True)
+
+    words = amount_to_thai_words(certificate.withheld_amount)
+    text_at(*layout['amount_words'], words, size=9)
+
+    condition_mark = layout['condition_marks'].get(certificate.payer_condition)
+    if condition_mark:
+        check_at(*condition_mark, size=7.0)
+
+    issue_date = certificate.certificate_date
+    if issue_date:
+        text_at(*layout['issue_date_day'], issue_date.day, size=9, center=True)
+        text_at(*layout['issue_date_month'], issue_date.month, size=9, center=True)
+        text_at(*layout['issue_date_year'], issue_date.year, size=9, center=True)
+
+    out = io.BytesIO()
+    # PNG is 2× A4@72dpi → resolution 144 keeps physical page size ≈ A4
+    img.save(out, format='PDF', resolution=144.0)
+    out.seek(0)
+    return out.getvalue()
+
+
+def _export_wht_certificate_pdf_via_merge(certificate, template_path):
+    """Legacy PDF-overlay path (uses reportlab/pypdf). Avoid on broken openssl_md5 hosts."""
+    _ensure_hashlib_md5_compat()
+    raise RuntimeError(
+        f'WHT PNG background missing ({WHT_FORM_BACKGROUND}). '
+        f'Upload assets/wht/wht_form_blank.png [{WHT_EXPORT_REV}]'
+    )
+
+
+def _journal_ref_type_label(ref_type):
+    labels = {
+        'manual': 'บันทึกด้วยตนเอง',
+        'reverse_entry': 'Reverse Entry',
+        'quick_cash': 'เงินสด/ธนาคาร',
+    }
+    return labels.get(ref_type, ref_type or '—')
+
+
+def _journal_lines_totals(lines):
+    total_dr = sum(Decimal(str(line.debit or 0)) for line in lines)
+    total_cr = sum(Decimal(str(line.credit or 0)) for line in lines)
+    return total_dr, total_cr
+
+
+def _attachment_file_path(attachment):
+    try:
+        path = Path(attachment.file.path)
+    except Exception:
+        return None
+    if path.exists():
+        return path
+    return None
+
+
+def _scaled_image_flowable(path, max_width, max_height):
+    from reportlab.lib.utils import ImageReader
+    from reportlab.platypus import Image
+
+    path = str(path)
+    reader = ImageReader(path)
+    iw, ih = reader.getSize()
+    if iw and ih:
+        ratio = min(max_width / iw, max_height / ih, 1.0)
+        width = iw * ratio
+        height = ih * ratio
+    else:
+        width = max_width
+        height = max_height
+    return Image(path, width=width, height=height)
+
+
+def _merge_pdf_bytes_list(pdf_bytes_list):
+    pdf_bytes_list = [chunk for chunk in pdf_bytes_list if chunk]
+    if not pdf_bytes_list:
+        return b''
+    if len(pdf_bytes_list) == 1:
+        return pdf_bytes_list[0]
+    try:
+        import fitz
+
+        merged = fitz.open(stream=pdf_bytes_list[0], filetype='pdf')
+        try:
+            for chunk in pdf_bytes_list[1:]:
+                doc = fitz.open(stream=bytes(chunk), filetype='pdf')
+                try:
+                    merged.insert_pdf(doc)
+                finally:
+                    doc.close()
+            return merged.tobytes(deflate=True)
+        finally:
+            merged.close()
+    except Exception:
+        pass
+    try:
+        _ensure_hashlib_md5_compat()
+        from pypdf import PdfReader, PdfWriter
+
+        writer = PdfWriter()
+        for chunk in pdf_bytes_list:
+            reader = PdfReader(io.BytesIO(chunk))
+            for page in reader.pages:
+                writer.add_page(page)
+        output = io.BytesIO()
+        writer.write(output)
+        output.seek(0)
+        return output.getvalue()
+    except Exception:
+        return pdf_bytes_list[0]
+
+
+def _append_pdf_documents(base_bytes, pdf_sources):
+    if not pdf_sources:
+        return base_bytes
+    extra_chunks = []
+    for source in pdf_sources:
+        if isinstance(source, (bytes, bytearray)):
+            extra_chunks.append(bytes(source))
+        else:
+            try:
+                extra_chunks.append(Path(source).read_bytes())
+            except Exception:
+                continue
+    return _merge_pdf_bytes_list([base_bytes, *extra_chunks])
+
+
+def _add_journal_image_sheets_to_workbook(wb, attachments, sheet_prefix):
+    from openpyxl.drawing.image import Image as XLImage
+    from openpyxl.styles import Font
+
+    image_index = 0
+    for attachment in attachments:
+        if not attachment.is_image:
+            continue
+        file_path = _attachment_file_path(attachment)
+        if not file_path:
+            continue
+        image_index += 1
+        sheet_name = f'{sheet_prefix}{image_index}'[:31]
+        ws_img = wb.create_sheet(sheet_name)
+        ws_img['A1'] = attachment.original_name
+        ws_img['A1'].font = Font(bold=True)
+        try:
+            img = XLImage(str(file_path))
+            max_width = 720
+            max_height = 900
+            if img.width and img.height:
+                ratio = min(max_width / img.width, max_height / img.height, 1.0)
+                img.width = int(img.width * ratio)
+                img.height = int(img.height * ratio)
+            ws_img.add_image(img, 'A3')
+        except Exception:
+            ws_img['A3'] = f'ไม่สามารถแสดงรูปภาพ: {attachment.original_name}'
+
+
+def export_journal_entry_excel(journal, lines, attachments, company_setting=None):
+    import openpyxl
+    from openpyxl.styles import Alignment, Font, PatternFill
+
+    company_name = (getattr(company_setting, 'company_name', '') or '').strip()
+    total_dr, total_cr = _journal_lines_totals(lines)
+    buf = io.BytesIO()
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = 'รายการ'
+    ws.append(['ใบบันทึกรายการ — Journal Entry'])
+    if company_name:
+        ws.append([company_name])
+    ws.append([])
+    ws.append(['เลขที่', journal.entry_no])
+    ws.append(['วันที่', journal.jdate.strftime('%d/%m/%Y')])
+    ws.append(['รายละเอียด', journal.description])
+    ws.append(['ประเภทอ้างอิง', _journal_ref_type_label(journal.ref_type)])
+    if journal.ref_id:
+        ws.append(['เลขอ้างอิง', journal.ref_id])
+    ws.append([])
+    ws.append(['ลำดับ', 'รหัสบัญชี', 'ชื่อบัญชี', 'รายละเอียด', 'เดบิต', 'เครดิต'])
+    header_row = ws.max_row
+    for index, line in enumerate(lines, start=1):
+        ws.append([
+            index,
+            line.account.code,
+            line.account.name,
+            line.description,
+            float(line.debit),
+            float(line.credit),
+        ])
+    ws.append(['', '', '', 'รวม', float(total_dr), float(total_cr)])
+    total_row = ws.max_row
+
+    hdr_fill = PatternFill('solid', fgColor='17385D')
+    hdr_font = Font(color='FFFFFF', bold=True)
+    for cell in ws[header_row]:
+        cell.fill = hdr_fill
+        cell.font = hdr_font
+    for cell in ws[total_row]:
+        cell.font = Font(bold=True)
+        cell.fill = PatternFill('solid', fgColor='E7F1FF')
+    ws['A1'].font = Font(bold=True, size=14)
+    if company_name:
+        ws['A2'].font = Font(bold=True)
+    for row in ws.iter_rows(min_row=header_row + 1, min_col=5, max_col=6):
+        for cell in row:
+            cell.number_format = '#,##0.00'
+            cell.alignment = Alignment(horizontal='right')
+    for col in ws.columns:
+        ws.column_dimensions[col[0].column_letter].width = min(max(len(str(c.value or '')) for c in col) + 3, 45)
+
+    if attachments:
+        ws_att = wb.create_sheet('เอกสารแนบ')
+        ws_att.append(['ลำดับ', 'ชื่อไฟล์', 'ประเภท', 'วันที่อัปโหลด', 'หมายเหตุ'])
+        for cell in ws_att[1]:
+            cell.fill = hdr_fill
+            cell.font = hdr_font
+        for index, attachment in enumerate(attachments, start=1):
+            file_type = 'รูปภาพ' if attachment.is_image else ('PDF' if attachment.is_pdf else 'ไฟล์')
+            note = 'แสดงในแผ่นงานถัดไป' if attachment.is_image else 'รวมในไฟล์ PDF export'
+            ws_att.append([
+                index,
+                attachment.original_name,
+                file_type,
+                attachment.uploaded_at.strftime('%d/%m/%Y %H:%M'),
+                note,
+            ])
+        for col in ws_att.columns:
+            ws_att.column_dimensions[col[0].column_letter].width = min(max(len(str(c.value or '')) for c in col) + 3, 45)
+
+        _add_journal_image_sheets_to_workbook(wb, attachments, 'แนบ-')
+
+    wb.save(buf)
+    buf.seek(0)
+    return buf.getvalue()
+
+
+def export_journal_entry_pdf(journal, lines, attachments, company_setting=None):
+    from reportlab.platypus import PageBreak
+
+    company_name = (getattr(company_setting, 'company_name', '') or '').strip()
+    total_dr, total_cr = _journal_lines_totals(lines)
+    buf = io.BytesIO()
+    fn, fnb = _thai_font()
+    doc = SimpleDocTemplate(
+        buf, pagesize=A4, leftMargin=15 * mm, rightMargin=15 * mm, topMargin=15 * mm, bottomMargin=15 * mm,
+    )
+    subtitle = [
+        company_name or '—',
+        f"เลขที่ {journal.entry_no} | วันที่ {journal.jdate.strftime('%d/%m/%Y')}",
+        journal.description,
+    ]
+    if journal.ref_type or journal.ref_id:
+        subtitle.append(
+            f"อ้างอิง: {_journal_ref_type_label(journal.ref_type)}"
+            + (f' ({journal.ref_id})' if journal.ref_id else '')
+        )
+    story = []
+    _build_pdf_report_header(story, fn, fnb, 'ใบบันทึกรายการ — Journal Entry', subtitle)
+
+    style_key = f'je{journal.id}_'
+    cell_style = ParagraphStyle(f'{style_key}cell', fontName=fn, fontSize=9, leading=11)
+    header_style = ParagraphStyle(f'{style_key}hdr', fontName=fnb, fontSize=9, leading=11, textColor=colors.white)
+    data = [[
+        Paragraph('ลำดับ', header_style),
+        Paragraph('รหัสบัญชี', header_style),
+        Paragraph('ชื่อบัญชี', header_style),
+        Paragraph('รายละเอียด', header_style),
+        Paragraph('เดบิต', header_style),
+        Paragraph('เครดิต', header_style),
+    ]]
+    for index, line in enumerate(lines, start=1):
+        data.append([
+            Paragraph(str(index), cell_style),
+            Paragraph(line.account.code, cell_style),
+            Paragraph(line.account.name, cell_style),
+            Paragraph(line.description or '—', cell_style),
+            Paragraph(_fmt_decimal(line.debit), cell_style),
+            Paragraph(_fmt_decimal(line.credit), cell_style),
+        ])
+    data.append([
+        '', '', '',
+        Paragraph('รวม', header_style),
+        Paragraph(_fmt_decimal(total_dr), cell_style),
+        Paragraph(_fmt_decimal(total_cr), cell_style),
+    ])
+    col_widths = _pdf_col_widths(A4, 15 * mm, [0.7, 1.4, 2.8, 3.0, 1.5, 1.5])
+    table = Table(data, colWidths=col_widths, repeatRows=1)
+    table.setStyle(TableStyle([
+        ('FONTNAME', (0, 0), (-1, -1), fn),
+        ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#17385D')),
+        ('BACKGROUND', (0, -1), (-1, -1), colors.HexColor('#E7F1FF')),
+        ('ALIGN', (4, 0), (-1, -1), 'RIGHT'),
+        ('GRID', (0, 0), (-1, -1), 0.3, colors.grey),
+        ('VALIGN', (0, 0), (-1, -1), 'TOP'),
+    ]))
+    story.append(table)
+
+    pdf_attachments = []
+    if attachments:
+        story.append(Spacer(1, 12))
+        story.append(Paragraph(
+            'เอกสารแนบ',
+            ParagraphStyle(f'{style_key}att', fontName=fnb, fontSize=11, textColor=colors.HexColor('#17385D')),
+        ))
+        att_style = ParagraphStyle(f'{style_key}att_item', fontName=fn, fontSize=9, leading=11, spaceAfter=4)
+        for index, attachment in enumerate(attachments, start=1):
+            label = f'{index}. {attachment.original_name}'
+            if attachment.is_image:
+                file_path = _attachment_file_path(attachment)
+                if file_path:
+                    story.append(PageBreak())
+                    story.append(Paragraph(label, att_style))
+                    story.append(Spacer(1, 6))
+                    story.append(_scaled_image_flowable(file_path, 180 * mm, 250 * mm))
+                else:
+                    story.append(Paragraph(f'{label} — ไม่พบไฟล์', att_style))
+            elif attachment.is_pdf:
+                story.append(Paragraph(f'{label} (PDF)', att_style))
+                file_path = _attachment_file_path(attachment)
+                if file_path:
+                    pdf_attachments.append(file_path)
+                else:
+                    story.append(Paragraph(f'{label} — ไม่พบไฟล์', att_style))
+            else:
+                story.append(Paragraph(label, att_style))
+
+    doc.build(story)
+    buf.seek(0)
+    main_pdf = buf.getvalue()
+    return _append_pdf_documents(main_pdf, pdf_attachments)
+
+
+def export_journal_entries_pdf(journals, company_setting=None):
+    pdf_chunks = []
+    for journal in journals:
+        lines = list(journal.lines.all())
+        attachments = list(journal.attachments.all())
+        pdf_chunks.append(export_journal_entry_pdf(journal, lines, attachments, company_setting))
+    return _merge_pdf_bytes_list(pdf_chunks)
+
+
+def export_journal_entries_excel(journals, company_setting=None):
+    import openpyxl
+    from openpyxl.styles import Alignment, Font, PatternFill
+
+    buf = io.BytesIO()
+    wb = openpyxl.Workbook()
+    ws_summary = wb.active
+    ws_summary.title = 'สรุปรายการ'
+    ws_summary.append(['เลขที่', 'วันที่', 'รายละเอียด', 'เดบิตรวม', 'เครดิตรวม', 'จำนวนไฟล์แนบ'])
+    for journal in journals:
+        lines = list(journal.lines.all())
+        attachments = list(journal.attachments.all())
+        total_dr, total_cr = _journal_lines_totals(lines)
+        ws_summary.append([
+            journal.entry_no,
+            journal.jdate.strftime('%d/%m/%Y'),
+            journal.description,
+            float(total_dr),
+            float(total_cr),
+            len(attachments),
+        ])
+    for cell in ws_summary[1]:
+        cell.fill = PatternFill('solid', fgColor='17385D')
+        cell.font = Font(color='FFFFFF', bold=True)
+    for row in ws_summary.iter_rows(min_row=2, min_col=4, max_col=5):
+        for cell in row:
+            cell.number_format = '#,##0.00'
+            cell.alignment = Alignment(horizontal='right')
+    for col in ws_summary.columns:
+        ws_summary.column_dimensions[col[0].column_letter].width = min(max(len(str(c.value or '')) for c in col) + 3, 45)
+
+    for index, journal in enumerate(journals, start=1):
+        lines = list(journal.lines.all())
+        attachments = list(journal.attachments.all())
+        sheet_name = f'{index:02d}-{journal.entry_no}'[:31]
+        ws = wb.create_sheet(sheet_name)
+        ws.append(['ใบบันทึกรายการ'])
+        ws.append(['เลขที่', journal.entry_no])
+        ws.append(['วันที่', journal.jdate.strftime('%d/%m/%Y')])
+        ws.append(['รายละเอียด', journal.description])
+        ws.append([])
+        ws.append(['ลำดับ', 'รหัสบัญชี', 'ชื่อบัญชี', 'รายละเอียด', 'เดบิต', 'เครดิต'])
+        header_row = ws.max_row
+        for line_no, line in enumerate(lines, start=1):
+            ws.append([
+                line_no,
+                line.account.code,
+                line.account.name,
+                line.description or '',
+                float(line.debit),
+                float(line.credit),
+            ])
+        total_dr, total_cr = _journal_lines_totals(lines)
+        ws.append(['', '', '', 'รวม', float(total_dr), float(total_cr)])
+        for cell in ws[header_row]:
+            cell.fill = PatternFill('solid', fgColor='17385D')
+            cell.font = Font(color='FFFFFF', bold=True)
+        for row in ws.iter_rows(min_row=header_row + 1, min_col=5, max_col=6):
+            for cell in row:
+                cell.number_format = '#,##0.00'
+                cell.alignment = Alignment(horizontal='right')
+        for col in ws.columns:
+            ws.column_dimensions[col[0].column_letter].width = min(max(len(str(c.value or '')) for c in col) + 3, 45)
+
+        ws_att = wb.create_sheet(f'แนบ-{index:02d}'[:31])
+        ws_att.append(['ชื่อไฟล์', 'ประเภท', 'วันที่อัปโหลด'])
+        for cell in ws_att[1]:
+            cell.fill = PatternFill('solid', fgColor='17385D')
+            cell.font = Font(color='FFFFFF', bold=True)
+        for attachment in attachments:
+            file_type = 'รูปภาพ' if attachment.is_image else ('PDF' if attachment.is_pdf else 'ไฟล์')
+            ws_att.append([
+                attachment.original_name,
+                file_type,
+                attachment.uploaded_at.strftime('%d/%m/%Y %H:%M'),
+            ])
+        for col in ws_att.columns:
+            ws_att.column_dimensions[col[0].column_letter].width = min(max(len(str(c.value or '')) for c in col) + 3, 45)
+
+        _add_journal_image_sheets_to_workbook(wb, attachments, f'รูป{index:02d}-')
+
+    wb.save(buf)
+    buf.seek(0)
+    return buf.getvalue()
+
+
+def _electricity_bill_file_path(bill):
+    if not bill.bill_file:
+        return None
+    try:
+        path = Path(bill.bill_file.path)
+    except Exception:
+        return None
+    if path.exists():
+        return path
+    return None
+
+
+def _electricity_bill_detail_rows(bill, payment_account_name=''):
+    pay_label = bill.payment_account
+    if payment_account_name:
+        pay_label = f'{bill.payment_account} — {payment_account_name}'
+    energy_charge, service_charge, ft_charge = bill.exclusive_charge_components()
+    rows = [
+        ('เลขที่', bill.bill_no),
+        ('วันที่', bill.bill_date.strftime('%d/%m/%Y')),
+        ('งวดบิล', bill.billing_period or '—'),
+        ('เลขมิเตอร์เริ่มต้น', _fmt_decimal(bill.meter_start) if bill.meter_start is not None else '—'),
+        ('เลขมิเตอร์สิ้นสุด', _fmt_decimal(bill.meter_end) if bill.meter_end is not None else '—'),
+        ('หน่วยไฟฟ้า (kWh)', _fmt_decimal(bill.kwh)),
+        ('ค่าพลังงานไฟฟ้า', _fmt_decimal(energy_charge)),
+        ('ค่าบริการ', _fmt_decimal(service_charge)),
+        ('ค่า Ft', _fmt_decimal(ft_charge)),
+        ('ยอดก่อน VAT', _fmt_decimal(bill.subtotal)),
+        ('VAT', _fmt_decimal(bill.vat)),
+        ('ยอดรวมสุทธิ', _fmt_decimal(bill.total)),
+        ('บัญชีเจ้าหนี้/จ่าย', pay_label),
+    ]
+    if bill.note:
+        rows.append(('หมายเหตุ', bill.note))
+    return rows
+
+
+def export_electricity_bill_pdf(bill, company_setting=None, journal_lines=None, payment_account_name=''):
+    company_name = (getattr(company_setting, 'company_name', '') or '').strip()
+    journal_lines = journal_lines or []
+    buf = io.BytesIO()
+    fn, fnb = _thai_font()
+    doc = SimpleDocTemplate(
+        buf, pagesize=A4, leftMargin=15 * mm, rightMargin=15 * mm, topMargin=15 * mm, bottomMargin=15 * mm,
+    )
+    subtitle = [
+        company_name or '—',
+        f"เลขที่ {bill.bill_no} | วันที่ {bill.bill_date.strftime('%d/%m/%Y')}",
+    ]
+    if bill.billing_period:
+        subtitle.append(f'งวดบิล: {bill.billing_period}')
+    story = []
+    _build_pdf_report_header(story, fn, fnb, 'รายงานค่าไฟฟ้า', subtitle)
+
+    label_style = ParagraphStyle(f'elec{bill.id}lbl', fontName=fnb, fontSize=9, leading=11)
+    value_style = ParagraphStyle(f'elec{bill.id}val', fontName=fn, fontSize=9, leading=11)
+    detail_data = []
+    for label, value in _electricity_bill_detail_rows(bill, payment_account_name):
+        detail_data.append([Paragraph(label, label_style), Paragraph(str(value), value_style)])
+    detail_table = Table(detail_data, colWidths=[38 * mm, 58 * mm])
+    detail_table.setStyle(TableStyle([
+        ('FONTNAME', (0, 0), (-1, -1), fn),
+        ('BACKGROUND', (0, 0), (0, -1), colors.HexColor('#F8F9FA')),
+        ('GRID', (0, 0), (-1, -1), 0.3, colors.grey),
+        ('VALIGN', (0, 0), (-1, -1), 'TOP'),
+        ('LEFTPADDING', (0, 0), (-1, -1), 6),
+        ('RIGHTPADDING', (0, 0), (-1, -1), 6),
+        ('TOPPADDING', (0, 0), (-1, -1), 4),
+        ('BOTTOMPADDING', (0, 0), (-1, -1), 4),
+    ]))
+
+    file_path = _electricity_bill_file_path(bill) if bill.bill_file else None
+    pdf_attachments = []
+    if bill.bill_file and bill.bill_file_is_image and file_path:
+        bill_caption = Paragraph(
+            bill.bill_file_name or 'บิลค่าไฟฟ้า',
+            ParagraphStyle(f'elec{bill.id}imgcap', fontName=fnb, fontSize=8, leading=10, textColor=colors.HexColor('#17385D')),
+        )
+        image_block = [
+            bill_caption,
+            Spacer(1, 4),
+            _scaled_image_flowable(file_path, 78 * mm, 115 * mm),
+        ]
+        layout_table = Table([[detail_table, image_block]], colWidths=[100 * mm, 80 * mm])
+        layout_table.setStyle(TableStyle([
+            ('VALIGN', (0, 0), (-1, -1), 'TOP'),
+            ('LEFTPADDING', (0, 0), (-1, -1), 0),
+            ('RIGHTPADDING', (0, 0), (-1, -1), 0),
+            ('TOPPADDING', (0, 0), (-1, -1), 0),
+            ('BOTTOMPADDING', (0, 0), (-1, -1), 0),
+        ]))
+        story.append(layout_table)
+    else:
+        story.append(detail_table)
+        if bill.bill_file and bill.bill_file_is_pdf and file_path:
+            story.append(Spacer(1, 8))
+            story.append(Paragraph(
+                f'เอกสารแนบ: {bill.bill_file_name or "บิลค่าไฟฟ้า"} (PDF)',
+                ParagraphStyle(f'elec{bill.id}att', fontName=fn, fontSize=9, leading=11, textColor=colors.grey),
+            ))
+            pdf_attachments.append(file_path)
+        elif bill.bill_file and not file_path:
+            story.append(Spacer(1, 8))
+            story.append(Paragraph(
+                f'{bill.bill_file_name or "บิลค่าไฟฟ้า"} — ไม่พบไฟล์',
+                ParagraphStyle(f'elec{bill.id}miss', fontName=fn, fontSize=9, leading=11, textColor=colors.grey),
+            ))
+
+    if journal_lines:
+        story.append(Spacer(1, 12))
+        story.append(Paragraph(
+            'รายการลงบัญชี',
+            ParagraphStyle(f'elec{bill.id}jl', fontName=fnb, fontSize=11, textColor=colors.HexColor('#17385D')),
+        ))
+        story.append(Spacer(1, 6))
+        cell_style = ParagraphStyle(f'elec{bill.id}cell', fontName=fn, fontSize=9, leading=11)
+        header_style = ParagraphStyle(f'elec{bill.id}hdr', fontName=fnb, fontSize=9, leading=11, textColor=colors.white)
+        journal_data = [[
+            Paragraph('รหัสบัญชี', header_style),
+            Paragraph('ชื่อบัญชี', header_style),
+            Paragraph('รายละเอียด', header_style),
+            Paragraph('เดบิต', header_style),
+            Paragraph('เครดิต', header_style),
+        ]]
+        total_dr = Decimal('0.00')
+        total_cr = Decimal('0.00')
+        for line in journal_lines:
+            total_dr += Decimal(str(line.debit or 0))
+            total_cr += Decimal(str(line.credit or 0))
+            journal_data.append([
+                Paragraph(line.account.code, cell_style),
+                Paragraph(line.account.name, cell_style),
+                Paragraph(line.description or '—', cell_style),
+                Paragraph(_fmt_decimal(line.debit), cell_style),
+                Paragraph(_fmt_decimal(line.credit), cell_style),
+            ])
+        journal_data.append([
+            '', '', Paragraph('รวม', header_style),
+            Paragraph(_fmt_decimal(total_dr), cell_style),
+            Paragraph(_fmt_decimal(total_cr), cell_style),
+        ])
+        col_widths = _pdf_col_widths(A4, 15 * mm, [1.4, 2.6, 3.0, 1.5, 1.5])
+        journal_table = Table(journal_data, colWidths=col_widths, repeatRows=1)
+        journal_table.setStyle(TableStyle([
+            ('FONTNAME', (0, 0), (-1, -1), fn),
+            ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#17385D')),
+            ('BACKGROUND', (0, -1), (-1, -1), colors.HexColor('#E7F1FF')),
+            ('ALIGN', (3, 0), (-1, -1), 'RIGHT'),
+            ('GRID', (0, 0), (-1, -1), 0.3, colors.grey),
+            ('VALIGN', (0, 0), (-1, -1), 'TOP'),
+        ]))
+        story.append(journal_table)
+
+    doc.build(story)
+    buf.seek(0)
+    main_pdf = buf.getvalue()
+    return _append_pdf_documents(main_pdf, pdf_attachments)
+
+
+def export_electricity_bills_pdf(bills, company_setting=None, payment_account_names=None):
+    payment_account_names = payment_account_names or {}
+    pdf_chunks = []
+    for bill in bills:
+        journal_lines = list(bill.journal.lines.all()) if bill.journal_id else []
+        pay_name = payment_account_names.get(bill.payment_account, '')
+        pdf_chunks.append(export_electricity_bill_pdf(bill, company_setting, journal_lines, pay_name))
+    return _merge_pdf_bytes_list(pdf_chunks)

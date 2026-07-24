@@ -1,0 +1,440 @@
+{% extends 'accounting/base.html' %}
+{% load accounting_extras %}
+
+{% block extra_head %}
+<link rel="stylesheet" href="https://cdn.datatables.net/1.13.7/css/dataTables.bootstrap5.min.css">
+<link href="https://cdn.jsdelivr.net/npm/tom-select@2.3.1/dist/css/tom-select.bootstrap5.min.css" rel="stylesheet">
+<style>
+    .deposit-open-card { border-left: 4px solid #f59e0b; }
+    .deposit-history-card { border-left: 4px solid #0ea5e9; }
+    .deposit-search-select + .ts-wrapper { width: 100%; }
+    .ts-dropdown { z-index: 2000; }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="d-flex flex-wrap align-items-center justify-content-between gap-3 mb-4">
+    <div>
+        <h1 class="mb-1">💵 เงินมัดจำจากลูกค้า</h1>
+        <div class="text-muted">รับเงินมัดจำ ตัดเข้าใบกำกับ หรือคืนเงินให้ลูกค้า</div>
+    </div>
+    <button type="button" class="btn btn-warning" data-bs-toggle="modal" data-bs-target="#createDepositModal">
+        + รับเงินมัดจำ
+    </button>
+</div>
+
+<div class="alert alert-light border mb-4">
+    <strong>การลงบัญชี:</strong>
+    รับมัดจำ Dr เงินสด/ธนาคาร Cr เงินมัดจำจากลูกค้า (2205) |
+    ตัดเข้าใบกำกับ Dr เงินมัดจำ Cr ลูกหนี้การค้า (1200) |
+    คืนเงิน Dr เงินมัดจำ Cr เงินสด/ธนาคาร
+</div>
+
+<div class="row g-4 mb-4">
+    <div class="col-lg-6">
+        <div class="card panel deposit-open-card h-100">
+            <div class="card-header d-flex align-items-center gap-2" style="background:#fffbeb;border-bottom:2px solid #f59e0b;">
+                <span class="fs-5">🟡</span>
+                <h5 class="mb-0" style="color:#b45309;">มัดจำคงเหลือ</h5>
+                <span class="badge bg-warning text-dark ms-auto">{{ open_deposits|length }} รายการ</span>
+            </div>
+            <div class="card-body p-0">
+                {% if open_deposits %}
+                <div class="table-responsive">
+                    <table class="table table-hover align-middle mb-0 small">
+                        <thead class="table-light">
+                            <tr>
+                                <th>เลขที่ / ลูกค้า</th>
+                                <th class="text-end">รับมัดจำ</th>
+                                <th class="text-end">คงเหลือ</th>
+                                <th></th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                        {% for deposit in open_deposits %}
+                        <tr>
+                            <td>
+                                <div class="fw-semibold">{{ deposit.dep_no }}</div>
+                                <div class="text-muted">{{ deposit.customer.name }}</div>
+                                <div class="text-muted" style="font-size:.75rem;">{{ deposit.ddate|date:"d/m/Y" }}</div>
+                            </td>
+                            <td class="text-end">{{ deposit.amount|currency }}</td>
+                            <td class="text-end fw-bold text-warning">{{ deposit.balance|currency }}</td>
+                            <td class="text-end">
+                                <a href="{% tenant_url 'accounting:customer_deposit_print' deposit.id %}" target="_blank" rel="noopener" class="btn btn-sm btn-outline-secondary mb-1">🖨️ พิมพ์</a>
+                                <button type="button" class="btn btn-sm btn-outline-primary apply-deposit-btn mb-1"
+                                        data-id="{{ deposit.id }}"
+                                        data-depno="{{ deposit.dep_no }}"
+                                        data-customer="{{ deposit.customer.name }}"
+                                        data-customer-id="{{ deposit.customer_id }}"
+                                        data-balance="{{ deposit.balance }}">
+                                    ตัดเข้าใบกำกับ
+                                </button>
+                                <button type="button" class="btn btn-sm btn-outline-danger refund-deposit-btn"
+                                        data-id="{{ deposit.id }}"
+                                        data-depno="{{ deposit.dep_no }}"
+                                        data-customer="{{ deposit.customer.name }}"
+                                        data-balance="{{ deposit.balance }}">
+                                    คืนเงิน
+                                </button>
+                            </td>
+                        </tr>
+                        {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+                {% else %}
+                <div class="text-center text-muted py-5">
+                    <div class="fs-1 mb-2">📭</div>
+                    <p class="mb-0">ยังไม่มีเงินมัดจำคงเหลือ</p>
+                </div>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+
+    <div class="col-lg-6">
+        <div class="card panel h-100">
+            <div class="card-header d-flex align-items-center gap-2" style="background:#f0fdf4;border-bottom:2px solid #198754;">
+                <span class="fs-5">📄</span>
+                <h5 class="mb-0 text-success">ใบกำกับค้างชำระ</h5>
+                <span class="badge bg-success ms-auto">{{ open_invoices|length }} รายการ</span>
+            </div>
+            <div class="card-body p-0">
+                {% if open_invoices %}
+                <div class="table-responsive">
+                    <table class="table table-hover align-middle mb-0 small">
+                        <thead class="table-light">
+                            <tr>
+                                <th>เลขที่ / ลูกค้า</th>
+                                <th class="text-end">ยอดรวม</th>
+                                <th class="text-center">ครบกำหนด</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                        {% for invoice in open_invoices %}
+                        <tr>
+                            <td>
+                                <div class="fw-semibold text-success">{{ invoice.inv_no }}</div>
+                                <div class="text-muted">{{ invoice.customer.name }}</div>
+                            </td>
+                            <td class="text-end fw-bold">{{ invoice.total|currency }}</td>
+                            <td class="text-center">
+                                {% if invoice.due_date %}{{ invoice.due_date|date:"d/m/Y" }}{% else %}-{% endif %}
+                            </td>
+                        </tr>
+                        {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+                {% else %}
+                <div class="text-center text-muted py-5">
+                    <div class="fs-1 mb-2">✅</div>
+                    <p class="mb-0">ไม่มีใบกำกับค้างชำระ</p>
+                </div>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="card panel deposit-history-card">
+    <div class="card-header d-flex align-items-center gap-2" style="background:#f8fafc;">
+        <span>📋</span>
+        <h6 class="mb-0">ประวัติเงินมัดจำ</h6>
+    </div>
+    <div class="card-body p-0">
+        <div class="table-responsive">
+            <table id="depositTable" class="table table-hover align-middle mb-0 small">
+                <thead>
+                    <tr>
+                        <th>เลขที่</th>
+                        <th>วันที่</th>
+                        <th>ลูกค้า</th>
+                        <th class="text-end">รับมัดจำ</th>
+                        <th class="text-end">ใช้แล้ว</th>
+                        <th class="text-end">คืนแล้ว</th>
+                        <th class="text-end">คงเหลือ</th>
+                        <th>สถานะ</th>
+                        <th class="text-center">พิมพ์</th>
+                    </tr>
+                </thead>
+                <tbody>
+                {% for deposit in deposits %}
+                    <tr>
+                        <td><strong>{{ deposit.dep_no }}</strong></td>
+                        <td>{{ deposit.ddate|date:"d/m/Y" }}</td>
+                        <td>{{ deposit.customer.name }}</td>
+                        <td class="text-end">{{ deposit.amount|currency }}</td>
+                        <td class="text-end">{{ deposit.applied_amount|currency }}</td>
+                        <td class="text-end">{{ deposit.refunded_amount|currency }}</td>
+                        <td class="text-end fw-bold">{{ deposit.balance|currency }}</td>
+                        <td>
+                            {% if deposit.status == 'open' %}<span class="badge bg-warning text-dark">คงเหลือ</span>
+                            {% elif deposit.status == 'partial' %}<span class="badge bg-info text-dark">ใช้บางส่วน</span>
+                            {% elif deposit.status == 'applied' %}<span class="badge bg-success">ใช้ครบแล้ว</span>
+                            {% else %}<span class="badge bg-secondary">คืนเงินแล้ว</span>{% endif %}
+                        </td>
+                        <td class="text-center">
+                            <a href="{% tenant_url 'accounting:customer_deposit_print' deposit.id %}" target="_blank" rel="noopener" class="btn btn-sm btn-outline-secondary">🖨️</a>
+                        </td>
+                    </tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<!-- Create Deposit Modal -->
+<div class="modal fade" id="createDepositModal" tabindex="-1">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header bg-warning">
+                <h5 class="modal-title">+ รับเงินมัดจำ</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <form method="post">
+                {% csrf_token %}
+                <input type="hidden" name="action" value="create_deposit">
+                <div class="modal-body">
+                    <div class="row g-3">
+                        <div class="col-12">
+                            <label class="form-label">ลูกค้า</label>
+                            <select name="customer_id" id="createCustomerSelect" class="form-select deposit-search-select" required>
+                                <option value="">— เลือกลูกค้า —</option>
+                                {% for customer in customers %}
+                                <option value="{{ customer.id }}">{{ customer.code }} — {{ customer.name }}</option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                        <div class="col-sm-6">
+                            <label class="form-label">วันที่รับ</label>
+                            <input type="date" name="ddate" class="form-control" value="{{ today|date:'Y-m-d' }}" required>
+                        </div>
+                        <div class="col-sm-6">
+                            <label class="form-label">วิธีรับเงิน</label>
+                            <select name="method" class="form-select">
+                                <option>โอนเงิน</option><option>เงินสด</option><option>เช็ค</option><option>บัตรเครดิต</option>
+                            </select>
+                        </div>
+                        <div class="col-sm-6">
+                            <label class="form-label">จำนวน (บาท)</label>
+                            <input type="number" step="0.01" name="amount" class="form-control fw-bold" required>
+                        </div>
+                        <div class="col-sm-6">
+                            <label class="form-label">หมายเหตุ</label>
+                            <input type="text" name="note" class="form-control" placeholder="(ถ้ามี)">
+                        </div>
+                        <div class="col-12">
+                            <label class="form-label">บัญชีรับเงิน (เดบิต)</label>
+                            <select name="cash_account_code" id="createCashAccountSelect" class="form-select deposit-search-select">
+                                {% for acc in cash_accounts %}
+                                <option value="{{ acc.code }}">{{ acc.code }} — {{ acc.name }}</option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">ยกเลิก</button>
+                    <button type="submit" class="btn btn-warning px-4">บันทึกรับมัดจำ</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- Apply Deposit Modal -->
+<div class="modal fade" id="applyDepositModal" tabindex="-1">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title">ตัดมัดจำเข้าใบกำกับ</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <form method="post">
+                {% csrf_token %}
+                <input type="hidden" name="action" value="apply_deposit">
+                <input type="hidden" name="deposit_id" id="applyDepositId">
+                <div class="modal-body">
+                    <div class="alert alert-primary py-2 mb-3" id="applyDepositInfo"></div>
+                    <div class="row g-3">
+                        <div class="col-12">
+                            <label class="form-label">ใบกำกับ</label>
+                            <select name="invoice_id" id="applyInvoiceId" class="form-select" required>
+                                <option value="">— เลือกใบกำกับ —</option>
+                                {% for invoice in open_invoices %}
+                                <option value="{{ invoice.id }}" data-customer-id="{{ invoice.customer_id }}" data-total="{{ invoice.total }}">
+                                    {{ invoice.inv_no }} — {{ invoice.customer.name }} ({{ invoice.total }})
+                                </option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                        <div class="col-sm-6">
+                            <label class="form-label">วันที่ตัด</label>
+                            <input type="date" name="adate" class="form-control" value="{{ today|date:'Y-m-d' }}" required>
+                        </div>
+                        <div class="col-sm-6">
+                            <label class="form-label">จำนวนที่ตัด (บาท)</label>
+                            <input type="number" step="0.01" name="amount" id="applyDepositAmount" class="form-control fw-bold" required>
+                        </div>
+                        <div class="col-12">
+                            <label class="form-label">หมายเหตุ</label>
+                            <input type="text" name="note" class="form-control" placeholder="(ถ้ามี)">
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">ยกเลิก</button>
+                    <button type="submit" class="btn btn-primary px-4">ยืนยันตัดมัดจำ</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- Refund Deposit Modal -->
+<div class="modal fade" id="refundDepositModal" tabindex="-1">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header bg-danger text-white">
+                <h5 class="modal-title">คืนเงินมัดจำ</h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+            </div>
+            <form method="post">
+                {% csrf_token %}
+                <input type="hidden" name="action" value="refund_deposit">
+                <input type="hidden" name="deposit_id" id="refundDepositId">
+                <div class="modal-body">
+                    <div class="alert alert-danger py-2 mb-3" id="refundDepositInfo"></div>
+                    <div class="row g-3">
+                        <div class="col-sm-6">
+                            <label class="form-label">วันที่คืน</label>
+                            <input type="date" name="rdate" class="form-control" value="{{ today|date:'Y-m-d' }}" required>
+                        </div>
+                        <div class="col-sm-6">
+                            <label class="form-label">วิธีคืนเงิน</label>
+                            <select name="method" class="form-select">
+                                <option>โอนเงิน</option><option>เงินสด</option><option>เช็ค</option><option>บัตรเครดิต</option>
+                            </select>
+                        </div>
+                        <div class="col-sm-6">
+                            <label class="form-label">จำนวนที่คืน (บาท)</label>
+                            <input type="number" step="0.01" name="amount" id="refundDepositAmount" class="form-control fw-bold" required>
+                        </div>
+                        <div class="col-sm-6">
+                            <label class="form-label">หมายเหตุ</label>
+                            <input type="text" name="note" class="form-control" placeholder="(ถ้ามี)">
+                        </div>
+                        <div class="col-12">
+                            <label class="form-label">บัญชีจ่ายคืน (เครดิต)</label>
+                            <select name="cash_account_code" id="refundCashAccountSelect" class="form-select deposit-search-select">
+                                {% for acc in cash_accounts %}
+                                <option value="{{ acc.code }}">{{ acc.code }} — {{ acc.name }}</option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">ยกเลิก</button>
+                    <button type="submit" class="btn btn-danger px-4">ยืนยันคืนเงิน</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+<script src="https://cdn.datatables.net/1.13.7/js/jquery.dataTables.min.js"></script>
+<script src="https://cdn.datatables.net/1.13.7/js/dataTables.bootstrap5.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/tom-select@2.3.1/dist/js/tom-select.complete.min.js"></script>
+<script>
+function initDepositSearchSelect(selectEl, placeholder) {
+    if (!selectEl || typeof TomSelect === 'undefined' || selectEl.tomselect) {
+        return selectEl && selectEl.tomselect ? selectEl.tomselect : null;
+    }
+    return new TomSelect(selectEl, {
+        create: false,
+        maxItems: 1,
+        maxOptions: 80,
+        searchField: ['text'],
+        sortField: { field: 'text', direction: 'asc' },
+        placeholder: placeholder,
+        dropdownParent: 'body',
+        render: {
+            no_results: function () {
+                return '<div class="no-results px-2 py-1">ไม่พบรายการที่ตรงกับคำค้น</div>';
+            },
+        },
+    });
+}
+
+document.getElementById('createDepositModal')?.addEventListener('shown.bs.modal', function () {
+    initDepositSearchSelect(document.getElementById('createCustomerSelect'), 'ค้นหาลูกค้า...');
+    initDepositSearchSelect(document.getElementById('createCashAccountSelect'), 'ค้นหาบัญชี...');
+});
+
+document.getElementById('refundDepositModal')?.addEventListener('shown.bs.modal', function () {
+    initDepositSearchSelect(document.getElementById('refundCashAccountSelect'), 'ค้นหาบัญชี...');
+});
+
+$(document).ready(function () {
+    $('#depositTable').DataTable({
+        order: [[0, 'desc']],
+        pageLength: 25,
+        language: {
+            search: 'ค้นหา:', lengthMenu: 'แสดง _MENU_ รายการ',
+            info: 'แสดง _START_–_END_ จาก _TOTAL_ รายการ', infoEmpty: 'ไม่มีรายการ',
+            zeroRecords: 'ไม่พบรายการ', paginate: { next: '›', previous: '‹' }
+        }
+    });
+});
+
+document.querySelectorAll('.apply-deposit-btn').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+        const depositId = this.dataset.id;
+        const depNo = this.dataset.depno;
+        const customer = this.dataset.customer;
+        const customerId = this.dataset.customerId;
+        const balance = parseFloat(this.dataset.balance) || 0;
+
+        document.getElementById('applyDepositId').value = depositId;
+        document.getElementById('applyDepositInfo').textContent = depNo + ' — ' + customer + ' คงเหลือ ' + balance.toLocaleString('th-TH', {minimumFractionDigits: 2}) + ' บาท';
+
+        const invoiceSelect = document.getElementById('applyInvoiceId');
+        Array.from(invoiceSelect.options).forEach(function (option) {
+            if (!option.value) {
+                option.hidden = false;
+                return;
+            }
+            option.hidden = option.dataset.customerId !== customerId;
+        });
+        invoiceSelect.value = '';
+        document.getElementById('applyDepositAmount').value = '';
+
+        invoiceSelect.onchange = function () {
+            const selected = invoiceSelect.selectedOptions[0];
+            if (!selected || !selected.dataset.total) return;
+            const invoiceTotal = parseFloat(selected.dataset.total) || 0;
+            document.getElementById('applyDepositAmount').value = Math.min(balance, invoiceTotal).toFixed(2);
+        };
+
+        new bootstrap.Modal(document.getElementById('applyDepositModal')).show();
+    });
+});
+
+document.querySelectorAll('.refund-deposit-btn').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+        const balance = parseFloat(this.dataset.balance) || 0;
+        document.getElementById('refundDepositId').value = this.dataset.id;
+        document.getElementById('refundDepositInfo').textContent = this.dataset.depno + ' — ' + this.dataset.customer + ' คืนได้สูงสุด ' + balance.toLocaleString('th-TH', {minimumFractionDigits: 2}) + ' บาท';
+        document.getElementById('refundDepositAmount').value = balance.toFixed(2);
+        new bootstrap.Modal(document.getElementById('refundDepositModal')).show();
+    });
+});
+</script>
+{% endblock %}

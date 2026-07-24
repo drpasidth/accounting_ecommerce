@@ -1,0 +1,149 @@
+from django import forms
+from django.contrib import admin
+from django.contrib.auth.admin import UserAdmin
+from django.contrib.auth.models import User
+
+from .models import (
+    Account, AIChatSetting, AppVersion, Customer, CustomerDeposit, FixedAsset,
+    Invoice, InvoiceItem, JobCost, JobOrder, JobOrderEmployee, Journal, JournalLine,
+    OverheadPool, Package, Payment, Product, Purchase, PurchaseItem, QuickTutorial,
+    Receipt, StockMove, Supplier, Tenant, UserProfile, VendorDeposit,
+)
+from .permissions import FEATURES, FEATURE_GROUPS, invalidate_tenant_permissions
+
+
+class UserProfileInline(admin.StackedInline):
+    model = UserProfile
+    can_delete = False
+    verbose_name_plural = 'Tenant'
+    fk_name = 'user'
+    fields = ('tenant', 'role', 'phone', 'google_sub')
+
+
+class CustomUserAdmin(UserAdmin):
+    inlines = (UserProfileInline,)
+
+
+admin.site.unregister(User)
+admin.site.register(User, CustomUserAdmin)
+
+
+@admin.register(UserProfile)
+class UserProfileAdmin(admin.ModelAdmin):
+    list_display = ('user', 'tenant', 'role')
+    list_filter = ('role', 'tenant')
+    search_fields = ('user__username', 'user__email', 'tenant__slug', 'tenant__name')
+
+
+class PackageAdminForm(forms.ModelForm):
+    feature_selector = forms.MultipleChoiceField(
+        required=False,
+        widget=forms.CheckboxSelectMultiple,
+        label='ฟีเจอร์ในแพ็กเกจ',
+    )
+
+    class Meta:
+        model = Package
+        fields = (
+            'code', 'name', 'tagline', 'description', 'price_label', 'price_note',
+            'trial_days', 'is_featured', 'is_active', 'sort_order',
+            'highlight_features', 'feature_selector',
+        )
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        choices = []
+        for group_key, group_label in FEATURE_GROUPS:
+            for key, label, group in FEATURES:
+                if group == group_key:
+                    choices.append((key, f'[{group_label}] {label}'))
+        self.fields['feature_selector'].choices = choices
+        if self.instance and self.instance.pk:
+            self.fields['feature_selector'].initial = list(self.instance.feature_keys or [])
+
+    def save(self, commit=True):
+        instance = super().save(commit=False)
+        selected = list(self.cleaned_data.get('feature_selector') or [])
+        if 'dashboard' not in selected:
+            selected.insert(0, 'dashboard')
+        instance.feature_keys = selected
+        if commit:
+            instance.save()
+        return instance
+
+
+@admin.register(Package)
+class PackageAdmin(admin.ModelAdmin):
+    form = PackageAdminForm
+    list_display = ('name', 'code', 'price_label', 'trial_days', 'is_featured', 'is_active', 'sort_order', 'feature_count_display')
+    list_filter = ('is_active', 'is_featured', 'code')
+    search_fields = ('name', 'code', 'tagline')
+    ordering = ('sort_order', 'id')
+
+    @admin.display(description='ฟีเจอร์')
+    def feature_count_display(self, obj):
+        return len(obj.feature_keys or [])
+
+    def save_model(self, request, obj, form, change):
+        super().save_model(request, obj, form, change)
+        for tenant in obj.tenants.all():
+            invalidate_tenant_permissions(tenant)
+
+
+@admin.register(Tenant)
+class TenantAdmin(admin.ModelAdmin):
+    list_display = ('slug', 'name', 'package', 'is_active', 'trial_ends_at', 'package_started_at', 'created_at')
+    list_filter = ('is_active', 'package')
+    search_fields = ('slug', 'name')
+    fields = ('slug', 'name', 'is_active', 'package', 'package_started_at', 'trial_ends_at', 'created_at')
+    readonly_fields = ('created_at',)
+
+    def save_model(self, request, obj, form, change):
+        if 'package' in form.changed_data and obj.package_id:
+            obj.apply_package(obj.package, start_trial=True)
+        super().save_model(request, obj, form, change)
+        invalidate_tenant_permissions(obj)
+
+
+admin.site.register(AppVersion)
+admin.site.register(QuickTutorial)
+
+
+@admin.register(AIChatSetting)
+class AIChatSettingAdmin(admin.ModelAdmin):
+    list_display = ('name', 'is_enabled', 'timeout_seconds', 'updated_at')
+    list_filter = ('is_enabled',)
+    search_fields = ('name', 'webhook_url', 'ingest_webhook_url')
+    fields = (
+        'name',
+        'is_enabled',
+        'timeout_seconds',
+        'webhook_url',
+        'ingest_webhook_url',
+        'system_prompt',
+        'created_at',
+        'updated_at',
+    )
+    readonly_fields = ('created_at', 'updated_at')
+
+
+admin.site.register(Account)
+admin.site.register(Journal)
+admin.site.register(JournalLine)
+admin.site.register(Customer)
+admin.site.register(Supplier)
+admin.site.register(Product)
+admin.site.register(FixedAsset)
+admin.site.register(StockMove)
+admin.site.register(Invoice)
+admin.site.register(InvoiceItem)
+admin.site.register(Purchase)
+admin.site.register(PurchaseItem)
+admin.site.register(Receipt)
+admin.site.register(Payment)
+admin.site.register(CustomerDeposit)
+admin.site.register(VendorDeposit)
+admin.site.register(JobOrder)
+admin.site.register(JobOrderEmployee)
+admin.site.register(JobCost)
+admin.site.register(OverheadPool)

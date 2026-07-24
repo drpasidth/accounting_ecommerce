@@ -1,0 +1,226 @@
+{% load accounting_extras %}
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ใบสั่งซื้อ {{ purchase.pur_no }}</title>
+    <style>
+        body {
+            font-family: 'Sarabun', sans-serif;
+            font-size: 14px;
+            padding: 20px;
+            max-width: 800px;
+            margin: 0 auto;
+        }
+        .company-header {
+            margin-bottom: 20px;
+            padding-bottom: 15px;
+            border-bottom: 2px solid #000;
+        }
+        .company-name {
+            font-size: 20px;
+            font-weight: bold;
+            margin-bottom: 5px;
+        }
+        .company-info {
+            font-size: 12px;
+            color: #555;
+            margin: 2px 0;
+        }
+        .header {
+            text-align: center;
+            margin-bottom: 30px;
+        }
+        .header h1 {
+            font-size: 24px;
+            margin: 0;
+        }
+        .header h2 {
+            font-size: 18px;
+            margin: 5px 0;
+        }
+        .info-box {
+            display: flex;
+            justify-content: space-between;
+            margin-bottom: 20px;
+        }
+        .info-section {
+            flex: 1;
+        }
+        .info-section h3 {
+            font-size: 14px;
+            margin: 0 0 10px 0;
+            border-bottom: 1px solid #000;
+            padding-bottom: 5px;
+        }
+        .info-row {
+            margin: 5px 0;
+        }
+        .info-label {
+            font-weight: bold;
+        }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-bottom: 20px;
+        }
+        table th, table td {
+            border: 1px solid #000;
+            padding: 8px;
+            text-align: left;
+        }
+        table th {
+            background-color: #f0f0f0;
+            text-align: center;
+        }
+        table .text-end {
+            text-align: right;
+        }
+        table .text-center {
+            text-align: center;
+        }
+        .totals {
+            margin-top: 20px;
+        }
+        .totals .row {
+            display: flex;
+            justify-content: flex-end;
+            margin: 5px 0;
+        }
+        .totals .label {
+            width: 150px;
+            padding-right: 10px;
+            text-align: right;
+        }
+        .totals .value {
+            width: 120px;
+            text-align: right;
+            font-weight: bold;
+        }
+        .footer {
+            margin-top: 50px;
+            display: flex;
+            justify-content: space-between;
+        }
+        .signature-box {
+            text-align: center;
+            width: 200px;
+        }
+        .signature-line {
+            border-top: 1px solid #000;
+            margin-top: 60px;
+            padding-top: 5px;
+        }
+        @media print {
+            body {
+                padding: 0;
+            }
+            .no-print {
+                display: none;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="company-header">
+        <div class="company-name">{{ company_settings.company_name|default:'บริษัท ของท่าน จำกัด' }}</div>
+        <div class="company-info">{{ company_settings.address|default:'ที่อยู่บริษัท' }}</div>
+        <div class="company-info">เลขประจำตัวผู้เสียภาษี {{ company_settings.tax_id|default:'-' }}</div>
+        <div class="company-info">โทรศัพท์ {{ company_settings.phone|default:'-' }}</div>
+    </div>
+
+    <div class="header">
+        <h1>ใบสั่งซื้อ</h1>
+        <h2>PURCHASE ORDER</h2>
+    </div>
+
+    <div class="info-box">
+        <div class="info-section">
+            <h3>ผู้จำหน่าย (Supplier)</h3>
+            <div class="info-row"><span class="info-label">ชื่อ:</span> {{ purchase.supplier.name }}</div>
+            <div class="info-row"><span class="info-label">ที่อยู่:</span> {{ purchase.supplier.address|default:"-" }}</div>
+            <div class="info-row"><span class="info-label">เบอร์โทร:</span> {{ purchase.supplier.phone|default:"-" }}</div>
+        </div>
+        <div class="info-section">
+            <h3>รายละเอียด (Details)</h3>
+            <div class="info-row"><span class="info-label">เลขที่:</span> {{ purchase.pur_no }}</div>
+            <div class="info-row"><span class="info-label">วันที่:</span> {{ purchase.pdate|date:"d/m/Y" }}</div>
+            <div class="info-row"><span class="info-label">ครบกำหนด:</span> {{ purchase.due_date|date:"d/m/Y" }}</div>
+            <div class="info-row"><span class="info-label">สถานะ:</span>
+                {% if purchase.status == 'paid' %}ชำระแล้ว{% else %}ค้างชำระ{% endif %}
+            </div>
+        </div>
+    </div>
+
+    <table>
+        <thead>
+            <tr>
+                <th style="width: 50px;">ลำดับ</th>
+                <th>รายการ</th>
+                <th style="width: 100px;">จำนวน</th>
+                <th style="width: 120px;">ราคาต่อหน่วย</th>
+                <th style="width: 120px;">จำนวนเงิน</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for item in purchase.items.all %}
+            <tr>
+                <td class="text-center">{{ forloop.counter }}</td>
+                <td>{{ item.description|default:item.product.name }}</td>
+                <td class="text-end">{{ item.qty }}</td>
+                <td class="text-end">{{ item.cost|currency }}</td>
+                <td class="text-end">{{ item.amount|currency }}</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+
+    <div class="totals">
+        <div class="row">
+            <div class="label">ยอดก่อน VAT:</div>
+            <div class="value">{{ purchase.subtotal|currency }}</div>
+        </div>
+        <div class="row">
+            <div class="label">VAT 7%:</div>
+            <div class="value">{{ purchase.vat|currency }}</div>
+        </div>
+        <div class="row" style="font-size: 16px;">
+            <div class="label">รวมทั้งสิ้น:</div>
+            <div class="value">{{ purchase.total|currency }}</div>
+        </div>
+    </div>
+
+    {% if purchase.note %}
+    <div style="margin-top: 20px;">
+        <strong>หมายเหตุ:</strong> {{ purchase.note }}
+    </div>
+    {% endif %}
+
+    <div class="footer">
+        <div class="signature-box">
+            <div>ผู้สั่งซื้อ</div>
+            <div class="signature-line">วันที่ ....../....../......</div>
+        </div>
+        <div class="signature-box">
+            <div>ผู้จัดการ</div>
+            <div class="signature-line">วันที่ ....../....../......</div>
+        </div>
+        <div class="signature-box">
+            <div>ผู้รับสินค้า</div>
+            <div class="signature-line">วันที่ ....../....../......</div>
+        </div>
+    </div>
+
+    <div class="no-print" style="margin-top: 30px; text-align: center;">
+        <button onclick="window.print()" style="padding: 10px 20px; font-size: 16px;">🖨️ พิมพ์</button>
+        <button onclick="window.close()" style="padding: 10px 20px; font-size: 16px; margin-left: 10px;">ปิด</button>
+    </div>
+
+    <script>
+        window.onload = function() {
+            window.print();
+        };
+    </script>
+</body>
+</html>

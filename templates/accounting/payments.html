@@ -1,0 +1,694 @@
+{% extends 'accounting/base.html' %}
+{% load accounting_extras %}
+
+{% block extra_head %}
+<link rel="stylesheet" href="https://cdn.datatables.net/1.13.7/css/dataTables.bootstrap5.min.css">
+<style>
+    .payment-card { border-left: 4px solid #0d6efd; }
+    .receipt-card { border-left: 4px solid #198754; }
+</style>
+{% endblock %}
+
+{% block content %}
+<h1 class="mb-4">💳 รับ-จ่ายชำระ</h1>
+
+<div class="row g-4 mb-4">
+    <!-- รับชำระ AR -->
+    <div class="col-lg-6">
+        <div class="card panel h-100">
+            <div class="card-header d-flex align-items-center gap-2" style="background:#f0fdf4;border-bottom:2px solid #198754;">
+                <span class="fs-5">💰</span>
+                <h5 class="mb-0 text-success">รับชำระ (AR)</h5>
+                <span class="badge bg-success ms-auto">{{ open_invoices|length }} รายการ</span>
+            </div>
+            <div class="card-body p-0">
+                {% if open_invoices %}
+                <div class="table-responsive">
+                    <table class="table table-hover align-middle mb-0 small">
+                        <thead class="table-light">
+                            <tr>
+                                <th>เลขที่ / ลูกค้า</th>
+                                <th class="text-end">ยอดรวม</th>
+                                <th class="text-center">ครบกำหนด</th>
+                                <th></th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                        {% for invoice in open_invoices %}
+                        <tr>
+                            <td>
+                                <div class="fw-semibold text-success">{{ invoice.inv_no }}</div>
+                                <div class="text-muted" style="font-size:0.8rem;">{{ invoice.customer.name }}</div>
+                            </td>
+                            <td class="text-end fw-bold text-success">{{ invoice.total|currency }}</td>
+                            <td class="text-center">
+                                {% if invoice.due_date %}
+                                    <span class="text-muted" style="font-size:0.8rem;">{{ invoice.due_date|date:"d/m/Y" }}</span>
+                                {% else %}-{% endif %}
+                            </td>
+                            <td class="text-center">
+                                <button type="button" class="btn btn-sm btn-success pay-ar-btn"
+                                        data-id="{{ invoice.id }}"
+                                        data-invno="{{ invoice.inv_no }}"
+                                        data-customer="{{ invoice.customer.name }}"
+                                        data-total="{{ invoice.total }}">
+                                    💰 รับชำระ
+                                </button>
+                            </td>
+                        </tr>
+                        {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+                {% else %}
+                <div class="text-center text-muted py-5">
+                    <div class="fs-1 mb-2">✅</div>
+                    <p class="mb-0">ไม่มีใบกำกับค้างชำระ</p>
+                </div>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+
+    <!-- จ่ายชำระ AP -->
+    <div class="col-lg-6">
+        <div class="card panel h-100">
+            <div class="card-header d-flex align-items-center gap-2" style="background:#eff6ff;border-bottom:2px solid #0d6efd;">
+                <span class="fs-5">🏦</span>
+                <h5 class="mb-0 text-primary">จ่ายชำระ (AP)</h5>
+                <span class="badge bg-primary ms-auto">{{ open_purchases|length }} รายการ</span>
+            </div>
+            <div class="card-body p-0">
+                {% if open_purchases %}
+                <div class="table-responsive">
+                    <table class="table table-hover align-middle mb-0 small">
+                        <thead class="table-light">
+                            <tr>
+                                <th>เลขที่ / ผู้จำหน่าย</th>
+                                <th class="text-end">ยอดรวม</th>
+                                <th class="text-end text-danger">หัก ณ ที่จ่าย</th>
+                                <th class="text-end text-success fw-bold">ยอดสุทธิ</th>
+                                <th></th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                        {% for p in open_purchases %}
+                        <tr>
+                            <td>
+                                <div class="fw-semibold text-primary">{{ p.obj.pur_no }}</div>
+                                <div class="text-muted" style="font-size:0.8rem;">{{ p.obj.supplier.name }}</div>
+                                {% if p.obj.due_date %}<div class="text-muted" style="font-size:0.75rem;">ครบ {{ p.obj.due_date|date:"d/m/Y" }}</div>{% endif %}
+                            </td>
+                            <td class="text-end">{{ p.obj.total|currency }}</td>
+                            <td class="text-end text-danger">
+                                {% if p.wht_amount %}{{ p.wht_amount|currency }}{% else %}<span class="text-muted">-</span>{% endif %}
+                            </td>
+                            <td class="text-end fw-bold text-success">{{ p.net_amount|currency }}</td>
+                            <td class="text-center">
+                                <button type="button" class="btn btn-sm btn-primary pay-ap-btn"
+                                        data-id="{{ p.obj.id }}"
+                                        data-purno="{{ p.obj.pur_no }}"
+                                        data-supplier="{{ p.obj.supplier.name }}"
+                                        data-total="{{ p.obj.total }}"
+                                        data-wht="{{ p.wht_amount }}"
+                                        data-net="{{ p.net_amount }}"
+                                        data-bs-toggle="modal" data-bs-target="#apPayModal">
+                                    💳 จ่ายชำระ
+                                </button>
+                            </td>
+                        </tr>
+                        {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+                {% else %}
+                <div class="text-center text-muted py-5">
+                    <div class="fs-1 mb-2">✅</div>
+                    <p class="mb-0">ไม่มีรายการค้างจ่าย</p>
+                </div>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- AR Receipt Modal -->
+<div class="modal fade" id="arReceiptModal" tabindex="-1">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title">💰 รับชำระ</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <form method="post">
+                {% csrf_token %}
+                <input type="hidden" name="action" value="create_receipt">
+                <input type="hidden" name="invoice_id" id="arInvoiceId">
+                <div class="modal-body">
+                    <div class="alert alert-success py-2 mb-3" id="arReceiptInfo"></div>
+                    <div class="row g-3">
+                        <div class="col-sm-6">
+                            <label class="form-label">วันที่รับ</label>
+                            <input type="date" name="rdate" class="form-control" value="{{ today|date:'Y-m-d' }}" required>
+                        </div>
+                        <div class="col-sm-6">
+                            <label class="form-label">วิธีชำระ</label>
+                            <select name="method" class="form-select">
+                                <option>โอนเงิน</option><option>เงินสด</option><option>เช็ค</option><option>บัตรเครดิต</option>
+                            </select>
+                        </div>
+                        <div class="col-sm-6">
+                            <label class="form-label">จำนวน (บาท)</label>
+                            <input type="number" step="0.01" name="amount" id="arReceiptAmount" class="form-control fw-bold" required>
+                        </div>
+                        <div class="col-sm-6">
+                            <label class="form-label">หมายเหตุ</label>
+                            <input type="text" name="note" class="form-control" placeholder="(ถ้ามี)">
+                        </div>
+                        <div class="col-12">
+                            <label class="form-label">บัญชีรับเงิน (เดบิต)</label>
+                            <select name="cash_account_code" class="form-select">
+                                {% for acc in cash_accounts %}
+                                <option value="{{ acc.code }}">{{ acc.code }} — {{ acc.name }}</option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                        <div class="col-12">
+                            <label class="form-label">{{ payment_account_fields.ar.label }} <span class="text-danger">*</span></label>
+                            <select name="{{ payment_account_fields.ar.field_name }}" class="form-select" required>
+                                <option value="">-- เลือกบัญชี --</option>
+                                {% for acc in payment_account_fields.ar.accounts %}
+                                <option value="{{ acc.code }}" {% if payment_account_fields.ar.suggested_code == acc.code %}selected{% endif %}>{{ acc.code }} — {{ acc.name }}</option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">ยกเลิก</button>
+                    <button type="submit" class="btn btn-success px-4">✔ ยืนยันรับชำระ</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- AP Payment Modal -->
+<div class="modal fade" id="apPayModal" tabindex="-1">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title">💳 จ่ายชำระ</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <form method="post">
+                {% csrf_token %}
+                <input type="hidden" name="action" value="create_payment">
+                <input type="hidden" name="purchase_id" id="apPayPurchaseId">
+                <div class="modal-body">
+                    <div class="alert alert-primary py-2 mb-3" id="apPayInfo"></div>
+                    <div id="apWhtBadge" class="alert alert-warning py-2 mb-3" style="display:none;">
+                        หัก ณ ที่จ่าย: <strong id="apWhtAmt"></strong> บาท
+                        &nbsp;→&nbsp; ยอดสุทธิที่จ่าย: <strong id="apNetAmt"></strong> บาท
+                    </div>
+                    <div class="row g-3">
+                        <div class="col-sm-6">
+                            <label class="form-label">วันที่จ่าย</label>
+                            <input type="date" name="pdate" class="form-control" value="{{ today|date:'Y-m-d' }}" required>
+                        </div>
+                        <div class="col-sm-6">
+                            <label class="form-label">วิธีจ่าย</label>
+                            <select name="method" class="form-select">
+                                <option>โอนเงิน</option><option>เงินสด</option><option>เช็ค</option>
+                            </select>
+                        </div>
+                        <div class="col-sm-6">
+                            <label class="form-label">จำนวน (บาท)</label>
+                            <input type="number" step="0.01" name="amount" id="apPayAmount" class="form-control fw-bold" required>
+                        </div>
+                        <div class="col-sm-6">
+                            <label class="form-label">หมายเหตุ</label>
+                            <input type="text" name="note" class="form-control" placeholder="(ถ้ามี)">
+                        </div>
+                        <div class="col-12">
+                            <label class="form-label">บัญชีจ่ายเงิน (เครดิต)</label>
+                            <select name="cash_account_code" class="form-select">
+                                {% for acc in cash_accounts %}
+                                <option value="{{ acc.code }}">{{ acc.code }} — {{ acc.name }}</option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                        <div class="col-12">
+                            <label class="form-label">{{ payment_account_fields.ap.label }} <span class="text-danger">*</span></label>
+                            <select name="{{ payment_account_fields.ap.field_name }}" class="form-select" required>
+                                <option value="">-- เลือกบัญชี --</option>
+                                {% for acc in payment_account_fields.ap.accounts %}
+                                <option value="{{ acc.code }}" {% if payment_account_fields.ap.suggested_code == acc.code %}selected{% endif %}>{{ acc.code }} — {{ acc.name }}</option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                        <div class="col-md-6" id="apWhtPayableField" style="display:none;">
+                            <label class="form-label">{{ payment_account_fields.wht_payable.label }}</label>
+                            <select name="{{ payment_account_fields.wht_payable.field_name }}" class="form-select">
+                                <option value="">-- เลือกบัญชี --</option>
+                                {% for acc in payment_account_fields.wht_payable.accounts %}
+                                <option value="{{ acc.code }}" {% if payment_account_fields.wht_payable.suggested_code == acc.code %}selected{% endif %}>{{ acc.code }} — {{ acc.name }}</option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                        <div class="col-md-6" id="apWhtReceivableField" style="display:none;">
+                            <label class="form-label">{{ payment_account_fields.wht_receivable.label }}</label>
+                            <select name="{{ payment_account_fields.wht_receivable.field_name }}" class="form-select">
+                                <option value="">-- เลือกบัญชี --</option>
+                                {% for acc in payment_account_fields.wht_receivable.accounts %}
+                                <option value="{{ acc.code }}" {% if payment_account_fields.wht_receivable.suggested_code == acc.code %}selected{% endif %}>{{ acc.code }} — {{ acc.name }}</option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">ยกเลิก</button>
+                    <button type="submit" class="btn btn-primary px-4">✔ ยืนยันจ่ายชำระ</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- History Tables -->
+<div class="row g-4">
+    <div class="col-lg-6">
+        <div class="card panel">
+            <div class="card-header d-flex align-items-center gap-2" style="background:#f8fafc;">
+                <span>📋</span><h6 class="mb-0">ประวัติใบเสร็จรับเงิน</h6>
+            </div>
+            <div class="card-body p-0">
+                <div class="table-responsive">
+                    <table id="receiptTable" class="table table-hover align-middle mb-0 small">
+                        <thead><tr><th>เลขที่</th><th>วันที่</th><th class="text-end">จำนวน</th><th>วิธี</th><th></th></tr></thead>
+                        <tbody>
+                        {% for receipt in receipts %}
+                            <tr>
+                                <td><strong>{{ receipt.rec_no }}</strong></td>
+                                <td>{{ receipt.rdate|date:"d/m/Y" }}</td>
+                                <td class="text-end">{{ receipt.amount|currency }}</td>
+                                <td><span class="badge bg-secondary">{{ receipt.method }}</span></td>
+                                <td class="text-end">
+                                    <div class="d-flex gap-1 justify-content-end flex-wrap">
+                                        {% if not receipt.journal %}
+                                        <form method="post" class="d-inline">
+                                            {% csrf_token %}
+                                            <input type="hidden" name="action" value="repost_receipt_journal">
+                                            <input type="hidden" name="receipt_id" value="{{ receipt.id }}">
+                                            <button type="submit" class="btn btn-sm btn-outline-warning" title="ลงบัญชีใหม่">🔄 Reset</button>
+                                        </form>
+                                        {% endif %}
+                                        <a class="btn btn-sm btn-outline-secondary" href="{% tenant_url 'accounting:receipt_print' receipt.id %}" target="_blank">🖨️ พิมพ์</a>
+                                    </div>
+                                </td>
+                            </tr>
+                        {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+    <div class="col-lg-6">
+        <div class="card panel">
+            <div class="card-header d-flex align-items-center gap-2" style="background:#f8fafc;">
+                <span>📋</span><h6 class="mb-0">ประวัติการจ่ายชำระ</h6>
+            </div>
+            <div class="card-body p-0">
+                <div class="table-responsive">
+                    <table id="paymentTable" class="table table-hover align-middle mb-0 small">
+                        <thead><tr><th>เลขที่</th><th>วันที่</th><th class="text-end">จำนวน</th><th>วิธี</th><th>ประเภท</th></tr></thead>
+                        <tbody>
+                        {% for payment in payments %}
+                            <tr>
+                                <td><strong>{{ payment.pay_no }}</strong></td>
+                                <td>{{ payment.pdate|date:"d/m/Y" }}</td>
+                                <td class="text-end">{{ payment.amount|currency }}</td>
+                                <td><span class="badge bg-secondary">{{ payment.method }}</span></td>
+                                <td>
+                                    <div class="d-flex gap-1 align-items-center flex-wrap">
+                                        <span class="badge bg-primary">เจ้าหนี้</span>
+                                        {% if not payment.journal %}
+                                        <form method="post" class="d-inline">
+                                            {% csrf_token %}
+                                            <input type="hidden" name="action" value="repost_payment_journal">
+                                            <input type="hidden" name="payment_id" value="{{ payment.id }}">
+                                            <button type="submit" class="btn btn-sm btn-outline-warning" title="ลงบัญชีใหม่">🔄 Reset</button>
+                                        </form>
+                                        {% endif %}
+                                    </div>
+                                </td>
+                            </tr>
+                        {% endfor %}
+                        {% for pp in paid_payroll %}
+                            <tr>
+                                <td><strong>PAYROLL-{{ pp.id }}</strong></td>
+                                <td>{{ pp.calculation_date|date:"d/m/Y" }}</td>
+                                <td class="text-end">{{ pp.net_pay|currency }}</td>
+                                <td><span class="badge bg-success">โอนเงินเดือน/ค่าแรง</span></td>
+                                <td><span class="badge bg-warning text-dark">Payroll</span></td>
+                            </tr>
+                        {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+{% if paid_payroll %}
+<div class="card panel mt-4">
+    <div class="card-header d-flex align-items-center gap-2" style="background:#ecfeff;border-bottom:2px solid #0891b2;">
+        <span class="fs-5">🧾</span>
+        <h5 class="mb-0" style="color:#0e7490;">บันทึกรายการจ่ายเงินเดือน/ค่าแรง</h5>
+        <span class="badge text-bg-info ms-auto">{{ paid_payroll|length }} รายการ</span>
+    </div>
+    <div class="card-body p-0">
+        <div class="table-responsive">
+            <table id="payrollPaidTable" class="table table-hover align-middle mb-0 small">
+                <thead class="table-light">
+                    <tr>
+                        <th>รอบ</th>
+                        <th>พนักงาน</th>
+                        <th>ประเภท</th>
+                        <th class="text-end">ยอด (Gross)</th>
+                        <th class="text-end text-danger">ภาษีหัก ณ ที่จ่าย</th>
+                        <th class="text-end text-primary">ประกันสังคม</th>
+                        <th class="text-end text-success">ยอดสุทธิโอน</th>
+                        <th class="text-center">สถานะ</th>
+                        <th class="text-center">วันที่คำนวณ</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for pp in paid_payroll %}
+                    <tr>
+                        <td>{{ pp.period.month }}/{{ pp.period.year }}</td>
+                        <td>{{ pp.employee.name }}</td>
+                        <td>{% if pp.payment_type == 'salary' %}<span class="badge bg-primary">เงินเดือน</span>{% else %}<span class="badge bg-success">ค่าแรง</span>{% endif %}</td>
+                        <td class="text-end">{{ pp.amount|currency }}</td>
+                        <td class="text-end text-danger">{{ pp.withholding_tax|currency }}</td>
+                        <td class="text-end text-primary">{{ pp.ssf_amount|currency }}</td>
+                        <td class="text-end text-success fw-semibold">{{ pp.net_pay|currency }}</td>
+                        <td class="text-center"><span class="badge bg-success">จ่ายแล้ว</span></td>
+                        <td class="text-center">{{ pp.calculation_date|date:"d/m/Y" }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+{% endif %}
+{% endblock %}
+
+{% block extra_scripts %}
+<script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+<script src="https://cdn.datatables.net/1.13.7/js/jquery.dataTables.min.js"></script>
+<script src="https://cdn.datatables.net/1.13.7/js/dataTables.bootstrap5.min.js"></script>
+<script>
+$(document).ready(function () {
+    const dtLang = {
+        search: 'ค้นหา:', lengthMenu: 'แสดง _MENU_ รายการ',
+        info: 'แสดง _START_–_END_ จาก _TOTAL_ รายการ', infoEmpty: 'ไม่มีรายการ',
+        zeroRecords: 'ไม่พบรายการ', paginate: { next: '›', previous: '‹' }
+    };
+    $('#receiptTable').DataTable({ order: [[0,'desc']], columnDefs:[{orderable:false,targets:[4]}], language: dtLang });
+    $('#paymentTable').DataTable({ order: [[0,'desc']], language: dtLang });
+    if ($('#payrollPaidTable').length) {
+        $('#payrollPaidTable').DataTable({
+            order: [[8,'desc']],
+            pageLength: 25,
+            lengthMenu: [10, 25, 50, 100],
+            columnDefs: [{ orderable: false, targets: [-1] }],
+            language: dtLang
+        });
+    }
+    if ($('#pendingPayrollTable').length) {
+        $('#pendingPayrollTable').DataTable({
+            order: [[0,'desc']],
+            pageLength: 25,
+            lengthMenu: [10, 25, 50, 100],
+            columnDefs: [{ orderable: false, targets: [-1] }],
+            language: dtLang
+        });
+    }
+});
+
+// AR Receipt Modal — populate fields from button data attributes
+document.querySelectorAll('.pay-ar-btn').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+        const id       = this.dataset.id;
+        const invno    = this.dataset.invno;
+        const customer = this.dataset.customer;
+        const total    = parseFloat(this.dataset.total) || 0;
+
+        document.getElementById('arInvoiceId').value       = id;
+        document.getElementById('arReceiptAmount').value   = total.toFixed(2);
+        document.getElementById('arReceiptInfo').textContent = invno + ' — ' + customer + ' ยอด ' + total.toLocaleString('th-TH', {minimumFractionDigits:2}) + ' บาท';
+
+        new bootstrap.Modal(document.getElementById('arReceiptModal')).show();
+    });
+});
+
+// AP Pay Modal — populate fields from button data attributes
+document.querySelectorAll('.pay-ap-btn').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+        const id       = this.dataset.id;
+        const purno    = this.dataset.purno;
+        const supplier = this.dataset.supplier;
+        const net      = parseFloat(this.dataset.net)  || 0;
+        const wht      = parseFloat(this.dataset.wht)  || 0;
+        const total    = parseFloat(this.dataset.total) || 0;
+
+        document.getElementById('apPayPurchaseId').value = id;
+        document.getElementById('apPayAmount').value     = net.toFixed(2);
+        document.getElementById('apPayInfo').textContent  = purno + ' — ' + supplier;
+
+        const whtBadge = document.getElementById('apWhtBadge');
+        const whtPayableField = document.getElementById('apWhtPayableField');
+        const whtReceivableField = document.getElementById('apWhtReceivableField');
+        if (wht > 0) {
+            document.getElementById('apWhtAmt').textContent = wht.toFixed(2);
+            document.getElementById('apNetAmt').textContent = net.toFixed(2);
+            whtBadge.style.display = '';
+            if (whtPayableField) whtPayableField.style.display = '';
+            if (whtReceivableField) whtReceivableField.style.display = '';
+        } else {
+            whtBadge.style.display = 'none';
+            if (whtPayableField) whtPayableField.style.display = 'none';
+            if (whtReceivableField) whtReceivableField.style.display = 'none';
+        }
+    });
+});
+</script>
+
+{% if pending_payroll %}
+<div class="card panel mb-4">
+    <div class="card-header d-flex align-items-center gap-2" style="background:#fff8e1;border-bottom:2px solid #f59e0b;">
+        <span class="fs-5">👥</span>
+        <h5 class="mb-0" style="color:#b45309;">รอจ่ายเงินเดือน/ค่าแรง</h5>
+        <span class="badge bg-warning text-dark ms-auto">{{ pending_payroll|length }} รายการ</span>
+    </div>
+    <div class="card-body p-0">
+        <table id="pendingPayrollTable" class="table table-hover mb-0">
+            <thead>
+                <tr>
+                    <th>รอบ</th>
+                    <th>พนักงาน</th>
+                    <th>ประเภท</th>
+                    <th class="text-end">ยอด (Gross)</th>
+                    <th class="text-end text-danger">ภาษีหัก ณ ที่จ่าย</th>
+                    <th class="text-end text-primary">ประกันสังคม</th>
+                    <th class="text-end text-success">ยอดสุทธิโอน</th>
+                    <th class="text-center no-sort">จ่าย</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for pp in pending_payroll %}
+                <tr>
+                    <td>{{ pp.period.month }}/{{ pp.period.year }}</td>
+                    <td>{{ pp.employee.name }}</td>
+                    <td>
+                        {% if pp.payment_type == 'salary' %}
+                            <span class="badge bg-primary">เงินเดือน (6001)</span>
+                        {% else %}
+                            <span class="badge bg-success">ค่าแรง (50011)</span>
+                        {% endif %}
+                    </td>
+                    <td class="text-end fw-bold">{{ pp.amount|currency }}</td>
+                    <td class="text-end text-danger">{% if pp.withholding_tax > 0 %}{{ pp.withholding_tax|currency }}{% else %}—{% endif %}</td>
+                    <td class="text-end text-primary">{% if pp.ssf_amount > 0 %}{{ pp.ssf_amount|currency }}{% else %}—{% endif %}</td>
+                    <td class="text-end text-success fw-semibold">{{ pp.net_pay|currency }}</td>
+                    <td class="text-center">
+                        <button type="button" class="btn btn-sm btn-warning"
+                            onclick="openPayrollModal({{ pp.id }}, '{{ pp.employee.name }}', '{{ pp.payment_type }}', {{ pp.amount }}, {{ pp.withholding_tax }}, {{ pp.ssf_amount }})">
+                            💸 จ่าย
+                        </button>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<!-- Payroll Pay Modal -->
+<div class="modal fade" id="payrollPayModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title">💸 จ่ายเงินเดือน/ค่าแรง</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <form method="post">
+                {% csrf_token %}
+                <input type="hidden" name="action" value="pay_payroll">
+                <input type="hidden" name="payroll_payment_id" id="payrollPaymentId">
+                <div class="modal-body">
+                    <p class="fw-bold" id="payrollPayInfo"></p>
+                    <div id="payrollWhtInfo" class="alert alert-warning py-2 small" style="display:none">
+                        📌 ภาษีหัก ณ ที่จ่าย: <strong id="payrollWhtAmt" class="text-danger"></strong> บาท
+                        &nbsp;|&nbsp; ประกันสังคม: <strong id="payrollSsfAmt" class="text-primary"></strong> บาท
+                        &nbsp;|&nbsp; ยอดโอนจริง: <strong id="payrollNetAmt" class="text-success"></strong> บาท
+                        <div class="mt-1 text-muted">→ Dr.ค่าใช้จ่ายเงินเดือน | Cr.ธนาคาร(ยอดสุทธิ) + Cr.ภาษีหัก ณ ที่จ่ายค้างจ่าย + Cr.ประกันสังคมรอนำส่ง</div>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">วันที่จ่าย *</label>
+                        <input type="date" name="pay_date" class="form-control" value="{{ today|date:'Y-m-d' }}" required>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">บัญชีค่าใช้จ่าย (เดบิต) *</label>
+                        <select name="expense_account_code" id="payrollExpenseAccount" class="form-select" required>
+                            {% for acc in payroll_expense_accounts %}
+                            <option value="{{ acc.code }}">{{ acc.code }} — {{ acc.name }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">ใบสั่งงาน (ถ้าเป็นค่าแรงงานตรง)</label>
+                        <select name="job_order_id" class="form-select">
+                            <option value="">— ไม่ระบุงาน —</option>
+                            {% for job in open_job_orders %}
+                            <option value="{{ job.id }}">{{ job.job_no }} — {{ job.description|default:job.product.name|default:'งานผลิต' }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">บัญชีจ่ายเงิน (เครดิต) *</label>
+                        <select name="cash_account_code" id="payrollCashAccount" class="form-select" required>
+                            {% for acc in cash_accounts %}
+                            <option value="{{ acc.code }}">{{ acc.code }} — {{ acc.name }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">ยกเลิก</button>
+                    <button type="submit" class="btn btn-warning">บันทึกการจ่าย</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+{% if pending_wht %}
+<div class="card panel mb-4 border-danger">
+    <div class="card-header d-flex align-items-center gap-2" style="background:#fef2f2;border-bottom:2px solid #ef4444;">
+        <span class="fs-5">🏛️</span>
+        <h5 class="mb-0 text-danger">ภาษีหัก ณ ที่จ่าย รอนำส่งสรรพากร</h5>
+        <span class="badge bg-danger ms-auto">{{ pending_wht|length }} รายการ</span>
+    </div>
+    <div class="card-body p-0">
+        <form method="post" id="remitWhtForm">
+            {% csrf_token %}
+            <input type="hidden" name="action" value="remit_wht">
+            <table class="table table-hover mb-0">
+                <thead>
+                    <tr>
+                        <th><input type="checkbox" id="checkAllWht" onchange="toggleAllWht(this)"></th>
+                        <th>รอบ</th>
+                        <th>พนักงาน</th>
+                        <th class="text-end">เงินเดือน (Gross)</th>
+                        <th class="text-end text-danger fw-bold">ภาษีที่ต้องนำส่ง</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for pw in pending_wht %}
+                    <tr>
+                        <td><input type="checkbox" name="pp_ids" value="{{ pw.id }}" class="wht-check" checked></td>
+                        <td>{{ pw.period.month }}/{{ pw.period.year }}</td>
+                        <td>{{ pw.employee.name }}</td>
+                        <td class="text-end">{{ pw.amount|currency }}</td>
+                        <td class="text-end fw-bold text-danger">{{ pw.withholding_tax|currency }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+            <div class="p-3 d-flex gap-3 align-items-end flex-wrap">
+                <div>
+                    <label class="form-label mb-1">วันที่นำส่ง</label>
+                    <input type="date" name="pay_date" class="form-control form-control-sm" value="{{ today|date:'Y-m-d' }}" required>
+                </div>
+                <div>
+                    <label class="form-label mb-1">บัญชีจ่าย (เครดิต)</label>
+                    <select name="cash_account_code" class="form-select form-select-sm" required>
+                        {% for acc in cash_accounts %}
+                        <option value="{{ acc.code }}">{{ acc.code }} — {{ acc.name }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div>
+                    <button type="submit" class="btn btn-danger">
+                        🏛️ บันทึกนำส่งสรรพากร
+                    </button>
+                </div>
+            </div>
+            <div class="px-3 pb-2 text-muted small">
+                Dr. ภาษีหัก ณ ที่จ่ายค้างจ่าย → Cr. เงินสด/ธนาคาร
+            </div>
+        </form>
+    </div>
+</div>
+{% endif %}
+
+<script>
+function toggleAllWht(cb) {
+    document.querySelectorAll('.wht-check').forEach(c => c.checked = cb.checked);
+}
+function openPayrollModal(id, name, type, amount, wht, ssf) {
+    wht = parseFloat(wht) || 0;
+    ssf = parseFloat(ssf) || 0;
+    const net = amount - wht - ssf;
+    document.getElementById('payrollPaymentId').value = id;
+    document.getElementById('payrollPayInfo').textContent = `${name} — ${amount.toLocaleString('th-TH', {minimumFractionDigits:2})} บาท`;
+    const whtInfo = document.getElementById('payrollWhtInfo');
+    if (wht > 0 || ssf > 0) {
+        document.getElementById('payrollWhtAmt').textContent = wht.toLocaleString('th-TH', {minimumFractionDigits:2});
+        document.getElementById('payrollSsfAmt').textContent = ssf.toLocaleString('th-TH', {minimumFractionDigits:2});
+        document.getElementById('payrollNetAmt').textContent = net.toLocaleString('th-TH', {minimumFractionDigits:2});
+        whtInfo.style.display = '';
+    } else {
+        whtInfo.style.display = 'none';
+    }
+    const sel = document.getElementById('payrollExpenseAccount');
+    const preferredCodes = type === 'salary' ? ['6201', '6001'] : ['50011', '5001'];
+    const matched = preferredCodes.find(code => Array.from(sel.options).some(opt => opt.value === code));
+    if (matched) {
+        sel.value = matched;
+    }
+    const cashSel = document.getElementById('payrollCashAccount');
+    const savingOpt = Array.from(cashSel.options).find(opt => opt.text.includes('ออมทรัพย์'));
+    if (savingOpt) cashSel.value = savingOpt.value;
+    new bootstrap.Modal(document.getElementById('payrollPayModal')).show();
+}
+</script>
+{% endif %}
+
+{% endblock %}

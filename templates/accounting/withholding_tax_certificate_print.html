@@ -1,0 +1,189 @@
+{% load accounting_extras %}
+<!DOCTYPE html>
+<html lang="th">
+  <head>
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width, initial-scale=1">
+      <title>{{ certificate.certificate_no }}</title>
+      <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+      <style>
+          body { font-family: Arial, sans-serif; background: white; color: #111827; font-size: 11.5px; margin: 0; }
+          @page { size: A4; margin: 5mm 5mm 3mm 5mm; }
+          html, body { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+          .container { max-width: 980px; }
+          .document { border: 2px solid #111827; padding: 6px 8px; max-width: 980px; margin: 0 auto; }
+          .form-title { font-size: 25px; font-weight: 700; text-align: center; line-height: 1.1; }
+          .form-subtitle { text-align: center; font-size: 13.5px; margin-top: 2px; }
+          .top-note { font-size: 10.5px; line-height: 1.15; }
+          .top-right { text-align: right; font-size: 10.5px; }
+          .section-box { border: 1px solid #111827; border-radius: 4px; padding: 4px 6px; margin-bottom: 4px; }
+          .section-title { font-weight: 700; }
+          .line-field { display: inline-block; min-height: 15px; border-bottom: 1px dotted #6b7280; vertical-align: bottom; }
+          .line-wide { width: 100%; }
+          .line-sm { width: 64px; }
+          .line-md { width: 130px; }
+          .line-lg { width: 220px; }
+          .tax-id-box { display: grid; grid-template-columns: repeat(13, 1fr); gap: 2px; width: 280px; }
+          .tax-id-box span { border: 1px solid #9ca3af; height: 22px; display: inline-flex; align-items: center; justify-content: center; font-size: 12px; }
+          .choice-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px 8px; font-size: 11.5px; }
+          .choice-item { display: flex; align-items: center; gap: 6px; }
+          .checkbox { width: 12px; height: 12px; border: 1px solid #111827; display: inline-flex; align-items: center; justify-content: center; font-size: 11px; line-height: 1; }
+          .income-table { width: 100%; border-collapse: collapse; margin-top: 4px; }
+          .income-table th, .income-table td { border: 1px solid #111827; padding: 3px 4px; vertical-align: top; font-size: 11px; }
+          .income-table th { text-align: center; font-weight: 700; }
+          .income-list div { margin-bottom: 2px; line-height: 1.15; }
+          .summary-row td { font-weight: 700; }
+          .footer-box { border: 1px solid #111827; padding: 4px 6px; }
+          .signature-box { border: 1px solid #111827; min-height: 72px; padding: 6px; }
+          .small-text { font-size: 10.5px; line-height: 1.2; }
+          .signature-row { display: flex; gap: 4px; }
+          .signature-col { flex: 1 1 0; min-width: 0; }
+          .section-box, .income-table, .footer-box, .signature-box, .row, .document { break-inside: avoid; page-break-inside: avoid; }
+          @media print {
+              .no-print { display: none !important; }
+              body { margin: 0 !important; }
+              .container { max-width: 100% !important; width: 100% !important; padding: 0 !important; margin: 0 !important; }
+              .document { max-width: 100% !important; width: 100% !important; margin: 0 !important; border: 2px solid #111827 !important; padding-bottom: 2px !important; page-break-after: avoid !important; break-after: avoid-page !important; }
+              .py-1 { padding-top: 0 !important; padding-bottom: 0 !important; }
+              .mb-2 { margin-bottom: 0.5rem !important; }
+              .mb-1 { margin-bottom: 0.25rem !important; }
+              .mt-1 { margin-top: 0.25rem !important; }
+              .signature-row { display: flex !important; gap: 4px !important; }
+              .signature-col { flex: 1 1 0 !important; min-width: 0 !important; }
+              .section-box, .income-table, .footer-box, .signature-box, .row, .document { break-inside: avoid !important; page-break-inside: avoid !important; }
+              table, tr, td, th { page-break-inside: avoid !important; }
+          }
+      </style>
+  </head>
+  <body>
+  <div class="container py-1">
+      <div class="d-flex justify-content-between align-items-center mb-2 no-print">
+          <a href="{{ back_url|default:'/sales/history/' }}" class="btn btn-outline-secondary">ย้อนกลับ</a>
+          <button onclick="window.print()" class="btn btn-primary">พิมพ์</button>
+      </div>
+      <div class="document">
+          <div class="d-flex justify-content-between align-items-start mb-1">
+              <div class="top-note">
+                  <div>ฉบับที่ 1 (สำหรับผู้ถูกหักภาษี ณ ที่จ่าย ใช้แนบพร้อมกับแบบแสดงรายการภาษี)</div>
+                  <div>ฉบับที่ 2 (สำหรับผู้ถูกหักภาษี ณ ที่จ่าย เก็บไว้เป็นหลักฐาน)</div>
+              </div>
+              <div class="top-right">
+                  <div>เล่มที่ <span class="line-field line-sm">{{ certificate.certificate_no }}</span></div>
+                  <div>เลขที่ <span class="line-field line-sm">{{ receipt.rec_no }}</span></div>
+                  <div>วันที่ออก <span class="line-field line-sm">{{ certificate.certificate_date|date:'d/m/Y' }}</span></div>
+              </div>
+          </div>
+
+          <div class="form-title">หนังสือรับรองการหักภาษี ณ ที่จ่าย</div>
+          <div class="form-subtitle">ตามมาตรา 50 ทวิ แห่งประมวลรัษฎากร</div>
+
+          <div class="section-box mt-1">
+              <div class="section-title">ผู้มีหน้าที่หักภาษี ณ ที่จ่าย :</div>
+              <div class="d-flex justify-content-between align-items-center mt-1">
+                  <div>ชื่อ <span class="line-field line-lg">{{ certificate.payer_name }}</span></div>
+                  <div class="d-flex align-items-center gap-2">
+                      <span>เลขประจำตัวผู้เสียภาษีอากร</span>
+                      <span class="line-field line-md">{{ certificate.payer_tax_id }}</span>
+                      <span>สาขา</span>
+                      <span class="line-field line-sm">{{ certificate.payer_branch_code|default:'00000' }}</span>
+                  </div>
+              </div>
+              <div class="mt-1 small-text">ที่อยู่ <span class="line-field line-wide">{{ certificate.payer_address }}</span></div>
+          </div>
+
+          <div class="section-box">
+              <div class="section-title">ผู้ถูกหักภาษี ณ ที่จ่าย :</div>
+              <div class="d-flex justify-content-between align-items-center mt-1">
+                  <div>ชื่อ <span class="line-field line-lg">{{ certificate.payee_name }}</span></div>
+                  <div class="d-flex align-items-center gap-2">
+                      <span>เลขประจำตัวผู้เสียภาษีอากร</span>
+                      <span class="line-field line-md">{{ certificate.payee_tax_id }}</span>
+                      <span>สาขา</span>
+                      <span class="line-field line-sm">{{ certificate.payee_branch_code|default:'00000' }}</span>
+                  </div>
+              </div>
+              <div class="mt-1 small-text">ที่อยู่ <span class="line-field line-wide">{{ certificate.payee_address }}</span></div>
+          </div>
+
+          <div class="section-box">
+              <div class="d-flex justify-content-between align-items-start">
+                  <div>
+                      <div class="section-title">ลำดับที่</div>
+                      <div><span class="line-field line-sm">{{ certificate.id }}</span></div>
+                  </div>
+                  <div class="flex-grow-1 ms-3">
+                      <div class="section-title mb-1">แบบฟอร์ม</div>
+                      <div class="choice-grid">
+                          <div class="choice-item"><span class="checkbox">{% if certificate.form_type == 'pnd2' %}✓{% endif %}</span><span>(1) ภ.ง.ด.2</span></div>
+                          <div class="choice-item"><span class="checkbox">{% if certificate.form_type == 'pnd3' %}✓{% endif %}</span><span>(2) ภ.ง.ด.3</span></div>
+                          <div class="choice-item"><span class="checkbox">{% if certificate.form_type == 'pnd53' %}✓{% endif %}</span><span>(3) ภ.ง.ด.53</span></div>
+                          <div class="choice-item"><span class="checkbox">{% if certificate.form_type == 'pnd54' %}✓{% endif %}</span><span>(4) ภ.ง.ด.54</span></div>
+                          <div class="choice-item"><span class="checkbox"></span><span>(5) ก.จ.1</span></div>
+                          <div class="choice-item"><span class="checkbox"></span><span>(6) ก.จ.2</span></div>
+                          <div class="choice-item"><span class="checkbox"></span><span>(7) อื่น ๆ</span></div>
+                      </div>
+                  </div>
+              </div>
+          </div>
+
+          <table class="income-table mb-1">
+              <thead>
+                  <tr>
+                      <th style="width:50%;">ประเภทเงินได้พึงประเมินที่จ่าย</th>
+                      <th style="width:14%;">วัน เดือน ปี<br>ที่จ่าย</th>
+                      <th style="width:16%;">จำนวนเงินที่จ่าย</th>
+                      <th style="width:10%;">อัตราภาษี</th>
+                      <th style="width:10%;">ภาษีที่หัก<br>และนำส่งไว้</th>
+                  </tr>
+              </thead>
+              <tbody>
+                  <tr style="height: 215px;">
+                      <td class="income-list">
+                          <div>1. เงินเดือน ค่าจ้าง เบี้ยเลี้ยง โบนัส ฯลฯ ตามมาตรา 40 (1)</div>
+                          <div>2. ค่าธรรมเนียม ค่านายหน้า ฯลฯ ตามมาตรา 40 (2)</div>
+                          <div>3. ค่าแห่งกิตติศัพท์ ฯลฯ ตามมาตรา 40 (3)</div>
+                          <div>4. ค่าเช่า ค่าวิชาชีพอิสระ ค่าบริการ หรือรายได้อื่น ตามมาตรา 40 (4)</div>
+                          <div>5. ค่ารับเหมา ค่าขนส่ง ค่าโฆษณา และรายได้ตามมาตรา 40 (8)</div>
+                          <div>6. อื่น ๆ <span class="line-field line-md">{% if certificate.income_type == 'other' %}{{ certificate.income_description }}{% endif %}</span></div>
+
+                      </td>
+                      <td class="text-center">{% if certificate.payment_date %}{{ certificate.payment_date|date:'d/m/Y' }}{% else %}{{ certificate.certificate_date|date:'d/m/Y' }}{% endif %}</td>
+                      <td class="text-end">{{ certificate.gross_amount|currency }}</td>
+                      <td class="text-end">{{ certificate.tax_rate|floatformat:2 }}%</td>
+                      <td class="text-end">{{ certificate.withheld_amount|currency }}</td>
+                  </tr>
+                  <tr class="summary-row">
+                      <td colspan="4" class="text-end">รวมเงินที่จ่ายและภาษีที่หักนำส่ง</td>
+                      <td class="text-end">{{ certificate.withheld_amount|currency }}</td>
+                  </tr>
+              </tbody>
+          </table>
+
+          <div class="footer-box mb-0">
+              รวมเงินที่จ่ายทั้งสิ้น <span class="line-field line-md">{{ certificate.gross_amount|currency }}</span>
+              ภาษีที่หักนำส่งทั้งสิ้น <span class="line-field line-md">{{ certificate.withheld_amount|currency }}</span>
+              อ้างอิงใบเสร็จ <span class="line-field line-md">{{ receipt.rec_no }}</span>
+          </div>
+
+          <div class="signature-row mb-0">
+              <div class="signature-col">
+                  <div class="signature-box">
+                      <div class="mb-1">ผู้จ่ายเงิน <span class="checkbox">{% if certificate.payer_condition == 'withhold' %}✓{% endif %}</span> หัก ณ ที่จ่าย</div>
+                      <div class="mb-1">ออกให้ตลอดไป <span class="checkbox">{% if certificate.payer_condition == 'ongoing' %}✓{% endif %}</span> &nbsp;&nbsp; ออกให้ครั้งเดียว <span class="checkbox">{% if certificate.payer_condition == 'once' %}✓{% endif %}</span></div>
+                      <div class="small-text mt-3">
+                          ลงชื่อ ............................................................ ผู้มีหน้าที่หักภาษี ณ ที่จ่าย
+                      </div>
+                  </div>
+              </div>
+              <div class="signature-col">
+                  <div class="signature-box small-text">
+                      <div>คำอธิบายเพิ่มเติม / หมายเหตุ</div>
+                      <div class="mt-2">{{ certificate.note|default:'-' }}</div>
+                      <div class="mt-2">ผู้ถูกหักภาษีสามารถใช้หนังสือรับรองฉบับนี้เป็นหลักฐานประกอบการยื่นแบบแสดงรายการภาษีเงินได้</div>
+                  </div>
+              </div>
+          </div>
+      </div>
+  </div>
+  </body>
+  </html>

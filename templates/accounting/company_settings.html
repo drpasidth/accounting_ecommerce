@@ -1,0 +1,417 @@
+{% extends 'accounting/base.html' %}
+{% block content %}
+
+<div class="d-flex align-items-center mb-4 gap-3">
+    <div>
+        <h1 class="mb-0">🏢 ตั้งค่าบริษัท</h1>
+        <small class="text-muted">ข้อมูลบริษัทและการตั้งค่าทั่วไป</small>
+    </div>
+</div>
+
+{% if migration_required %}
+<div class="alert alert-warning">
+    ยังไม่สามารถเปิดใช้งานได้ กรุณารัน <code>python manage.py migrate</code> ก่อน
+</div>
+{% else %}
+<form method="post">
+    {% csrf_token %}
+
+    <!-- Company Info Card -->
+    <div class="card panel mb-4">
+        <div class="card-header d-flex align-items-center gap-2">
+            <span style="font-size:1.2rem;">📋</span>
+            <strong>ข้อมูลบริษัท</strong>
+        </div>
+        <div class="card-body">
+            <div class="row g-3">
+                <!-- Row 1: Company name (full width) + Tax ID -->
+                <div class="col-md-8">
+                    <label class="form-label fw-semibold" for="id_company_name">ชื่อบริษัท / ร้านค้า (ภาษาไทย)</label>
+                    {{ form.company_name }}
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label fw-semibold" for="id_tax_id">เลขประจำตัวผู้เสียภาษี</label>
+                    {{ form.tax_id }}
+                </div>
+                <div class="col-md-8">
+                    <label class="form-label fw-semibold" for="id_company_name_en">Company Name (English)</label>
+                    {{ form.company_name_en }}
+                    <div class="form-text">แสดงบนใบวางบิล / ใบกำกับภาษี / ใบเสร็จ เมื่อเลือกภาษาอังกฤษ</div>
+                </div>
+
+                <!-- Row 2: Address full width -->
+                <div class="col-12">
+                    <label class="form-label fw-semibold" for="id_address">ที่อยู่ (ภาษาไทย)</label>
+                    {{ form.address }}
+                </div>
+                <div class="col-12">
+                    <label class="form-label fw-semibold" for="id_address_en">Address (English)</label>
+                    {{ form.address_en }}
+                </div>
+
+                <!-- Row 3: Phone | Email | Line ID -->
+                <div class="col-md-3">
+                    <label class="form-label fw-semibold" for="id_phone">📞 เบอร์โทรศัพท์</label>
+                    {{ form.phone }}
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label fw-semibold" for="id_email">✉️ Email</label>
+                    {{ form.email }}
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label fw-semibold" for="id_line_id">💬 Line ID</label>
+                    {{ form.line_id }}
+                </div>
+                <div class="col-md-2"></div>
+                <div class="col-md-3">
+                    <label class="form-label fw-semibold" for="id_vat_rate">ภาษีมูลค่าเพิ่ม VAT (%)</label>
+                    {{ form.vat_rate }}
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label fw-semibold" for="id_social_security_rate">อัตราหักประกันสังคม (%)</label>
+                    {{ form.social_security_rate }}
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label fw-semibold" for="id_social_security_max">เพดานประกันสังคมสูงสุด (บาท)</label>
+                    {{ form.social_security_max }}
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Job Costing Card -->
+    <div class="card panel mb-4">
+        <div class="card-header d-flex align-items-center gap-2">
+            <span style="font-size:1.2rem;">🏭</span>
+            <strong>Job Costing</strong>
+        </div>
+        <div class="card-body">
+            <div class="form-check form-switch">
+                {{ form.job_costing_link_gl }}
+                <label class="form-check-label fw-semibold" for="id_job_costing_link_gl">เชื่อมโยงกับการลงบัญชี (GL)</label>
+            </div>
+            <div class="form-text mt-2">
+                <strong>ปิด:</strong> บันทึกต้นทุนงานอย่างเดียว ไม่สร้างรายการบัญชีเพิ่ม<br>
+                <strong>เปิด:</strong> บันทึกรายการบัญชีเมื่อเบิกวัตถุดิบ บันทึกค่าแรง และจัดสรรค่าโสหุ้ย
+            </div>
+        </div>
+    </div>
+
+    <!-- Web Theme Card -->
+    <div class="card panel mb-4">
+        <div class="card-header d-flex align-items-center gap-2">
+            <span style="font-size:1.2rem;">🖌️</span>
+            <strong>ธีมหน้าจอระบบ</strong>
+            <small class="text-muted ms-2">เลือกธีมสำเร็จรูปหรือปรับสีเอง</small>
+        </div>
+        <div class="card-body">
+            <div class="row g-4">
+                <div class="col-lg-4">
+                    <label class="form-label fw-semibold" for="id_theme_preset">เลือกธีม</label>
+                    {{ form.theme_preset }}
+                    <div class="form-text">
+                        เลือก preset เพื่อเปลี่ยนสีทั้งระบบทันที หรือเลือก Custom เพื่อกำหนดสีเอง
+                    </div>
+
+                    <div class="theme-preview border rounded mt-3 overflow-hidden" id="themePreview">
+                        <div class="d-flex">
+                            <div id="themePreviewSidebar" style="width:34%; min-height:130px; padding:.75rem;">
+                                <div class="fw-bold mb-2">Menu</div>
+                                <div class="rounded mb-2" style="height:18px; background:rgba(255,255,255,.18);"></div>
+                                <div class="rounded mb-2" style="height:18px; background:rgba(255,255,255,.12);"></div>
+                                <div class="rounded" style="height:18px; background:rgba(255,255,255,.12);"></div>
+                            </div>
+                            <div id="themePreviewScreen" style="width:66%; padding:.75rem;">
+                                <div id="themePreviewPanel" class="rounded p-2 mb-2">
+                                    <div id="themePreviewHeader" class="rounded mb-2" style="height:18px;"></div>
+                                    <div class="bg-light rounded mb-2" style="height:14px;"></div>
+                                    <div class="bg-light rounded" style="height:14px; width:70%;"></div>
+                                </div>
+                                <button type="button" id="themePreviewButton" class="btn btn-sm text-white">Primary</button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="col-lg-8">
+                    <div class="row g-3">
+                        <div class="col-md-3 col-6">
+                            <label class="form-label fw-semibold" for="id_sidebar_color">สี Sidebar</label>
+                            {{ form.sidebar_color }}
+                        </div>
+                        <div class="col-md-3 col-6">
+                            <label class="form-label fw-semibold" for="id_sidebar_text_color">สีตัวอักษร Sidebar</label>
+                            {{ form.sidebar_text_color }}
+                        </div>
+                        <div class="col-md-3 col-6">
+                            <label class="form-label fw-semibold" for="id_screen_background_color">สีพื้นหลังหน้าจอ</label>
+                            {{ form.screen_background_color }}
+                        </div>
+                        <div class="col-md-3 col-6">
+                            <label class="form-label fw-semibold" for="id_panel_background_color">สีพื้น Panel/Card</label>
+                            {{ form.panel_background_color }}
+                        </div>
+                        <div class="col-md-3 col-6">
+                            <label class="form-label fw-semibold" for="id_primary_color">สีปุ่มหลัก</label>
+                            {{ form.primary_color }}
+                        </div>
+                        <div class="col-md-3 col-6">
+                            <label class="form-label fw-semibold" for="id_table_header_color">สีหัวตาราง</label>
+                            {{ form.table_header_color }}
+                        </div>
+                        <div class="col-md-3 col-6">
+                            <label class="form-label fw-semibold" for="id_accent_color">สี Accent</label>
+                            {{ form.accent_color }}
+                        </div>
+                        <div class="col-md-6 col-12">
+                            <label class="form-label fw-semibold" for="id_ai_advisor_icon">ไอคอน AI Accounting Advisor</label>
+                            <div class="d-flex align-items-center gap-3">
+                                <div class="flex-grow-1">{{ form.ai_advisor_icon }}</div>
+                                <div id="aiIconPreview" class="btn btn-primary rounded-circle d-flex align-items-center justify-content-center" style="width:52px; height:52px; font-size:24px; font-weight:800;">AI</div>
+                            </div>
+                            <div class="form-text">เลือกสัญลักษณ์ที่จะแสดงบนปุ่ม AI มุมล่างขวาของหน้าจอ</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Document Colors Card -->
+    <div class="card panel mb-4">
+        <div class="card-header d-flex align-items-center gap-2">
+            <span style="font-size:1.2rem;">🎨</span>
+            <strong>สีแถบหัวเอกสาร</strong>
+            <small class="text-muted ms-2">กำหนดสีแถบชื่อบริษัทในเอกสารพิมพ์</small>
+        </div>
+        <div class="card-body">
+            <div class="row g-4">
+                <div class="col-md-3 col-6">
+                    <div class="border rounded p-3 text-center h-100">
+                        <label class="form-label fw-semibold d-block">ใบส่งของ</label>
+                        {{ form.delivery_note_color }}
+                        <div class="mt-2 rounded" id="preview_dn" style="height:28px; background:{{ form.delivery_note_color.value|default:'#17385d' }};"></div>
+                    </div>
+                </div>
+                <div class="col-md-3 col-6">
+                    <div class="border rounded p-3 text-center h-100">
+                        <label class="form-label fw-semibold d-block">ใบวางบิล</label>
+                        {{ form.billing_note_color }}
+                        <div class="mt-2 rounded" id="preview_bn" style="height:28px; background:{{ form.billing_note_color.value|default:'#17385d' }};"></div>
+                    </div>
+                </div>
+                <div class="col-md-3 col-6">
+                    <div class="border rounded p-3 text-center h-100">
+                        <label class="form-label fw-semibold d-block">ใบกำกับภาษี</label>
+                        {{ form.tax_invoice_color }}
+                        <div class="mt-2 rounded" id="preview_ti" style="height:28px; background:{{ form.tax_invoice_color.value|default:'#17385d' }};"></div>
+                    </div>
+                </div>
+                <div class="col-md-3 col-6">
+                    <div class="border rounded p-3 text-center h-100">
+                        <label class="form-label fw-semibold d-block">ใบเสร็จรับเงิน</label>
+                        {{ form.receipt_color }}
+                        <div class="mt-2 rounded" id="preview_rc" style="height:28px; background:{{ form.receipt_color.value|default:'#17385d' }};"></div>
+                    </div>
+                </div>
+                <div class="col-md-3 col-6">
+                    <div class="border rounded p-3 text-center h-100">
+                        <label class="form-label fw-semibold d-block">ใบรับเงินมัดจำ</label>
+                        {{ form.customer_deposit_color }}
+                        <div class="mt-2 rounded" id="preview_cd" style="height:28px; background:{{ form.customer_deposit_color.value|default:'#F59E0B' }};"></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    {% if user.is_superuser and app_form %}
+    <div class="card panel mb-4 border-warning">
+        <div class="card-header d-flex align-items-center gap-2">
+            <span style="font-size:1.2rem;">📒</span>
+            <strong>ชื่อแอปพลิเคชัน</strong>
+            <span class="badge bg-warning text-dark">Super Admin</span>
+        </div>
+        <div class="card-body">
+            <p class="text-muted small mb-3">แสดงที่ Sidebar, แท็บเบราว์เซอร์ และหน้า Login — มีผลทั้งระบบทุก Tenant</p>
+            <div class="row g-3">
+                <div class="col-md-6">
+                    <label class="form-label fw-semibold" for="id_app_title">ชื่อแอป (ภาษาไทย)</label>
+                    {{ app_form.app_title }}
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label fw-semibold" for="id_app_title_en">App Title (English)</label>
+                    {{ app_form.app_title_en }}
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label fw-semibold" for="id_app_subtitle">คำอธิบาย (ภาษาไทย)</label>
+                    {{ app_form.app_subtitle }}
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label fw-semibold" for="id_app_subtitle_en">App Subtitle (English)</label>
+                    {{ app_form.app_subtitle_en }}
+                </div>
+            </div>
+        </div>
+    </div>
+    {% endif %}
+
+    <div class="d-flex gap-2">
+        <button type="submit" class="btn btn-primary px-4">💾 บันทึกการตั้งค่า</button>
+    </div>
+</form>
+
+<script>
+    const themePresets = {
+        classic: {
+            sidebar_color: '#17385d',
+            sidebar_text_color: '#ffffff',
+            screen_background_color: '#f4f7fb',
+            panel_background_color: '#ffffff',
+            primary_color: '#17385d',
+            table_header_color: '#17385d',
+            accent_color: '#ffc107',
+        },
+        ocean: {
+            sidebar_color: '#075985',
+            sidebar_text_color: '#e0f2fe',
+            screen_background_color: '#ecfeff',
+            panel_background_color: '#ffffff',
+            primary_color: '#0284c7',
+            table_header_color: '#0369a1',
+            accent_color: '#22d3ee',
+        },
+        forest: {
+            sidebar_color: '#14532d',
+            sidebar_text_color: '#ecfdf5',
+            screen_background_color: '#f0fdf4',
+            panel_background_color: '#ffffff',
+            primary_color: '#15803d',
+            table_header_color: '#166534',
+            accent_color: '#84cc16',
+        },
+        sunset: {
+            sidebar_color: '#7c2d12',
+            sidebar_text_color: '#fff7ed',
+            screen_background_color: '#fff7ed',
+            panel_background_color: '#ffffff',
+            primary_color: '#ea580c',
+            table_header_color: '#9a3412',
+            accent_color: '#f59e0b',
+        },
+        dark: {
+            sidebar_color: '#111827',
+            sidebar_text_color: '#f9fafb',
+            screen_background_color: '#1f2937',
+            panel_background_color: '#f9fafb',
+            primary_color: '#4f46e5',
+            table_header_color: '#312e81',
+            accent_color: '#facc15',
+        },
+    };
+
+    const themeFieldNames = [
+        'sidebar_color',
+        'sidebar_text_color',
+        'screen_background_color',
+        'panel_background_color',
+        'primary_color',
+        'table_header_color',
+        'accent_color',
+    ];
+
+    function getThemeInput(name) {
+        return document.getElementById(`id_${name}`);
+    }
+
+    function updateThemePreview() {
+        const values = Object.fromEntries(
+            themeFieldNames.map((name) => [name, getThemeInput(name)?.value || themePresets.classic[name]])
+        );
+        const sidebar = document.getElementById('themePreviewSidebar');
+        const screen = document.getElementById('themePreviewScreen');
+        const panel = document.getElementById('themePreviewPanel');
+        const header = document.getElementById('themePreviewHeader');
+        const button = document.getElementById('themePreviewButton');
+        if (!sidebar || !screen || !panel || !header || !button) return;
+        sidebar.style.background = values.sidebar_color;
+        sidebar.style.color = values.sidebar_text_color;
+        screen.style.background = values.screen_background_color;
+        panel.style.background = values.panel_background_color;
+        header.style.background = values.table_header_color;
+        button.style.background = values.primary_color;
+        button.style.borderColor = values.primary_color;
+    }
+
+    const themePresetInput = document.getElementById('id_theme_preset');
+    if (themePresetInput) {
+        themePresetInput.addEventListener('change', () => {
+            const preset = themePresets[themePresetInput.value];
+            if (!preset) {
+                updateThemePreview();
+                return;
+            }
+            themeFieldNames.forEach((name) => {
+                const input = getThemeInput(name);
+                if (input) input.value = preset[name];
+            });
+            updateThemePreview();
+        });
+    }
+
+    themeFieldNames.forEach((name) => {
+        const input = getThemeInput(name);
+        if (input) {
+            input.style.width = '100%';
+            input.style.height = '38px';
+            input.style.cursor = 'pointer';
+            input.addEventListener('input', () => {
+                if (themePresetInput) themePresetInput.value = 'custom';
+                updateThemePreview();
+            });
+        }
+    });
+    updateThemePreview();
+
+    const aiIconInput = document.getElementById('id_ai_advisor_icon');
+    const aiIconPreview = document.getElementById('aiIconPreview');
+    const aiIconMap = {
+        ai: 'AI',
+        robot: '🤖',
+        sparkles: '✨',
+        brain: '🧠',
+        chat: '💬',
+        calculator: '🧮',
+    };
+
+    function updateAiIconPreview() {
+        if (!aiIconInput || !aiIconPreview) return;
+        aiIconPreview.textContent = aiIconMap[aiIconInput.value] || 'AI';
+        aiIconPreview.style.fontSize = aiIconInput.value === 'ai' ? '18px' : '24px';
+    }
+
+    if (aiIconInput) {
+        aiIconInput.addEventListener('change', updateAiIconPreview);
+        updateAiIconPreview();
+    }
+
+    const colorMap = [
+        ['id_delivery_note_color', 'preview_dn'],
+        ['id_billing_note_color',  'preview_bn'],
+        ['id_tax_invoice_color',   'preview_ti'],
+        ['id_receipt_color',       'preview_rc'],
+        ['id_customer_deposit_color', 'preview_cd'],
+    ];
+    colorMap.forEach(([inputId, previewId]) => {
+        const input = document.getElementById(inputId);
+        const preview = document.getElementById(previewId);
+        if (input && preview) {
+            input.style.width = '100%';
+            input.style.height = '38px';
+            input.style.cursor = 'pointer';
+            input.addEventListener('input', () => { preview.style.background = input.value; });
+        }
+    });
+</script>
+{% endif %}
+{% endblock %}

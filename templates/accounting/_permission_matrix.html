@@ -1,0 +1,42 @@
+{% load accounting_extras %}
+<div class="table-responsive">
+    <table class="table table-sm table-bordered align-middle mb-0">
+        <thead class="table-light">
+            <tr>
+                <th>{% ui "perm.feature" %}</th>
+                <th class="text-center" style="width:4rem;">{% ui "perm.view" %}</th>
+                <th class="text-center" style="width:4rem;">{% ui "perm.create" %}</th>
+                <th class="text-center" style="width:4rem;">{% ui "perm.update" %}</th>
+                <th class="text-center" style="width:4rem;">{% ui "perm.delete" %}</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for group_key, items in grouped_features.items %}
+            {% if items %}
+            <tr class="table-secondary">
+                <td colspan="5" class="fw-semibold small">{{ group_labels|dict_get:group_key }}</td>
+            </tr>
+            {% for feat in items %}
+            {% with feat_perms=permissions|dict_get:feat.key %}
+            <tr>
+                <td class="small">{{ feat.label }}</td>
+                <td class="text-center">
+                    <input type="checkbox" name="perm_{{ feat.key }}_view" {% if feat_perms.can_view %}checked{% endif %}>
+                </td>
+                <td class="text-center">
+                    <input type="checkbox" name="perm_{{ feat.key }}_create" {% if feat_perms.can_create %}checked{% endif %}>
+                </td>
+                <td class="text-center">
+                    <input type="checkbox" name="perm_{{ feat.key }}_update" {% if feat_perms.can_update %}checked{% endif %}>
+                </td>
+                <td class="text-center">
+                    <input type="checkbox" name="perm_{{ feat.key }}_delete" {% if feat_perms.can_delete %}checked{% endif %}>
+                </td>
+            </tr>
+            {% endwith %}
+            {% endfor %}
+            {% endif %}
+            {% endfor %}
+        </tbody>
+    </table>
+</div>

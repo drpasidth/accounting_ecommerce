@@ -1,0 +1,522 @@
+{% extends "accounting/base.html" %}
+{% load accounting_extras %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-4">
+    <h2>📅 ปีงบประมาณ (Fiscal Years)</h2>
+</div>
+
+{% if messages %}
+  {% for msg in messages %}
+  <div class="alert alert-{{ msg.tags|default:'info' }} alert-dismissible fade show">{{ msg }}<button type="button" class="btn-close" data-bs-dismiss="alert"></button></div>
+  {% endfor %}
+{% endif %}
+
+<div class="row g-4">
+    <!-- Create New -->
+    <div class="col-md-4">
+        <div class="card panel">
+            <div class="card-header bg-primary text-white fw-bold">➕ สร้างปีงบประมาณใหม่</div>
+            <div class="card-body">
+                <form method="post">
+                    {% csrf_token %}
+                    <input type="hidden" name="action" value="create">
+                    <div class="mb-3">
+                        <label class="form-label fw-semibold">ชื่องวด (เช่น 2568)</label>
+                        <input type="text" name="year_label" class="form-control" placeholder="2568" required>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label fw-semibold">วันเริ่มต้น</label>
+                        <input type="date" name="start_date" class="form-control" required>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label fw-semibold">วันสิ้นสุด</label>
+                        <input type="date" name="end_date" class="form-control" required>
+                    </div>
+                    <button type="submit" class="btn btn-primary w-100">✅ สร้างและเปิดใช้งาน</button>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- List -->
+    <div class="col-md-8">
+        <div class="card panel">
+            <div class="card-header fw-bold">รายการปีงบประมาณทั้งหมด</div>
+            <div class="card-body p-0">
+                <table class="table table-hover mb-0">
+                    <thead>
+                        <tr>
+                            <th>ชื่องวด</th>
+                            <th>วันเริ่มต้น</th>
+                            <th>วันสิ้นสุด</th>
+                            <th>สถานะ</th>
+                            <th></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for fy in fiscal_years %}
+                        <tr {% if current_fy and fy.id == current_fy.id %}class="table-primary"{% endif %}>
+                            <td class="fw-bold">{{ fy.year_label }}</td>
+                            <td>{{ fy.start_date|date:"d/m/Y" }}</td>
+                            <td>{{ fy.end_date|date:"d/m/Y" }}</td>
+                            <td>
+                                {% if fy.is_closed or fy.year_end_status == 'posted' %}
+                                    <span class="badge bg-dark">🔒 ปิดบัญชีแล้ว</span>
+                                    {% if fy.net_profit_carried %}
+                                    <div class="small text-muted mt-1">กำไรสะสม {{ fy.net_profit_carried|currency }}</div>
+                                    {% endif %}
+                                {% elif fy.year_end_status == 'pending_approval' %}
+                                    <span class="badge bg-warning text-dark">รออนุมัติปิดบัญชี</span>
+                                {% elif fy.is_active %}
+                                    <span class="badge bg-success">ปัจจุบัน</span>
+                                {% else %}
+                                    <span class="badge bg-light text-dark border">ไม่ใช้งาน</span>
+                                {% endif %}
+                            </td>
+                            <td>
+                                <div class="d-flex gap-1 flex-wrap justify-content-end">
+                                    {% if not fy.is_closed and fy.year_end_status != 'posted' %}
+                                    <button type="button" class="btn btn-sm btn-outline-secondary"
+                                            data-bs-toggle="modal" data-bs-target="#editFyModal"
+                                            data-id="{{ fy.id }}"
+                                            data-label="{{ fy.year_label }}"
+                                            data-start="{{ fy.start_date|date:'Y-m-d' }}"
+                                            data-end="{{ fy.end_date|date:'Y-m-d' }}">
+                                        ✏️ แก้ไข
+                                    </button>
+                                    {% endif %}
+                                    {% if not fy.is_active and not fy.is_closed and fy.year_end_status != 'posted' %}
+                                    <form method="post" class="d-inline">
+                                        {% csrf_token %}
+                                        <input type="hidden" name="action" value="activate">
+                                        <input type="hidden" name="fy_id" value="{{ fy.id }}">
+                                        <button type="submit" class="btn btn-sm btn-outline-primary">เปิดใช้งาน</button>
+                                    </form>
+                                    {% elif fy.is_active and not fy.is_closed and fy.year_end_status != 'posted' %}
+                                        <span class="text-muted align-self-center">ใช้งานอยู่</span>
+                                    {% endif %}
+                                </div>
+                            </td>
+                        </tr>
+                        {% empty %}
+                        <tr><td colspan="5" class="text-center text-muted py-4">ยังไม่มีปีงบประมาณ</td></tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        {% if current_fy %}
+        <div class="alert alert-info mt-3">
+            <strong>📅 ปีงบประมาณที่เลือก:</strong> {{ current_fy.year_label }}
+            ({{ current_fy.start_date|date:"d/m/Y" }} – {{ current_fy.end_date|date:"d/m/Y" }})
+            — รายการทุกประเภทจะถูก index ด้วยปีงบประมาณนี้
+            {% if current_fy.is_closed %}<br><span class="text-danger fw-semibold">งวดนี้ถูกล็อกแล้ว ไม่สามารถบันทึกรายการเพิ่มได้</span>{% endif %}
+        </div>
+        {% endif %}
+    </div>
+</div>
+
+<div class="row mt-4">
+    <div class="col-12">
+        <div class="card panel border-warning">
+            <div class="card-header bg-warning fw-bold">🔒 ปิดบัญชีสิ้นปี / ยกยอดไปปีถัดไป</div>
+            <div class="card-body">
+                <p class="text-muted small mb-3">
+                    ระบบจะปิดบัญชีรายได้/ต้นทุน/ค่าใช้จ่าย โอนกำไรสุทธิเข้าบัญชีกำไรสะสม (3002)
+                    แล้วยกยอดงบดุลไปปีถัดไป — <strong>การ Post บัญชีสิ้นปีต้องได้รับอนุมัติจาก Tenant Admin เท่านั้น</strong>
+                    {% if not is_tenant_admin %}
+                    <br><span class="text-danger">บัญชีของคุณไม่ใช่ Tenant Admin จึงสามารถส่งคำขอได้เท่านั้น</span>
+                    {% endif %}
+                </p>
+                <div class="table-responsive">
+                    <table class="table table-bordered align-middle mb-0">
+                        <thead class="table-light">
+                            <tr>
+                                <th>งวด</th>
+                                <th class="text-end">กำไร(ขาดทุน)สุทธิ</th>
+                                <th>สถานะ</th>
+                                <th class="text-center">ดำเนินการ</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                        {% for fy in fiscal_years %}
+                            <tr>
+                                <td>
+                                    <div class="fw-bold">{{ fy.year_label }}</div>
+                                    <div class="small text-muted">{{ fy.start_date|date:"d/m/Y" }} – {{ fy.end_date|date:"d/m/Y" }}</div>
+                                </td>
+                                <td class="text-end">
+                                    {% if fy.is_closed or fy.year_end_status == 'posted' %}
+                                        {{ fy.net_profit_carried|currency }}
+                                    {% else %}
+                                        {% with p=year_end_previews|dict_get:fy.id %}
+                                            {% if p and p.error %}
+                                                <span class="text-danger small">{{ p.error }}</span>
+                                            {% elif p %}
+                                                {{ p.net_profit|currency }}
+                                            {% else %}
+                                                —
+                                            {% endif %}
+                                        {% endwith %}
+                                    {% endif %}
+                                </td>
+                                <td>
+                                    {% if fy.is_closed or fy.year_end_status == 'posted' %}
+                                        <span class="badge bg-dark">ปิดแล้ว</span>
+                                        {% if fy.next_fiscal_year %}<div class="small text-muted">ยกไป {{ fy.next_fiscal_year.year_label }}</div>{% endif %}
+                                    {% elif fy.year_end_status == 'pending_approval' %}
+                                        <span class="badge bg-warning text-dark">รออนุมัติ</span>
+                                    {% else %}
+                                        <span class="badge bg-secondary">เปิด</span>
+                                    {% endif %}
+                                </td>
+                                <td class="text-center">
+                                    {% if fy.is_closed or fy.year_end_status == 'posted' %}
+                                        <span class="text-muted">—</span>
+                                    {% else %}
+                                        <button type="button" class="btn btn-sm btn-outline-danger year-end-btn"
+                                                data-bs-toggle="modal" data-bs-target="#yearEndCloseModal"
+                                                data-id="{{ fy.id }}"
+                                                data-label="{{ fy.year_label }}"
+                                                data-status="{{ fy.year_end_status }}">
+                                            ดูรายละเอียด / ปิดบัญชี
+                                        </button>
+                                    {% endif %}
+                                </td>
+                            </tr>
+                        {% empty %}
+                            <tr><td colspan="4" class="text-center text-muted">ยังไม่มีปีงบประมาณ</td></tr>
+                        {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="modal fade" id="editFyModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header bg-primary text-white">
+                <h5 class="modal-title">แก้ไขปีงบประมาณ</h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+            </div>
+            <form method="post">
+                {% csrf_token %}
+                <input type="hidden" name="action" value="edit">
+                <input type="hidden" name="fy_id" id="editFyId">
+                <div class="modal-body">
+                    <div class="mb-3">
+                        <label class="form-label fw-semibold">ชื่องวด</label>
+                        <input type="text" name="year_label" id="editFyLabel" class="form-control" required>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label fw-semibold">วันเริ่มต้น</label>
+                        <input type="date" name="start_date" id="editFyStart" class="form-control" required>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label fw-semibold">วันสิ้นสุด</label>
+                        <input type="date" name="end_date" id="editFyEnd" class="form-control" required>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">ยกเลิก</button>
+                    <button type="submit" class="btn btn-primary">บันทึก</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<div class="modal fade" id="yearEndCloseModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header bg-danger text-white">
+                <h5 class="modal-title">ปิดบัญชีสิ้นปี — <span id="yeFyLabel"></span></h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <div id="yePreviewBody">
+                    <div class="text-muted">กำลังโหลด...</div>
+                </div>
+                {% if is_tenant_admin %}
+                <form method="post" id="yeApproveForm" class="mt-3 border-top pt-3">
+                    {% csrf_token %}
+                    <input type="hidden" name="action" value="approve_year_end_close">
+                    <input type="hidden" name="fy_id" id="yeApproveFyId">
+                    <div class="mb-3">
+                        <label class="form-label fw-semibold">เลือกปีงบประมาณถัดไปสำหรับยกยอด <span class="text-danger">*</span></label>
+                        <select name="next_fy_id" id="yeNextFy" class="form-select" required>
+                            <option value="">-- เลือกปีถัดไป --</option>
+                            {% for ny in open_next_years %}
+                            <option value="{{ ny.id }}">{{ ny.year_label }} ({{ ny.start_date|date:"d/m/Y" }} – {{ ny.end_date|date:"d/m/Y" }})</option>
+                            {% endfor %}
+                        </select>
+                        <div class="form-text">หากยังไม่มีปีถัดไป ให้สร้างปีงบประมาณใหม่ก่อน แล้วกลับมาอนุมัติ</div>
+                    </div>
+                    <div class="alert alert-warning small">
+                        การอนุมัติจะ Lock ปีที่ปิด ไม่ให้ออก journal เพิ่ม และสร้างใบปิดบัญชี + ใบยกยอดต้นงวดอัตโนมัติ
+                    </div>
+                    <button type="submit" class="btn btn-danger w-100">✅ อนุมัติ Post บัญชีสิ้นปี (Tenant Admin)</button>
+                </form>
+                <form method="post" id="yeCancelForm" class="mt-2 d-none">
+                    {% csrf_token %}
+                    <input type="hidden" name="action" value="cancel_year_end_close">
+                    <input type="hidden" name="fy_id" id="yeCancelFyId">
+                    <button type="submit" class="btn btn-outline-secondary w-100">ยกเลิกคำขอ</button>
+                </form>
+                {% else %}
+                <form method="post" id="yeRequestForm" class="mt-3 border-top pt-3">
+                    {% csrf_token %}
+                    <input type="hidden" name="action" value="request_year_end_close">
+                    <input type="hidden" name="fy_id" id="yeRequestFyId">
+                    <div class="alert alert-info small">คุณสามารถส่งคำขอได้ — ต้องรอ Tenant Admin อนุมัติ Post</div>
+                    <button type="submit" class="btn btn-warning w-100" id="yeRequestBtn">ส่งคำขอปิดบัญชีสิ้นปี</button>
+                </form>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+</div>
+
+{{ year_end_preview_json|json_script:"yearEndPreviewData" }}
+
+<script>
+document.getElementById('editFyModal').addEventListener('show.bs.modal', function (event) {
+    const button = event.relatedTarget;
+    document.getElementById('editFyId').value = button.dataset.id || '';
+    document.getElementById('editFyLabel').value = button.dataset.label || '';
+    document.getElementById('editFyStart').value = button.dataset.start || '';
+    document.getElementById('editFyEnd').value = button.dataset.end || '';
+});
+
+function formatMoney(value) {
+    const num = Number(value || 0);
+    return num.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' บาท';
+}
+
+const yearEndPreviewData = JSON.parse(document.getElementById('yearEndPreviewData').textContent || '{}');
+
+document.getElementById('yearEndCloseModal').addEventListener('show.bs.modal', function (event) {
+    const button = event.relatedTarget;
+    const fyId = String(button.dataset.id || '');
+    const label = button.dataset.label || '';
+    const status = button.dataset.status || 'open';
+    document.getElementById('yeFyLabel').textContent = label;
+
+    const approveFy = document.getElementById('yeApproveFyId');
+    const cancelFy = document.getElementById('yeCancelFyId');
+    const requestFy = document.getElementById('yeRequestFyId');
+    if (approveFy) approveFy.value = fyId;
+    if (cancelFy) cancelFy.value = fyId;
+    if (requestFy) requestFy.value = fyId;
+
+    const cancelForm = document.getElementById('yeCancelForm');
+    if (cancelForm) {
+        cancelForm.classList.toggle('d-none', status !== 'pending_approval');
+    }
+
+    const nextSelect = document.getElementById('yeNextFy');
+    if (nextSelect) {
+        Array.from(nextSelect.options).forEach((opt) => {
+            if (!opt.value) return;
+            opt.hidden = opt.value === fyId;
+            if (opt.value === fyId) opt.selected = false;
+        });
+    }
+
+    const preview = yearEndPreviewData[fyId];
+    const body = document.getElementById('yePreviewBody');
+    if (!preview) {
+        body.innerHTML = '<div class="alert alert-secondary">ไม่พบข้อมูลพรีวิว</div>';
+        return;
+    }
+    if (preview.error) {
+        body.innerHTML = `<div class="alert alert-danger">${preview.error}</div>`;
+        return;
+    }
+
+    let closingHtml = '';
+    (preview.closing_lines || []).forEach((row) => {
+        closingHtml += `<tr>
+            <td>${row.code}</td>
+            <td>${row.name}<div class="small text-muted">${row.note || ''}</div></td>
+            <td class="text-end">${formatMoney(row.debit)}</td>
+            <td class="text-end">${formatMoney(row.credit)}</td>
+        </tr>`;
+    });
+    if (!closingHtml) {
+        closingHtml = '<tr><td colspan="4" class="text-center text-muted">ไม่มีรายการปิดบัญชี P&L</td></tr>';
+    }
+
+    let carryHtml = '';
+    (preview.carry_rows || []).forEach((row) => {
+        carryHtml += `<tr>
+            <td>${row.code}</td>
+            <td>${row.name}</td>
+            <td class="text-end">${formatMoney(row.ending_balance)}</td>
+        </tr>`;
+    });
+    if (!carryHtml) {
+        carryHtml = '<tr><td colspan="3" class="text-center text-muted">ไม่มียอดยกไป</td></tr>';
+    }
+
+    body.innerHTML = `
+        <div class="row g-2 mb-3">
+            <div class="col-md-3"><div class="border rounded p-2"><div class="small text-muted">รายได้</div><div class="fw-semibold">${formatMoney(preview.revenue_total)}</div></div></div>
+            <div class="col-md-3"><div class="border rounded p-2"><div class="small text-muted">ต้นทุนขาย</div><div class="fw-semibold">${formatMoney(preview.cogs_total)}</div></div></div>
+            <div class="col-md-3"><div class="border rounded p-2"><div class="small text-muted">ค่าใช้จ่าย</div><div class="fw-semibold">${formatMoney(preview.expense_total)}</div></div></div>
+            <div class="col-md-3"><div class="border rounded p-2 bg-light"><div class="small text-muted">กำไร(ขาดทุน)สุทธิ → ${preview.retained_earnings_code}</div><div class="fw-bold text-primary">${formatMoney(preview.net_profit)}</div></div></div>
+        </div>
+        <h6 class="fw-bold">รายการปิดบัญชี</h6>
+        <div class="table-responsive mb-3">
+            <table class="table table-sm table-bordered mb-0">
+                <thead class="table-light"><tr><th>รหัส</th><th>บัญชี</th><th class="text-end">เดบิต</th><th class="text-end">เครดิต</th></tr></thead>
+                <tbody>${closingHtml}</tbody>
+            </table>
+        </div>
+        <h6 class="fw-bold">ยอดยกไปปีถัดไป (งบดุล) ${preview.carry_count > 30 ? `(แสดง 30 จาก ${preview.carry_count})` : ''}</h6>
+        <div class="table-responsive">
+            <table class="table table-sm table-bordered mb-0">
+                <thead class="table-light"><tr><th>รหัส</th><th>บัญชี</th><th class="text-end">ยอดยกไป</th></tr></thead>
+                <tbody>${carryHtml}</tbody>
+            </table>
+        </div>
+    `;
+});
+</script>
+
+{% if request.user.is_superuser %}
+<div class="row mt-4">
+    <div class="col-12">
+        <div class="card border-danger">
+            <div class="card-header bg-danger text-white fw-bold">⚠️ Danger Zone — Superuser Only</div>
+            <div class="card-body">
+                <p class="text-muted mb-3">ล้างข้อมูลธุรกรรมทั้งหมดของปีงบประมาณที่เลือก (Journal, Invoice, Purchase, Receipt, Payment, StockMove, WHT, Credit/Debit Note) และ reset ยอดสต็อคเป็น 0 <br><strong class="text-danger">ไม่สามารถกู้คืนได้</strong> — ข้อมูลหลัก (ผังบัญชี, สินค้า, ลูกค้า, ผู้จำหน่าย) จะ<u>ไม่ถูกลบ</u></p>
+                <table class="table table-bordered align-middle mb-0">
+                    <thead class="table-light"><tr><th>งวด</th><th>ช่วงวันที่</th><th class="text-center">ล้างธุรกรรม</th></tr></thead>
+                    <tbody>
+                    {% for fy in fiscal_years %}
+                    <tr>
+                        <td class="fw-bold">{{ fy.year_label }}</td>
+                        <td>{{ fy.start_date|date:"d/m/Y" }} – {{ fy.end_date|date:"d/m/Y" }}</td>
+                        <td class="text-center">
+                            <button type="button" class="btn btn-sm btn-danger"
+                                data-bs-toggle="modal" data-bs-target="#clearModal"
+                                data-fy-id="{{ fy.id }}"
+                                data-fy-label="{{ fy.year_label }}"
+                                data-clear-url="{% tenant_url 'accounting:clear_transactions' fy.id %}">
+                                🗑️ ล้างธุรกรรม
+                            </button>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <div class="card border-danger mt-4">
+            <div class="card-header bg-dark text-white fw-bold">🔄 Reset Tenant — เริ่มข้อมูลใหม่ทั้งหมด</div>
+            <div class="card-body">
+                <p class="text-muted mb-3">
+                    ลบ<strong>ข้อมูลทั้งหมด</strong>ของ Tenant ปัจจุบัน
+                    {% if current_tenant %}<strong class="text-danger">{{ current_tenant.name }}</strong> ({{ current_tenant.slug }}){% endif %}
+                    รวมถึง ผังบัญชี ลูกค้า ผู้จำหน่าย สินค้า พนักงาน ปีงบประมาณ และธุรกรรมทั้งหมด
+                    แล้วโหลด<strong>ผังบัญชีเริ่มต้น</strong>ใหม่<br>
+                    <strong class="text-danger">ไม่สามารถกู้คืนได้</strong> —
+                    ข้อมูลที่<u>ไม่ถูกลบ</u>: ตั้งค่าบริษัท (ชื่อ/ที่อยู่/ธีม)
+                </p>
+                <button type="button" class="btn btn-danger"
+                        data-bs-toggle="modal" data-bs-target="#resetTenantModal">
+                    🔄 Reset ทั้งหมดและเริ่มใหม่
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Reset Tenant Confirmation Modal -->
+<div class="modal fade" id="resetTenantModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content border-danger">
+            <div class="modal-header bg-dark text-white">
+                <h5 class="modal-title">🔄 ยืนยัน Reset Tenant ทั้งหมด</h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+            </div>
+            <form method="post" action="{% tenant_url 'accounting:reset_tenant_data' %}" id="resetTenantForm">
+                {% csrf_token %}
+                <div class="modal-body">
+                    <div class="alert alert-danger">
+                        <strong>คำเตือน:</strong> การกระทำนี้จะลบข้อมูลธุรกิจทั้งหมดของ Tenant นี้และโหลดผังบัญชีเริ่มต้นใหม่ <strong>ไม่สามารถกู้คืนได้</strong>
+                    </div>
+                    <p>พิมพ์ slug ของ Tenant <strong id="resetTenantSlugHint" class="text-danger">{% if current_tenant %}{{ current_tenant.slug }}{% endif %}</strong> เพื่อยืนยัน:</p>
+                    <input type="text" name="confirm" id="resetTenantConfirmInput" class="form-control" placeholder="พิมพ์ tenant slug" autocomplete="off">
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">ยกเลิก</button>
+                    <button type="submit" id="resetTenantSubmitBtn" class="btn btn-danger" disabled>🔄 Reset ทั้งหมด</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- Clear Transactions Confirmation Modal -->
+<div class="modal fade" id="clearModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content border-danger">
+            <div class="modal-header bg-danger text-white">
+                <h5 class="modal-title">⚠️ ยืนยันการล้างธุรกรรม</h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+            </div>
+            <form method="post" id="clearForm">
+                {% csrf_token %}
+                <div class="modal-body">
+                    <div class="alert alert-danger">
+                        <strong>คำเตือน:</strong> การกระทำนี้จะ<strong>ลบข้อมูลธุรกรรมทั้งหมด</strong>ในปีงบประมาณ <strong id="clearFyLabel"></strong> และ<strong>ไม่สามารถกู้คืนได้</strong>
+                    </div>
+                    <p>พิมพ์ชื่องวด <strong id="clearFyLabelHint" class="text-danger"></strong> เพื่อยืนยัน:</p>
+                    <input type="text" name="confirm" id="clearConfirmInput" class="form-control" placeholder="พิมพ์ชื่องวดที่นี่" autocomplete="off">
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">ยกเลิก</button>
+                    <button type="submit" id="clearSubmitBtn" class="btn btn-danger" disabled>🗑️ ล้างธุรกรรมทั้งหมด</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<script>
+document.getElementById('clearModal').addEventListener('show.bs.modal', function (e) {
+    const btn = e.relatedTarget;
+    const label = btn.dataset.fyLabel;
+    const url = btn.dataset.clearUrl;
+    document.getElementById('clearFyLabel').textContent = label;
+    document.getElementById('clearFyLabelHint').textContent = label;
+    document.getElementById('clearForm').action = url;
+    document.getElementById('clearConfirmInput').value = '';
+    document.getElementById('clearSubmitBtn').disabled = true;
+});
+document.getElementById('clearConfirmInput').addEventListener('input', function () {
+    const label = document.getElementById('clearFyLabelHint').textContent;
+    document.getElementById('clearSubmitBtn').disabled = (this.value.trim() !== label);
+});
+
+const resetTenantConfirmInput = document.getElementById('resetTenantConfirmInput');
+if (resetTenantConfirmInput) {
+    resetTenantConfirmInput.addEventListener('input', function () {
+        const slug = document.getElementById('resetTenantSlugHint').textContent.trim();
+        document.getElementById('resetTenantSubmitBtn').disabled = (this.value.trim() !== slug);
+    });
+    document.getElementById('resetTenantModal')?.addEventListener('show.bs.modal', function () {
+        resetTenantConfirmInput.value = '';
+        document.getElementById('resetTenantSubmitBtn').disabled = true;
+    });
+}
+</script>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,177 @@
+{% extends 'accounting/base.html' %}
+{% load accounting_extras %}
+
+{% block content %}
+<div class="d-flex justify-content-between align-items-start mb-3 flex-wrap gap-2">
+    <div>
+        <h1 class="mb-1">🧾 รายงานภาษีซื้อ-ภาษีขาย</h1>
+        <div class="text-muted small">
+            งวด {{ tax_month_label }} ({{ tax_period_start|date:"d/m/Y" }} - {{ tax_period_end|date:"d/m/Y" }})
+        </div>
+    </div>
+    <div class="d-flex gap-2 align-items-end flex-wrap">
+        <form method="get" class="d-flex gap-2 align-items-end">
+            <div>
+                <label for="taxMonthInput" class="form-label small mb-1">เลือกเดือน</label>
+                <input type="month" id="taxMonthInput" name="tax_month" class="form-control form-control-sm" value="{{ tax_month_value }}">
+            </div>
+            <button type="submit" class="btn btn-primary btn-sm">แสดงรายงาน</button>
+        </form>
+        <a class="btn btn-outline-primary btn-sm" href="{% tenant_url 'accounting:export_monthly_vat_excel' %}?month={{ tax_month_value }}">Export Excel</a>
+        <div class="btn-group">
+            <a class="btn btn-success btn-sm" href="{% tenant_url 'accounting:export_rd_prep_vat_summary_txt' %}?month={{ tax_month_value }}" title="ไฟล์สรุป ภ.พ.30 สำหรับนำเข้า RD Prep">ดาวน์โหลด RD Prep</a>
+            <button type="button" class="btn btn-success btn-sm dropdown-toggle dropdown-toggle-split" data-bs-toggle="dropdown" aria-expanded="false">
+                <span class="visually-hidden">ตัวเลือกไฟล์ RD Prep</span>
+            </button>
+            <ul class="dropdown-menu dropdown-menu-end">
+                <li><a class="dropdown-item" href="{% tenant_url 'accounting:export_rd_prep_vat_summary_txt' %}?month={{ tax_month_value }}">vat_summary_rd_prep.txt</a></li>
+                <li><a class="dropdown-item" href="{% tenant_url 'accounting:export_rd_prep_vat_zip' %}?month={{ tax_month_value }}">ดาวน์โหลดทั้งหมด (ZIP)</a></li>
+                <li><hr class="dropdown-divider"></li>
+                <li><h6 class="dropdown-header">ภาษีขาย (ใบแนบ)</h6></li>
+                <li><a class="dropdown-item" href="{% tenant_url 'accounting:export_rd_prep_sales_vat_txt' %}?month={{ tax_month_value }}">ไฟล์ .txt (|)</a></li>
+                <li><a class="dropdown-item" href="{% tenant_url 'accounting:export_rd_prep_sales_vat_csv' %}?month={{ tax_month_value }}">ไฟล์ .csv</a></li>
+                <li><hr class="dropdown-divider"></li>
+                <li><h6 class="dropdown-header">ภาษีซื้อ (ใบแนบ)</h6></li>
+                <li><a class="dropdown-item" href="{% tenant_url 'accounting:export_rd_prep_purchase_vat_txt' %}?month={{ tax_month_value }}">ไฟล์ .txt (|)</a></li>
+                <li><a class="dropdown-item" href="{% tenant_url 'accounting:export_rd_prep_purchase_vat_csv' %}?month={{ tax_month_value }}">ไฟล์ .csv</a></li>
+            </ul>
+        </div>
+        <a class="btn btn-outline-danger btn-sm" href="{% tenant_url 'accounting:export_monthly_sales_vat_pdf' %}?month={{ tax_month_value }}">พิมพ์รายงานภาษีขาย</a>
+        <a class="btn btn-outline-danger btn-sm" href="{% tenant_url 'accounting:export_monthly_purchase_vat_pdf' %}?month={{ tax_month_value }}">พิมพ์รายงานภาษีซื้อ</a>
+    </div>
+</div>
+
+<div class="panel p-3">
+    <ul class="nav nav-pills mb-3" id="vatReportTabs" role="tablist">
+        <li class="nav-item" role="presentation">
+            <button class="nav-link active" id="vat-report-data-tab" data-bs-toggle="tab" data-bs-target="#vat-report-data-pane" type="button" role="tab" aria-controls="vat-report-data-pane" aria-selected="true">รายการภาษี</button>
+        </li>
+        <li class="nav-item" role="presentation">
+            <button class="nav-link" id="vat-pdf-layout-tab" data-bs-toggle="tab" data-bs-target="#vat-pdf-layout-pane" type="button" role="tab" aria-controls="vat-pdf-layout-pane" aria-selected="false">ปรับตำแหน่งแบบฟอร์ม PDF</button>
+        </li>
+    </ul>
+
+    <div class="tab-content" id="vatReportTabsContent">
+        <div class="tab-pane fade show active" id="vat-report-data-pane" role="tabpanel" aria-labelledby="vat-report-data-tab" tabindex="0">
+            <div class="alert alert-light border small mb-3">
+                ไฟล์ <strong>vat_summary_rd_prep.txt</strong> ใช้ชื่อคอลัมน์ตามแบบ ภ.พ.30
+                (ยอดขายในเดือนนี้, ยอดขายที่ต้องเสียภาษี, ภาษีขายเดือนนี้, ยอดซื้อ, ภาษีซื้อเดือนนี้)
+                สาขาสำนักงานใหญ่ใช้ <code>00000</code> — ตั้งเลขผู้เสียภาษี 13 หลักใน
+                <a href="{% tenant_url 'accounting:company_settings' %}">ตั้งค่าบริษัท</a> ก่อนดาวน์โหลด
+            </div>
+
+            <div class="row g-3 mb-3">
+                <div class="col-md-4">
+                    <div class="border rounded p-3 bg-light h-100">
+                        <div class="text-muted small">ภาษีขาย</div>
+                        <div class="fs-5 fw-bold">{{ sales_vat_total|currency }}</div>
+                        <div class="small text-muted">มูลค่าสินค้าหรือบริการ {{ sales_taxable_total|currency }}</div>
+                    </div>
+                </div>
+                <div class="col-md-4">
+                    <div class="border rounded p-3 bg-light h-100">
+                        <div class="text-muted small">ภาษีซื้อ</div>
+                        <div class="fs-5 fw-bold">{{ purchase_vat_total|currency }}</div>
+                        <div class="small text-muted">มูลค่าสินค้าหรือบริการ {{ purchase_taxable_total|currency }}</div>
+                    </div>
+                </div>
+                <div class="col-md-4">
+                    <div class="border rounded p-3 h-100 {% if net_vat_is_payable %}bg-warning-subtle{% else %}bg-success-subtle{% endif %}">
+                        <div class="text-muted small">VAT สุทธิ</div>
+                        <div class="fs-5 fw-bold">{{ net_vat_payable|currency }}</div>
+                        <div class="small text-muted">{% if net_vat_is_payable %}ยอดที่ต้องชำระ{% else %}ยอดภาษีซื้อเกิน/ขอคืน{% endif %}</div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="table-responsive mb-4">
+                <table class="table table-striped table-sm align-middle">
+                    <thead>
+                        <tr><th colspan="8">ภาษีขาย</th></tr>
+                        <tr><th>วันที่</th><th>เลขที่เอกสาร</th><th>ลูกค้า</th><th>เลขผู้เสียภาษี</th><th class="text-end">มูลค่าสินค้าหรือบริการ</th><th class="text-end">ภาษีขาย</th><th class="text-end">จำนวนเงินรวม</th><th>สถานะ</th></tr>
+                    </thead>
+                    <tbody>
+                        {% for row in sales_vat_rows %}
+                        <tr>
+                            <td>{{ row.date|date:"d/m/Y" }}</td>
+                            <td>{{ row.doc_no }}</td>
+                            <td>{{ row.party_name }}</td>
+                            <td>{{ row.tax_id|default:"-" }}</td>
+                            <td class="text-end">{{ row.taxable_amount|currency }}</td>
+                            <td class="text-end">{{ row.vat|currency }}</td>
+                            <td class="text-end">{{ row.total|currency }}</td>
+                            <td>{{ row.status }}</td>
+                        </tr>
+                        {% empty %}
+                        <tr><td colspan="8" class="text-center text-muted">ไม่พบรายการภาษีขายในเดือนนี้</td></tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+
+            <div class="table-responsive">
+                <table class="table table-striped table-sm align-middle">
+                    <thead>
+                        <tr><th colspan="8">ภาษีซื้อ</th></tr>
+                        <tr><th>วันที่</th><th>เลขที่เอกสาร</th><th>ผู้จำหน่าย</th><th>เลขผู้เสียภาษี</th><th class="text-end">มูลค่าสินค้าหรือบริการ</th><th class="text-end">ภาษีซื้อ</th><th class="text-end">จำนวนเงินรวม</th><th>สถานะ</th></tr>
+                    </thead>
+                    <tbody>
+                        {% for row in purchase_vat_rows %}
+                        <tr>
+                            <td>{{ row.date|date:"d/m/Y" }}</td>
+                            <td>{{ row.doc_no }}</td>
+                            <td>{{ row.party_name }}</td>
+                            <td>{{ row.tax_id|default:"-" }}</td>
+                            <td class="text-end">{{ row.taxable_amount|currency }}</td>
+                            <td class="text-end">{{ row.vat|currency }}</td>
+                            <td class="text-end">{{ row.total|currency }}</td>
+                            <td>{{ row.status }}</td>
+                        </tr>
+                        {% empty %}
+                        <tr><td colspan="8" class="text-center text-muted">ไม่พบรายการภาษีซื้อในเดือนนี้</td></tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <div class="tab-pane fade" id="vat-pdf-layout-pane" role="tabpanel" aria-labelledby="vat-pdf-layout-tab" tabindex="0">
+            <div class="alert alert-info small">
+                ปรับตำแหน่งเป็นหน่วย point ของ PDF: ค่า <strong>X</strong> เพิ่ม = ขยับไปทางขวา, ค่า <strong>Y</strong> เพิ่ม = ขยับขึ้นด้านบน
+            </div>
+            <form method="post">
+                {% csrf_token %}
+                <input type="hidden" name="tax_month" value="{{ tax_month_value }}">
+                <div class="row g-3">
+                    {% for layout_form in vat_layout_forms %}
+                    <div class="col-xl-6">
+                        <div class="border rounded p-3 h-100">
+                            <h5 class="mb-3">{{ layout_form.title }}</h5>
+                            {% for layout_section in layout_form.sections %}
+                            <div class="mb-3">
+                                <div class="fw-semibold mb-2">{{ layout_section.title }}</div>
+                                <div class="row g-2">
+                                    {% for field in layout_section.fields %}
+                                        {% for input in field.inputs %}
+                                        <div class="col-md-4">
+                                            <label class="form-label small mb-1">{{ field.label }}{% if field.inputs|length > 1 %} - {{ input.label }}{% endif %}</label>
+                                            <input type="number" step="0.1" name="{{ input.name }}" value="{{ input.value }}" class="form-control form-control-sm">
+                                        </div>
+                                        {% endfor %}
+                                    {% endfor %}
+                                </div>
+                            </div>
+                            {% endfor %}
+                        </div>
+                    </div>
+                    {% endfor %}
+                </div>
+                <div class="d-flex gap-2 mt-3">
+                    <button type="submit" name="action" value="save_vat_pdf_layout" class="btn btn-primary btn-sm">บันทึกตำแหน่ง</button>
+                    <button type="submit" name="action" value="reset_vat_pdf_layout" class="btn btn-outline-secondary btn-sm">คืนค่าเริ่มต้น</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+{% endblock %}

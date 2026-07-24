@@ -1,0 +1,604 @@
+{% extends 'accounting/base.html' %}
+{% load accounting_extras %}
+
+{% block extra_head %}
+<link rel="stylesheet" href="https://cdn.datatables.net/1.13.7/css/dataTables.bootstrap5.min.css">
+{% endblock %}
+
+{% block content %}
+<div id="inventory-page-state" data-show-moves="{{ show_moves_modal|yesno:'1,0' }}"></div>
+<h1>📦 ระบบสต็อคสินค้า</h1>
+<div class="card panel p-4">
+    <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+        <h3 class="mb-0">รายการสินค้า</h3>
+        <div class="d-flex flex-wrap gap-2">
+            <button type="button" class="btn btn-outline-primary" data-bs-toggle="modal" data-bs-target="#importProductsModal">⬆️ Import Excel</button>
+            <a href="{% tenant_url 'accounting:export_products_excel' %}" class="btn btn-outline-dark">📤 Export Excel</a>
+            <button type="button" class="btn btn-outline-primary" data-bs-toggle="modal" data-bs-target="#addProductModal">เพิ่มสินค้า/บริการ</button>
+            <button type="button" class="btn btn-outline-warning" data-bs-toggle="modal" data-bs-target="#adjustStockModal">ปรับสต็อค</button>
+            <button type="button" class="btn btn-outline-secondary" id="viewSelectedMovesBtn" disabled>ดูความเคลื่อนไหวที่เลือก</button>
+            <a href="?show_moves=1" class="btn btn-outline-secondary">ดูความเคลื่อนไหวทั้งหมด</a>
+        </div>
+    </div>
+    <div class="small text-muted mb-2" id="selectedProductsHint">เลือกสินค้าด้านหน้าแล้วกด "ดูความเคลื่อนไหวที่เลือก"</div>
+    <div class="table-responsive">
+        <table id="inventoryTable" class="table table-striped table-hover align-middle mb-0">
+            <thead><tr>
+                <th class="text-center" style="width:42px;">
+                    <input type="checkbox" class="form-check-input" id="selectAllProducts" title="เลือกทั้งหมด">
+                </th>
+                <th>รหัส</th><th>ชื่อสินค้า</th><th>หน่วย</th><th>ต้นทุน</th><th>ขาย</th><th>คงเหลือ</th><th>สถานะ</th><th class="text-center">จัดการ</th>
+            </tr></thead>
+            <tbody>
+            {% for product in products %}
+                <tr>
+                    <td class="text-center">
+                        <input type="checkbox" class="form-check-input product-select-cb"
+                               value="{{ product.id }}"
+                               data-code="{{ product.code }}"
+                               data-name="{{ product.name }}"
+                               {% if product.id in selected_product_ids %}checked{% endif %}>
+                    </td>
+                    <td>{{ product.code }}</td>
+                    <td>{{ product.name }}</td>
+                    <td>{{ product.unit }}</td>
+                    <td>{{ product.cost|currency }}</td>
+                    <td>{{ product.price|currency }}</td>
+                    <td>{{ product.qty }}</td>
+                    <td>
+                        {% if product.qty <= product.min_qty %}
+                            <span class="badge text-bg-danger">ต่ำกว่าขั้นต่ำ</span>
+                        {% else %}
+                            <span class="badge text-bg-success">ปกติ</span>
+                        {% endif %}
+                    </td>
+                    <td class="text-center">
+                        <div class="d-flex gap-1 justify-content-center">
+                            <button type="button" class="btn btn-sm btn-outline-primary"
+                                data-bs-toggle="modal" data-bs-target="#editProductModal"
+                                data-id="{{ product.id }}"
+                                data-code="{{ product.code }}"
+                                data-name="{{ product.name }}"
+                                data-unit="{{ product.unit }}"
+                                data-cost="{{ product.cost }}"
+                                data-price="{{ product.price }}"
+                                data-minqty="{{ product.min_qty }}"
+                                data-description="{{ product.description }}"
+                                data-storage="{{ product.storage_location }}"
+                                data-barcode="{{ product.barcode }}"
+                                data-image="{% if product.image %}{{ product.image.url }}{% endif %}"
+                                data-ptype="{{ product.product_type }}">✏️ แก้ไข</button>
+                            <a href="{% tenant_url 'accounting:purchases' %}?open_purchase=1&product_id={{ product.id }}"
+                               class="btn btn-sm btn-outline-success">🛒 สั่งซื้อ</a>
+                            <button type="button" class="btn btn-sm btn-outline-danger"
+                                data-bs-toggle="modal" data-bs-target="#deleteProductModal"
+                                data-id="{{ product.id }}"
+                                data-code="{{ product.code }}"
+                                data-url="{% tenant_url 'accounting:delete_product' product.id %}">🗑️</button>
+                        </div>
+                    </td>
+                </tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<div class="modal fade" id="importProductsModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header bg-primary text-white">
+                <h5 class="modal-title">Import รายการสินค้า จาก Excel</h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+            </div>
+            <form method="post" enctype="multipart/form-data" data-loading-message="กำลังนำเข้ารายการสินค้า...">
+                {% csrf_token %}
+                <input type="hidden" name="action" value="import_products">
+                <div class="modal-body">
+                    <div class="alert alert-info small">
+                        ใช้ไฟล์ .xlsx ที่มีชีต <strong>Products</strong>
+                        โดยใช้คอลัมน์ <strong>code, name, product_type, unit, cost, price, qty, min_qty, description, storage_location, barcode, is_active</strong>
+                        หาก code ซ้ำกับข้อมูลเดิม ระบบจะอัปเดตรายการนั้น
+                    </div>
+                    <div class="alert alert-warning small">
+                        การ import จะตั้งค่าจำนวนคงเหลือในข้อมูลสินค้าโดยตรง แต่จะไม่สร้างรายการความเคลื่อนไหวสินค้าและไม่สร้าง journal อัตโนมัติ
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label fw-semibold">เลือกไฟล์ Excel (.xlsx)</label>
+                        <input type="file" name="product_file" class="form-control"
+                               accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" required>
+                    </div>
+                    <div class="small text-muted">
+                        สามารถดาวน์โหลดไฟล์จากปุ่ม Export Excel เพื่อใช้เป็น template แล้วแก้ไขข้อมูลก่อนนำกลับเข้าได้
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">ยกเลิก</button>
+                    <button type="submit" class="btn btn-primary">นำเข้า</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- Edit Product Modal -->
+<div class="modal fade" id="editProductModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header" style="background:linear-gradient(135deg,#f0fdf4,#dcfce7);border-bottom:2px solid #16a34a;">
+                <h5 class="modal-title">✏️ แก้ไขสินค้า — <span id="editProductCode" class="fw-bold text-success"></span></h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <form method="post" id="editProductForm" enctype="multipart/form-data">
+                    {% csrf_token %}
+                    <input type="hidden" name="action" value="edit_product">
+                    <input type="hidden" name="product_id" id="editProductId">
+                    <p class="text-muted small fw-semibold mb-2">📋 ข้อมูลพื้นฐาน</p>
+                    <div class="row g-3 mb-3">
+                        <div class="col-md-4">
+                            <label class="form-label fw-semibold">ประเภท</label>
+                            <select name="product_type" id="editProductType" class="form-select">
+                                <option value="product">สินค้า</option>
+                                <option value="service">บริการ</option>
+                            </select>
+                        </div>
+                        <div class="col-md-8">
+                            <label class="form-label fw-semibold">ชื่อสินค้า/บริการ</label>
+                            <input type="text" name="name" id="editProductName" class="form-control" required>
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label fw-semibold">หน่วย</label>
+                            <input type="text" name="unit" id="editProductUnit" class="form-control">
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label fw-semibold">ต้นทุน (บาท)</label>
+                            <input type="number" step="0.01" name="cost" id="editProductCost" class="form-control">
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label fw-semibold">ราคาขาย (บาท)</label>
+                            <input type="number" step="0.01" name="price" id="editProductPrice" class="form-control">
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label fw-semibold">ขั้นต่ำสต็อค</label>
+                            <input type="number" step="0.01" name="min_qty" id="editProductMinQty" class="form-control">
+                        </div>
+                    </div>
+                    <hr>
+                    <p class="text-muted small fw-semibold mb-2">📦 ข้อมูลเพิ่มเติม</p>
+                    <div class="row g-3">
+                        <div class="col-md-6">
+                            <label class="form-label fw-semibold">สถานที่เก็บ</label>
+                            <input type="text" name="storage_location" id="editProductStorage" class="form-control" placeholder="เช่น ชั้น A-2">
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label fw-semibold">รหัส Barcode</label>
+                            <input type="text" name="barcode" id="editProductBarcode" class="form-control" placeholder="Barcode">
+                        </div>
+                        <div class="col-12">
+                            <label class="form-label fw-semibold">รายละเอียดสินค้า</label>
+                            <textarea name="description" id="editProductDescription" class="form-control" rows="2" placeholder="รายละเอียด (ถ้ามี)"></textarea>
+                        </div>
+                        <div class="col-12">
+                            <label class="form-label fw-semibold">รูปภาพสินค้า</label>
+                            <div id="editCurrentImage" class="mb-2 d-none">
+                                <img id="editCurrentImagePreview" src="" class="img-thumbnail" style="max-height:100px;">
+                                <div class="form-text">รูปภาพปัจจุบัน — อัปโหลดใหม่เพื่อแทนที่</div>
+                            </div>
+                            <input type="file" name="image" class="form-control" accept="image/*">
+                        </div>
+                    </div>
+                </form>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">ยกเลิก</button>
+                <button type="submit" form="editProductForm" class="btn btn-success px-4">💾 บันทึก</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Quick Purchase Order Modal -->
+<div class="modal fade" id="quickOrderModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title">🛒 สั่งซื้อ — <span id="orderProductName"></span></h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <form method="post" action="{% tenant_url 'accounting:purchases' %}">
+                {% csrf_token %}
+                <input type="hidden" name="action" value="create_purchase">
+                <input type="hidden" name="product_id" id="orderProductId">
+                <div class="modal-body">
+                    <div class="row g-3">
+                        <div class="col-md-12">
+                            <label class="form-label">ผู้จำหน่าย</label>
+                            <select name="supplier_id" class="form-select" required>
+                                <option value="">-- เลือกผู้จำหน่าย --</option>
+                                {% for s in suppliers %}<option value="{{ s.id }}">{{ s.name }}</option>{% endfor %}
+                            </select>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label">วันที่สั่งซื้อ</label>
+                            <input type="date" name="pdate" class="form-control" value="{% now 'Y-m-d' %}" required>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label">วันครบกำหนด</label>
+                            <input type="date" name="due_date" class="form-control" value="{% now 'Y-m-d' %}" required>
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label">จำนวน</label>
+                            <input type="number" step="0.01" name="qty" class="form-control" value="1" required>
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label">ต้นทุน/หน่วย</label>
+                            <input type="number" step="0.01" name="cost" id="orderProductCost" class="form-control" required>
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label">VAT</label>
+                            <div class="form-check mt-2">
+                                <input class="form-check-input" type="checkbox" name="use_vat" id="orderUseVat">
+                                <label class="form-check-label" for="orderUseVat">รวม VAT 7%</label>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">ยกเลิก</button>
+                    <button type="submit" class="btn btn-success">สร้างใบสั่งซื้อ</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- Delete Product Modal -->
+<div class="modal fade" id="deleteProductModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title text-danger">🗑️ ยืนยันการลบ</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <p>ต้องการลบสินค้า <strong id="deleteProductCode"></strong> ใช่หรือไม่?</p>
+                <p class="text-muted small">สินค้าจะถูกซ่อน ข้อมูลการซื้อ/ขายที่เกี่ยวข้องยังคงอยู่</p>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">ยกเลิก</button>
+                <form id="deleteProductForm" method="post">
+                    {% csrf_token %}
+                    <button type="submit" class="btn btn-danger">ยืนยันลบ</button>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="modal fade" id="addProductModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header" style="background:linear-gradient(135deg,#eff6ff,#dbeafe);border-bottom:2px solid #0d6efd;">
+                <h5 class="modal-title">➕ เพิ่มสินค้าใหม่</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <form method="post" id="inventory-add-product-form" enctype="multipart/form-data">
+                    {% csrf_token %}
+                    <input type="hidden" name="action" value="create_product">
+                    <p class="text-muted small fw-semibold mb-2">📋 ข้อมูลพื้นฐาน</p>
+                    <div class="row g-3 mb-3">
+                        <div class="col-md-4">
+                            <label class="form-label fw-semibold">ประเภท</label>
+                            {{ product_form.product_type }}
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label fw-semibold">รหัสสินค้า <span class="text-danger">*</span></label>
+                            {{ product_form.code }}
+                            {% if product_form.code.errors %}<div class="text-danger small mt-1">{{ product_form.code.errors }}</div>{% endif %}
+                        </div>
+                        <div class="col-md-8">
+                            <label class="form-label fw-semibold">ชื่อสินค้า <span class="text-danger">*</span></label>
+                            {{ product_form.name }}
+                            {% if product_form.name.errors %}<div class="text-danger small mt-1">{{ product_form.name.errors }}</div>{% endif %}
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label fw-semibold">หน่วย</label>
+                            {{ product_form.unit }}
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label fw-semibold">ต้นทุน (บาท)</label>
+                            {{ product_form.cost }}
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label fw-semibold">ราคาขาย (บาท)</label>
+                            {{ product_form.price }}
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label fw-semibold">ขั้นต่ำสต็อค</label>
+                            {{ product_form.min_qty }}
+                        </div>
+                    </div>
+                    <hr>
+                    <p class="text-muted small fw-semibold mb-2">📦 ข้อมูลเพิ่มเติม</p>
+                    <div class="row g-3">
+                        <div class="col-md-6">
+                            <label class="form-label fw-semibold">สถานที่เก็บ</label>
+                            {{ product_form.storage_location }}
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label fw-semibold">รหัส Barcode</label>
+                            {{ product_form.barcode }}
+                        </div>
+                        <div class="col-12">
+                            <label class="form-label fw-semibold">รายละเอียดสินค้า</label>
+                            {{ product_form.description }}
+                        </div>
+                        <div class="col-12">
+                            <label class="form-label fw-semibold">รูปภาพสินค้า</label>
+                            {{ product_form.image }}
+                            <div class="form-text">รองรับ JPG, PNG, GIF ขนาดไม่เกิน 5MB</div>
+                        </div>
+                    </div>
+                </form>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">ยกเลิก</button>
+                <button type="submit" class="btn btn-primary px-4" form="inventory-add-product-form">➕ เพิ่มสินค้า/บริการ</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="modal fade" id="adjustStockModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title">ปรับสต็อค</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <form method="post" id="inventory-adjust-stock-form">
+                    {% csrf_token %}
+                    <input type="hidden" name="action" value="adjust_stock">
+                    {{ adjustment_form.as_p }}
+                </form>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">ยกเลิก</button>
+                <button type="submit" class="btn btn-warning" form="inventory-adjust-stock-form">ปรับสต็อค</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="modal fade" id="stockMovesModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-xl modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header">
+                <div>
+                    <h5 class="modal-title mb-0">ความเคลื่อนไหวสินค้า</h5>
+                    {% if selected_move_products %}
+                    <div class="small text-muted mt-1">
+                        แสดงเฉพาะ:
+                        {% for product in selected_move_products %}
+                            <span class="badge bg-primary-subtle text-primary-emphasis border">{{ product.code }} — {{ product.name }}</span>
+                        {% endfor %}
+                    </div>
+                    {% else %}
+                    <div class="small text-muted mt-1">แสดงทุกสินค้า (ล่าสุด {{ moves_limit }} รายการ)</div>
+                    {% endif %}
+                    {% if moves_date_filter == 'month' and move_month %}
+                    <div class="small text-muted">ช่วงเดือน: {{ move_month }}</div>
+                    {% elif moves_date_filter == 'custom' %}
+                    {% if moves_start_date or moves_end_date %}
+                    <div class="small text-muted">ช่วงวันที่: {{ moves_start_date|default:'—' }} ถึง {{ moves_end_date|default:'—' }}</div>
+                    {% endif %}
+                    {% endif %}
+                </div>
+                <a href="{% tenant_url 'accounting:inventory' %}" class="btn-close"></a>
+            </div>
+            <div class="modal-body">
+                <form method="get" class="row g-2 align-items-end mb-3" id="stockMovesFilterForm">
+                    <input type="hidden" name="show_moves" value="1">
+                    {% for pid in selected_product_ids %}
+                    <input type="hidden" name="product_id" value="{{ pid }}">
+                    {% endfor %}
+                    <div class="col-md-3">
+                        <label class="form-label small mb-1">กรองตาม</label>
+                        <select name="moves_date_filter" class="form-select form-select-sm" id="movesDateFilter">
+                            <option value="all" {% if moves_date_filter == 'all' %}selected{% endif %}>ทั้งหมด</option>
+                            <option value="month" {% if moves_date_filter == 'month' %}selected{% endif %}>รายเดือน</option>
+                            <option value="custom" {% if moves_date_filter == 'custom' %}selected{% endif %}>ช่วงวันที่</option>
+                        </select>
+                    </div>
+                    <div class="col-md-3" id="moveMonthWrap">
+                        <label class="form-label small mb-1">เดือน</label>
+                        <input type="month" name="move_month" class="form-control form-control-sm" id="moveMonthInput"
+                               value="{% if move_month %}{{ move_month }}{% else %}{% now 'Y-m' %}{% endif %}">
+                    </div>
+                    <div class="col-md-3" id="moveStartWrap">
+                        <label class="form-label small mb-1">ตั้งแต่วันที่</label>
+                        <input type="date" name="moves_start_date" class="form-control form-control-sm" id="moveStartInput"
+                               value="{{ moves_start_date }}">
+                    </div>
+                    <div class="col-md-3" id="moveEndWrap">
+                        <label class="form-label small mb-1">ถึงวันที่</label>
+                        <input type="date" name="moves_end_date" class="form-control form-control-sm" id="moveEndInput"
+                               value="{{ moves_end_date }}">
+                    </div>
+                    <div class="col-12 d-flex gap-2 flex-wrap">
+                        <button type="submit" class="btn btn-sm btn-primary">กรอง</button>
+                        <a href="{% tenant_url 'accounting:inventory' %}?show_moves=1{% for pid in selected_product_ids %}&product_id={{ pid }}{% endfor %}"
+                           class="btn btn-sm btn-outline-secondary">ล้างตัวกรองวันที่</a>
+                        {% if moves_export_query_string %}
+                        <a href="{% tenant_url 'accounting:export_stock_moves_excel' %}?{{ moves_export_query_string }}" class="btn btn-sm btn-outline-success ms-auto">Export Excel</a>
+                        {% else %}
+                        <a href="{% tenant_url 'accounting:export_stock_moves_excel' %}" class="btn btn-sm btn-outline-success ms-auto">Export Excel</a>
+                        {% endif %}
+                    </div>
+                </form>
+                <div class="table-responsive">
+                    <table class="table table-striped table-hover align-middle mb-0">
+                        <thead><tr><th>วันที่</th><th>สินค้า</th><th>ประเภท</th><th>จำนวน</th><th>ต้นทุน</th><th>อ้างอิง</th><th>หมายเหตุ</th></tr></thead>
+                        <tbody>
+                        {% for move in moves %}
+                            <tr>
+                                <td>{{ move.sdate }}</td>
+                                <td>{{ move.product.code }} — {{ move.product.name }}</td>
+                                <td>{{ move.get_move_type_display }}</td>
+                                <td>{{ move.qty }}</td>
+                                <td>{{ move.cost|currency }}</td>
+                                <td>{{ move.ref_type }} {{ move.ref_id }}</td>
+                                <td>{{ move.note }}</td>
+                            </tr>
+                        {% empty %}
+                            <tr><td colspan="7" class="text-center text-muted">
+                                {% if selected_move_products or moves_date_filter != 'all' %}
+                                ไม่พบความเคลื่อนไหวตามเงื่อนไขที่เลือก
+                                {% else %}
+                                ยังไม่มีความเคลื่อนไหว
+                                {% endif %}
+                            </td></tr>
+                        {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+    document.addEventListener('DOMContentLoaded', function () {
+        const inventoryPageState = document.getElementById('inventory-page-state');
+        const addProductModalElement = document.getElementById('addProductModal');
+        const adjustStockModalElement = document.getElementById('adjustStockModal');
+        const stockMovesModalElement = document.getElementById('stockMovesModal');
+
+        if (addProductModalElement && addProductModalElement.querySelector('.errorlist')) {
+            new bootstrap.Modal(addProductModalElement).show();
+        }
+
+        if (adjustStockModalElement && adjustStockModalElement.querySelector('.errorlist')) {
+            new bootstrap.Modal(adjustStockModalElement).show();
+        }
+
+        if (stockMovesModalElement && inventoryPageState && inventoryPageState.dataset.showMoves === '1') {
+            new bootstrap.Modal(stockMovesModalElement).show();
+        }
+
+        function syncMovesDateFilterFields() {
+            const mode = document.getElementById('movesDateFilter')?.value || 'all';
+            const monthWrap = document.getElementById('moveMonthWrap');
+            const startWrap = document.getElementById('moveStartWrap');
+            const endWrap = document.getElementById('moveEndWrap');
+            if (!monthWrap || !startWrap || !endWrap) return;
+            monthWrap.style.display = mode === 'month' ? '' : 'none';
+            startWrap.style.display = mode === 'custom' ? '' : 'none';
+            endWrap.style.display = mode === 'custom' ? '' : 'none';
+        }
+        document.getElementById('movesDateFilter')?.addEventListener('change', syncMovesDateFilterFields);
+        syncMovesDateFilterFields();
+
+        document.getElementById('editProductModal').addEventListener('show.bs.modal', function (e) {
+            const btn = e.relatedTarget;
+            document.getElementById('editProductCode').textContent        = btn.dataset.code;
+            document.getElementById('editProductId').value                = btn.dataset.id;
+            document.getElementById('editProductName').value              = btn.dataset.name;
+            document.getElementById('editProductUnit').value              = btn.dataset.unit;
+            document.getElementById('editProductCost').value              = btn.dataset.cost;
+            document.getElementById('editProductPrice').value             = btn.dataset.price;
+            document.getElementById('editProductMinQty').value            = btn.dataset.minqty;
+            document.getElementById('editProductType').value              = btn.dataset.ptype || 'product';
+            document.getElementById('editProductDescription').value       = btn.dataset.description || '';
+            document.getElementById('editProductStorage').value           = btn.dataset.storage || '';
+            document.getElementById('editProductBarcode').value           = btn.dataset.barcode || '';
+            const imgUrl = btn.dataset.image;
+            const imgWrap = document.getElementById('editCurrentImage');
+            const imgEl = document.getElementById('editCurrentImagePreview');
+            if (imgUrl) { imgEl.src = imgUrl; imgWrap.classList.remove('d-none'); }
+            else { imgWrap.classList.add('d-none'); imgEl.src = ''; }
+        });
+
+        document.getElementById('quickOrderModal').addEventListener('show.bs.modal', function (e) {
+            const btn = e.relatedTarget;
+            document.getElementById('orderProductName').textContent = btn.dataset.code + ' — ' + btn.dataset.name;
+            document.getElementById('orderProductId').value   = btn.dataset.id;
+            document.getElementById('orderProductCost').value = btn.dataset.cost;
+        });
+
+        document.getElementById('deleteProductModal').addEventListener('show.bs.modal', function (e) {
+            const btn = e.relatedTarget;
+            document.getElementById('deleteProductCode').textContent = btn.dataset.code;
+            document.getElementById('deleteProductForm').action = btn.dataset.url;
+        });
+
+        const selectAllProducts = document.getElementById('selectAllProducts');
+        const productSelectCheckboxes = () => Array.from(document.querySelectorAll('.product-select-cb'));
+        const viewSelectedMovesBtn = document.getElementById('viewSelectedMovesBtn');
+        const selectedProductsHint = document.getElementById('selectedProductsHint');
+
+        function updateProductSelectionState() {
+            const checked = productSelectCheckboxes().filter(cb => cb.checked);
+            const total = productSelectCheckboxes().length;
+            if (viewSelectedMovesBtn) {
+                viewSelectedMovesBtn.disabled = checked.length === 0;
+            }
+            if (selectedProductsHint) {
+                selectedProductsHint.textContent = checked.length
+                    ? `เลือกแล้ว ${checked.length} รายการ — กด "ดูความเคลื่อนไหวที่เลือก"`
+                    : 'เลือกสินค้าด้านหน้าแล้วกด "ดูความเคลื่อนไหวที่เลือก"';
+            }
+            if (selectAllProducts) {
+                selectAllProducts.checked = total > 0 && checked.length === total;
+                selectAllProducts.indeterminate = checked.length > 0 && checked.length < total;
+            }
+        }
+
+        selectAllProducts?.addEventListener('change', function () {
+            productSelectCheckboxes().forEach(cb => { cb.checked = selectAllProducts.checked; });
+            updateProductSelectionState();
+        });
+
+        productSelectCheckboxes().forEach(cb => {
+            cb.addEventListener('change', updateProductSelectionState);
+        });
+
+        viewSelectedMovesBtn?.addEventListener('click', function () {
+            const ids = productSelectCheckboxes().filter(cb => cb.checked).map(cb => cb.value);
+            if (!ids.length) return;
+            const params = new URLSearchParams();
+            params.set('show_moves', '1');
+            ids.forEach(id => params.append('product_id', id));
+            window.location.href = `${window.location.pathname}?${params.toString()}`;
+        });
+
+        updateProductSelectionState();
+    });
+</script>
+{% endblock %}
+
+{% block extra_scripts %}
+<script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+<script src="https://cdn.datatables.net/1.13.7/js/jquery.dataTables.min.js"></script>
+<script src="https://cdn.datatables.net/1.13.7/js/dataTables.bootstrap5.min.js"></script>
+<script>
+$(document).ready(function () {
+    $('#inventoryTable').DataTable({
+        order: [[1, 'asc']],
+        columnDefs: [{ orderable: false, targets: [0, 8] }],
+        language: {
+            search: 'ค้นหา:',
+            lengthMenu: 'แสดง _MENU_ รายการ',
+            info: 'แสดง _START_–_END_ จาก _TOTAL_ รายการ',
+            infoEmpty: 'ไม่มีรายการ',
+            emptyTable: 'ยังไม่มีสินค้า',
+            zeroRecords: 'ไม่พบรายการที่ค้นหา',
+            paginate: { first: 'หน้าแรก', last: 'หน้าสุดท้าย', next: '›', previous: '‹' }
+        }
+    });
+});
+</script>
+{% endblock %}

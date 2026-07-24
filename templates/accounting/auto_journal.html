@@ -1,0 +1,358 @@
+{% extends 'accounting/base.html' %}
+{% load accounting_extras %}
+{% block extra_head %}
+<link href="https://cdn.jsdelivr.net/npm/tom-select@2.3.1/dist/css/tom-select.bootstrap5.min.css" rel="stylesheet">
+{% endblock %}
+{% block content %}
+<div class="d-flex align-items-center gap-3 mb-4">
+    <h1 class="mb-0">⚡ บันทึกอัตโนมัติ</h1>
+    <span class="badge bg-warning text-dark">Quick Entry</span>
+</div>
+
+<div class="row g-4">
+    <!-- Form Card -->
+    <div class="col-lg-7">
+        <div class="card panel shadow-sm">
+            <div class="card-header d-flex align-items-center gap-2" style="background:linear-gradient(135deg,#f8f9fa,#e9ecef);border-bottom:2px solid #0d6efd;">
+                <span class="fs-5">📝</span>
+                <h5 class="mb-0">ป้อนรายการข้างเดียว</h5>
+            </div>
+            <div class="card-body p-4">
+                <form method="post" id="auto-journal-form">
+                    {% csrf_token %}
+                    {% if form.errors %}
+                    <div class="alert alert-danger alert-dismissible fade show" role="alert">
+                        กรุณาตรวจสอบข้อมูลที่กรอก
+                        <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+                    </div>
+                    {% endif %}
+                    <div class="row g-3">
+                        <div class="col-md-6">
+                            <label class="form-label fw-semibold" for="id_jdate">📅 วันที่</label>
+                            {{ form.jdate }}
+                        </div>
+                        <div class="col-md-6">
+                            <div class="d-flex justify-content-between align-items-center">
+                                <label class="form-label fw-semibold" for="id_amount">💵 จำนวนเงิน (บาท)</label>
+                                <button type="button" id="assetDepButton" class="btn btn-outline-primary btn-sm mb-2 d-none" data-bs-toggle="modal" data-bs-target="#assetDepreciationModal">
+                                    เลือกค่าเสื่อมจากสินทรัพย์
+                                </button>
+                            </div>
+                            {{ form.amount }}
+                        </div>
+                        <div class="col-md-8">
+                            <label class="form-label fw-semibold" for="id_cash_account">📒 บัญชีรายการ</label>
+                            {{ form.cash_account }}
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label fw-semibold" for="id_entry_side">↕ ด้านที่ลง</label>
+                            {{ form.entry_side }}
+                        </div>
+                        <div class="col-12">
+                            <label class="form-label fw-semibold" for="id_description">✏️ คำอธิบาย</label>
+                            {{ form.description }}
+                        </div>
+                        <div class="col-12">
+                            <label class="form-label fw-semibold" for="id_offset_account">🔄 บัญชีคู่ (ออฟเซ็ต)</label>
+                            {{ form.offset_account }}
+                        </div>
+                    </div>
+                    <hr class="my-4">
+                    <div class="d-flex justify-content-end gap-2">
+                        <a href="{% tenant_url 'accounting:auto_journal' %}" class="btn btn-outline-secondary">รีเซ็ต</a>
+                        <button type="submit" class="btn btn-primary px-5">
+                            <span>⚡ ดูตัวอย่าง &amp; ยืนยัน</span>
+                        </button>
+                    </div>
+                    {% if preview %}
+                        <input type="hidden" name="confirm" value="yes">
+                    {% endif %}
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- Info Card -->
+    <div class="col-lg-5">
+        <div class="card panel shadow-sm mb-4">
+            <div class="card-header d-flex align-items-center gap-2" style="background:linear-gradient(135deg,#fffbeb,#fef3c7);border-bottom:2px solid #f59e0b;">
+                <span class="fs-5">💡</span>
+                <h6 class="mb-0 text-warning-emphasis">วิธีใช้งาน</h6>
+            </div>
+            <div class="card-body p-3 small text-muted">
+                <ol class="mb-0 ps-3">
+                    <li class="mb-2">เลือก <strong>บัญชีรายการ</strong> และ <strong>บัญชีคู่</strong></li>
+                    <li class="mb-2">ระบบจะตั้งค่า <strong>ด้านที่ลง</strong> ตามประเภทบัญชีให้อัตโนมัติ</li>
+                    <li class="mb-2">กรอก <strong>จำนวนเงิน</strong> และ <strong>คำอธิบาย</strong></li>
+                    <li>ตรวจตัวอย่างรายการเดบิต/เครดิต แล้วกดยืนยัน</li>
+                </ol>
+            </div>
+        </div>
+        <div class="card panel shadow-sm">
+            <div class="card-header d-flex align-items-center gap-2" style="background:#f8fafc;">
+                <span>📖</span><h6 class="mb-0">ตัวอย่างกฎเดบิต/เครดิต</h6>
+            </div>
+            <div class="card-body p-3 small text-muted">
+                <ul class="mb-3 ps-3">
+                    <li class="mb-2">รายได้ทุกอย่าง เช่น ขายสินค้า บริการ ดอกเบี้ยรับ → <strong class="text-danger">เครดิตเสมอ</strong></li>
+                    <li class="mb-2">รายได้เพิ่มขึ้น → <strong class="text-danger">เครดิต</strong></li>
+                    <li class="mb-2">ค่าใช้จ่ายทุกอย่าง เช่น ไฟฟ้า น้ำ เงินเดือน ค่าเช่า → <strong class="text-primary">เดบิตเสมอ</strong></li>
+                    <li class="mb-2">สินทรัพย์รับเงินเข้า / เพิ่มขึ้น → <strong class="text-primary">เดบิต</strong></li>
+                    <li>อะไรที่จ่ายออกไปจากเงินสด/ธนาคาร → <strong class="text-danger">เครดิตเสมอ</strong></li>
+                </ul>
+                <p class="mb-3">จ่ายค่าไฟฟ้า 1,000 บาท → เงินสด/ธนาคาร <em>เครดิต</em> และค่าไฟฟ้า <em>เดบิต</em></p>
+                <div class="rounded border overflow-hidden">
+                    <div class="d-flex justify-content-between align-items-center px-3 py-2 bg-danger bg-opacity-10 border-bottom">
+                        <span class="fw-semibold text-danger">เครดิต</span>
+                        <span>เงินสด / ธนาคาร</span>
+                        <span class="fw-bold">1,000.00</span>
+                    </div>
+                    <div class="d-flex justify-content-between align-items-center px-3 py-2 bg-primary bg-opacity-10">
+                        <span class="fw-semibold text-primary">เดบิต</span>
+                        <span>ค่าไฟฟ้า / ค่าใช้จ่าย</span>
+                        <span class="fw-bold">1,000.00</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="modal fade" id="assetDepreciationModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-xl modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header bg-primary text-white">
+                <h5 class="modal-title">เลือกสินทรัพย์เพื่อลงค่าเสื่อมราคา</h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                {% if fixed_assets %}
+                <div class="table-responsive">
+                    <table class="table table-hover align-middle">
+                        <thead>
+                            <tr>
+                                <th>รหัส</th>
+                                <th>สินทรัพย์</th>
+                                <th>วันที่ซื้อ</th>
+                                <th class="text-end">ราคาซื้อ</th>
+                                <th class="text-center">อายุ</th>
+                                <th class="text-end">ค่าเสื่อม/ปี</th>
+                                <th class="text-end">ค่าเสื่อม/เดือน</th>
+                                <th class="text-end">มูลค่าคงเหลือ</th>
+                                <th class="text-end">เลือก</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                        {% for asset in fixed_assets %}
+                            <tr>
+                                <td><span class="badge bg-secondary">{{ asset.asset_code }}</span></td>
+                                <td>
+                                    <div class="fw-semibold">{{ asset.name }}</div>
+                                    <small class="text-muted">{{ asset.get_category_display }}</small>
+                                </td>
+                                <td>{{ asset.purchase_date|date:'d/m/Y' }}</td>
+                                <td class="text-end">{{ asset.purchase_price|currency }}</td>
+                                <td class="text-center">{{ asset.useful_life_years }} ปี</td>
+                                <td class="text-end">{{ asset.annual_depreciation|currency }}</td>
+                                <td class="text-end fw-bold text-primary">{{ asset.monthly_depreciation|currency }}</td>
+                                <td class="text-end text-success">{{ asset.book_value|currency }}</td>
+                                <td class="text-end">
+                                    <button type="button"
+                                            class="btn btn-primary btn-sm use-asset-depreciation"
+                                            data-amount="{{ asset.monthly_depreciation }}"
+                                            data-description="บันทึกค่าเสื่อมราคา {{ asset.asset_code }} - {{ asset.name }}">
+                                        รายเดือน
+                                    </button>
+                                    <button type="button"
+                                            class="btn btn-outline-primary btn-sm use-asset-depreciation"
+                                            data-amount="{{ asset.annual_depreciation }}"
+                                            data-description="บันทึกค่าเสื่อมราคาประจำปี {{ asset.asset_code }} - {{ asset.name }}">
+                                        รายปี
+                                    </button>
+                                </td>
+                            </tr>
+                        {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+                {% else %}
+                <div class="text-center text-muted py-4">
+                    ยังไม่มีทะเบียนสินทรัพย์ หรือยังไม่ได้ migrate ตารางสินทรัพย์
+                    <div class="mt-3">
+                        <a href="{% tenant_url 'accounting:fixed_assets' %}" class="btn btn-outline-primary">ไปที่ทะเบียนสินทรัพย์</a>
+                    </div>
+                </div>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+</div>
+
+{% if preview %}
+<div class="modal fade" id="confirmAutoJournalModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header" style="background:linear-gradient(135deg,#f0fdf4,#dcfce7);border-bottom:2px solid #16a34a;">
+                <h5 class="modal-title text-success">✅ ยืนยันการลงบัญชี</h5>
+                <a href="{% tenant_url 'accounting:auto_journal' %}" class="btn-close"></a>
+            </div>
+            <div class="modal-body">
+                <div class="row g-3 mb-4">
+                    <div class="col-sm-4">
+                        <div class="card bg-light text-center p-3">
+                            <div class="text-muted small">วันที่</div>
+                            <div class="fw-bold">{{ preview.jdate|date:"d/m/Y" }}</div>
+                        </div>
+                    </div>
+                    <div class="col-sm-4">
+                        <div class="card bg-light text-center p-3">
+                            <div class="text-muted small">จำนวนเงิน</div>
+                            <div class="fw-bold text-primary fs-5">{{ preview.amount|currency }}</div>
+                        </div>
+                    </div>
+                    <div class="col-sm-4">
+                        <div class="card bg-light text-center p-3">
+                            <div class="text-muted small">คำอธิบาย</div>
+                            <div class="fw-bold small">{{ preview.description }}</div>
+                        </div>
+                    </div>
+                </div>
+                <h6 class="mb-2">รายการบัญชี</h6>
+                <table class="table table-bordered align-middle mb-0">
+                    <thead class="table-light">
+                        <tr><th>บัญชี</th><th class="text-end">เดบิต</th><th class="text-end">เครดิต</th></tr>
+                    </thead>
+                    <tbody>
+                    {% for line in preview.lines %}
+                        <tr>
+                            <td>{{ line.account.code }} — {{ line.account.name }}</td>
+                            <td class="text-end {% if line.debit > 0 %}text-primary fw-bold{% else %}text-muted{% endif %}">{{ line.debit|currency }}</td>
+                            <td class="text-end {% if line.credit > 0 %}text-danger fw-bold{% else %}text-muted{% endif %}">{{ line.credit|currency }}</td>
+                        </tr>
+                    {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            <div class="modal-footer">
+                <a href="{% tenant_url 'accounting:auto_journal' %}" class="btn btn-outline-secondary">ยกเลิก</a>
+                <form method="post">
+                    {% csrf_token %}
+                    <input type="hidden" name="jdate" value="{{ preview.jdate|date:'Y-m-d' }}">
+                    <input type="hidden" name="cash_account" value="{{ preview.source_account.pk }}">
+                    <input type="hidden" name="entry_side" value="{{ preview.entry_side }}">
+                    <input type="hidden" name="offset_account" value="{{ preview.offset_account.pk }}">
+                    <input type="hidden" name="amount" value="{{ preview.amount }}">
+                    <input type="hidden" name="description" value="{{ preview.description }}">
+                    <input type="hidden" name="confirm" value="yes">
+                    <button type="submit" class="btn btn-success px-4">✅ ยืนยันการบันทึก</button>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+<script>
+    document.addEventListener('DOMContentLoaded', function () {
+        const modalElement = document.getElementById('confirmAutoJournalModal');
+        if (modalElement) { new bootstrap.Modal(modalElement).show(); }
+    });
+</script>
+{% endif %}
+{{ auto_journal_account_rules|json_script:"autoJournalAccountRules" }}
+<script src="https://cdn.jsdelivr.net/npm/tom-select@2.3.1/dist/js/tom-select.complete.min.js"></script>
+<script>
+    document.addEventListener('DOMContentLoaded', function () {
+        const accountSelect = document.getElementById('id_cash_account');
+        const amountInput = document.getElementById('id_amount');
+        const entrySideSelect = document.getElementById('id_entry_side');
+        const descriptionInput = document.getElementById('id_description');
+        const offsetAccountSelect = document.getElementById('id_offset_account');
+        const assetButton = document.getElementById('assetDepButton');
+        const accumulatedDepreciationAccountId = "{{ accumulated_depreciation_account.id|default:'' }}";
+        const accountRulesElement = document.getElementById('autoJournalAccountRules');
+        const accountRules = accountRulesElement ? JSON.parse(accountRulesElement.textContent) : {};
+
+        function initAccountSelect(selectEl, placeholderText) {
+            if (!selectEl || typeof TomSelect === 'undefined' || selectEl.tomselect) { return; }
+            new TomSelect(selectEl, {
+                create: false,
+                maxItems: 1,
+                maxOptions: 60,
+                searchField: ['text'],
+                sortField: { field: 'text', direction: 'asc' },
+                placeholder: placeholderText,
+                render: {
+                    no_results: function () {
+                        return '<div class="no-results">ไม่พบบัญชีที่ตรงกับคำค้น</div>';
+                    },
+                },
+                onChange: function () {
+                    selectEl.dispatchEvent(new Event('change', { bubbles: true }));
+                },
+            });
+        }
+
+        function defaultEntrySide(source, offset) {
+            if (!source) { return 'debit'; }
+            if (source.type === 'revenue') { return 'credit'; }
+            if (source.type === 'expense' || source.type === 'cogs') { return 'debit'; }
+            if (source.isCashOrBank && offset) {
+                if (offset.type === 'expense' || offset.type === 'cogs' || offset.type === 'asset') {
+                    return 'credit';
+                }
+                if (offset.type === 'revenue') {
+                    return 'debit';
+                }
+            }
+            if (source.type === 'asset') { return 'debit'; }
+            return source.defaultSide || source.normal || 'debit';
+        }
+
+        function updateEntrySideDefault() {
+            if (!accountSelect || !entrySideSelect) { return; }
+            const source = accountRules[accountSelect.value];
+            const offset = offsetAccountSelect ? accountRules[offsetAccountSelect.value] : null;
+            entrySideSelect.value = defaultEntrySide(source, offset);
+        }
+
+        function updateAssetButtonVisibility() {
+            if (!accountSelect || !assetButton) { return; }
+            const optionText = accountSelect.options[accountSelect.selectedIndex]?.text || '';
+            const isDepreciationAccount = optionText.includes('ค่าเสื่อมราคา') || optionText.toLowerCase().includes('depreciation');
+            assetButton.classList.toggle('d-none', !isDepreciationAccount);
+        }
+
+        document.querySelectorAll('.use-asset-depreciation').forEach(function (button) {
+            button.addEventListener('click', function () {
+                amountInput.value = button.dataset.amount;
+                descriptionInput.value = button.dataset.description;
+                entrySideSelect.value = 'debit';
+                if (accumulatedDepreciationAccountId && offsetAccountSelect) {
+                    if (offsetAccountSelect.tomselect) {
+                        offsetAccountSelect.tomselect.setValue(accumulatedDepreciationAccountId);
+                    } else {
+                        offsetAccountSelect.value = accumulatedDepreciationAccountId;
+                    }
+                }
+                const modalElement = document.getElementById('assetDepreciationModal');
+                const modal = bootstrap.Modal.getInstance(modalElement);
+                if (modal) { modal.hide(); }
+            });
+        });
+
+        initAccountSelect(accountSelect, 'พิมพ์ค้นหาบัญชีรายการ...');
+        initAccountSelect(offsetAccountSelect, 'พิมพ์ค้นหาบัญชีคู่...');
+
+        if (accountSelect) {
+            accountSelect.addEventListener('change', function () {
+                updateEntrySideDefault();
+                updateAssetButtonVisibility();
+            });
+            updateAssetButtonVisibility();
+        }
+        if (offsetAccountSelect) {
+            offsetAccountSelect.addEventListener('change', updateEntrySideDefault);
+        }
+        updateEntrySideDefault();
+    });
+</script>
+{% endblock %}

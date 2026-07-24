@@ -1,0 +1,149 @@
+{% extends 'accounting/base.html' %}
+{% load accounting_extras %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-4">
+    <div>
+        <h2 class="mb-1">{% if certificate %}แก้ไขใบหัก ณ ที่จ่าย{% else %}ออกใบหัก ณ ที่จ่าย{% endif %}</h2>
+        {% if receipt %}
+        <div class="text-muted">ใบเสร็จ {{ receipt.rec_no }}{% if receipt.invoice %} | อ้างอิง {{ receipt.invoice.inv_no }}{% endif %}</div>
+        {% elif purchase %}
+        <div class="text-muted">ซื้อสินค้า {{ purchase.pur_no }} | {{ purchase.supplier.name }}</div>
+        {% endif %}
+    </div>
+    <div class="d-flex gap-2">
+        {% if section == 'purchases' %}
+        <a href="{% tenant_url 'accounting:purchases' %}" class="btn btn-outline-secondary">ย้อนกลับ</a>
+        {% else %}
+        <a href="{% tenant_url 'accounting:sales_history' %}" class="btn btn-outline-secondary">ย้อนกลับ</a>
+        {% endif %}
+        {% if certificate %}
+        <a href="{% tenant_url 'accounting:withholding_tax_certificate_print' certificate.id %}?download=1" class="btn btn-primary" download>พิมพ์</a>
+        {% endif %}
+    </div>
+</div>
+
+<div class="card panel">
+    <div class="card-body p-4">
+        <form method="post">
+            {% csrf_token %}
+            <div class="row g-3">
+                <div class="col-md-4">
+                    <label class="form-label">แบบฟอร์ม</label>
+                    {{ form.form_type }}
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label">วันที่หนังสือรับรอง</label>
+                    {{ form.certificate_date }}
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label">วันที่จ่ายเงิน</label>
+                    {{ form.payment_date }}
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label">เลขที่หนังสือรับรอง</label>
+                    <input type="text" class="form-control" value="{% if certificate %}{{ certificate.certificate_no }}{% else %}จะออกเลขอัตโนมัติเมื่อบันทึก{% endif %}" readonly>
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label">ประเภทเงินได้ <span class="text-danger">*</span></label>
+                    {{ form.income_type }}
+                </div>
+                <div class="col-md-6" id="income_description_wrap" style="display:none;">
+                    <label class="form-label">ระบุอื่น ๆ <span class="text-danger">*</span></label>
+                    {{ form.income_description }}
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label">อัตราภาษี (%)</label>
+                    {{ form.tax_rate }}
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label">จำนวนเงินที่จ่าย</label>
+                    {{ form.gross_amount }}
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label">ภาษีที่หักและนำส่ง</label>
+                    {{ form.withheld_amount }}
+                </div>
+                <div class="col-12"><hr></div>
+                <div class="col-md-6">
+                    <label class="form-label">ผู้จ่ายเงิน</label>
+                    {{ form.payer_name }}
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label">เลขประจำตัวผู้เสียภาษีผู้จ่าย</label>
+                    {{ form.payer_tax_id }}
+                </div>
+                <div class="col-12">
+                    <label class="form-label">ที่อยู่ผู้จ่าย</label>
+                    {{ form.payer_address }}
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label">ผู้ถูกหักภาษี ณ ที่จ่าย</label>
+                    {{ form.payee_name }}
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label">เลขประจำตัวผู้เสียภาษีผู้ถูกหัก</label>
+                    {{ form.payee_tax_id }}
+                </div>
+                <div class="col-12">
+                    <label class="form-label">ที่อยู่ผู้ถูกหัก</label>
+                    {{ form.payee_address }}
+                </div>
+                <div class="col-12">
+                    <label class="form-label fw-semibold">ผู้จ่ายเงิน / เงื่อนไขการออกหนังสือรับรอง</label>
+                    <div class="border rounded p-3 bg-light">
+                        <div class="d-flex align-items-center gap-4 flex-wrap">
+                            <div class="fw-semibold me-1">ผู้จ่ายเงิน</div>
+                            {% for radio in form.payer_condition %}
+                            <div class="form-check form-check-inline mb-0">
+                                {{ radio.tag }}
+                                <label class="form-check-label" for="{{ radio.id_for_label }}">{{ radio.choice_label }}</label>
+                            </div>
+                            {% endfor %}
+                        </div>
+                        <div class="mt-2 small text-muted">
+                            <strong>หัก ณ ที่จ่าย</strong> = ผู้จ่ายหักภาษี ณ ที่จ่าย &nbsp;|&nbsp;
+                            <strong>ออกให้ตลอดไป</strong> = ออกหนังสือรับรองทุกครั้ง &nbsp;|&nbsp;
+                            <strong>ออกให้ครั้งเดียว</strong> = ออกให้เพียงครั้งเดียว
+                        </div>
+                    </div>
+                </div>
+                <div class="col-12">
+                    <label class="form-label">หมายเหตุ</label>
+                    {{ form.note }}
+                </div>
+            </div>
+            <div class="mt-4 d-flex gap-2">
+                <button type="submit" class="btn btn-success">บันทึกข้อมูล</button>
+                {% if certificate %}
+                <a href="{% tenant_url 'accounting:withholding_tax_certificate_print' certificate.id %}?download=1" class="btn btn-outline-primary" download>พิมพ์แบบฟอร์ม</a>
+                {% endif %}
+            </div>
+        </form>
+    </div>
+</div>
+
+<script>
+(function () {
+    const sel = document.getElementById('id_income_type');
+    const wrap = document.getElementById('income_description_wrap');
+    function toggle() {
+        const show = sel.value === 'other';
+        wrap.style.display = show ? '' : 'none';
+        wrap.querySelector('input').required = show;
+    }
+    sel.addEventListener('change', toggle);
+    toggle();
+
+    const grossInput = document.getElementById('id_gross_amount');
+    const rateInput  = document.getElementById('id_tax_rate');
+    const whtInput   = document.getElementById('id_withheld_amount');
+    function calcWht() {
+        const gross = parseFloat(grossInput.value) || 0;
+        const rate  = parseFloat(rateInput.value)  || 0;
+        whtInput.value = (gross * rate / 100).toFixed(2);
+    }
+    grossInput.addEventListener('input', calcWht);
+    rateInput.addEventListener('input', calcWht);
+})();
+</script>
+{% endblock %}

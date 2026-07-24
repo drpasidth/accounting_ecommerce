@@ -1,0 +1,486 @@
+{
+  "name": "Accounting AI Advisor - Qdrant RAG + CoA Ingest",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "accounting-ai-chat",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        -3200,
+        3600
+      ],
+      "id": "a8f078c3-6fe3-4868-9200-cc0439cd0260",
+      "name": "Chat Webhook",
+      "webhookId": "ac432891-5c60-40b3-b4c0-7f0f6704f57d"
+    },
+    {
+      "parameters": {
+        "jsCode": "const body = $json.body || $json;\nconst tenant = body.tenant || {};\nconst user = body.user || {};\nconst message = String(body.message || body.chatInput || '').trim();\nconst chart = body.chart_of_accounts || {};\nconst chartFilter = chart.qdrant_filter || {};\nfunction stem(name) {\n  const s = String(name || '').trim();\n  return s.replace(/\\.[^.\\\\/]+$/, '');\n}\nconst chartFile = chart.chart_file || stem(chart.selected_file) || chartFilter.chart_file || stem(body.chart_of_accounts_name) || '';\nconst fallbackChartFile = chartFilter.fallback_chart_file || body.fallback_chart_file || 'standard_thai_account';\nconst accounts = chart.accounts || body.accounts || [];\nconst accountLines = accounts.map((account) => {\n  const role = account.is_postable ? 'postable' : 'parent';\n  return `- ${account.code} | ${account.name} | type=${account.type} | normal=${account.normal} | parent=${account.parent || '-'} | ${role}`;\n}).join('\\n');\nconst baseSystemPrompt = body.system_prompt || 'You are an accounting advisor for a Thai managerial accounting system.';\nconst qdrantInstruction = [\n  'QDRANT CHART SEARCH RULES:',\n  `- Active tenant chart_file: ${chartFile || '(not set)'}`,\n  `- Fallback chart_file: ${fallbackChartFile}`,\n  `- Tenant slug: ${tenant.slug || ''}`,\n  '- If the user explicitly specifies an account code, use it only if it is valid for the active chart.',\n  '- If the user does NOT specify an account code, search Qdrant using chart_file equal to the active tenant chart_file.',\n  '- If Qdrant returns no match for the active chart_file, search again using chart_file equal to standard_thai_account.',\n  '- Do not invent Thai standard codes unless they came from the active chart search or the fallback search.',\n  '- Prefer postable accounts over parent accounts.',\n  '',\n  'ACTIVE CHART ACCOUNTS FROM APP:',\n  accountLines || '(no active accounts sent by app)'\n].join('\\n');\nconst payrollInstruction = [\n  'PAYROLL JOURNAL RULES:',\n  '- Debit gross salary/wage expense for the full gross amount.',\n  '- Credit cash/bank only for net amount paid.',\n  '- Credit withholding tax payable for tax withheld.',\n  '- Credit social security payable for employee social security withheld.',\n  '- Never credit salary/wage expense for net paid, WHT, or social security.'\n].join('\\n');\nconst journalInstruction = [\n  'When creating a journal draft, return ONLY JSON, no markdown fences:',\n  '{\"reply\":\"Journal draft prepared. Please review before posting.\",\"action\":{\"type\":\"journal_draft\",\"date\":\"YYYY-MM-DD\",\"description\":\"short journal description\",\"lines\":[{\"account_code\":\"ACCOUNT_CODE\",\"description\":\"line description\",\"debit\":1000,\"credit\":0},{\"account_code\":\"ACCOUNT_CODE\",\"description\":\"line description\",\"debit\":0,\"credit\":1000}]}}',\n  'Rules: debit must equal credit; every account_code must come from active chart, Qdrant active chart search, or fallback standard_thai_account search.'\n].join('\\n');\nconst systemPrompt = [baseSystemPrompt, qdrantInstruction, payrollInstruction, journalInstruction].join('\\n\\n');\nconst sessionId = body.sessionId || body.session_id || `${tenant.slug || 'global'}:${user.username || 'anonymous'}`;\nconst contextLines = [\n  `Tenant: ${tenant.name || ''} (${tenant.slug || ''})`,\n  `Package: ${tenant.package || ''}`,\n  `User: ${user.username || ''}`,\n  `Page: ${body.page || ''}`,\n  `Active chart file: ${chartFile || ''}`,\n  `Fallback chart file: ${fallbackChartFile}`,\n  '',\n  `User question: ${message}`\n];\nreturn [{\n  json: {\n    sessionId,\n    chatInput: contextLines.join('\\n'),\n    message,\n    systemPrompt,\n    tenant,\n    user,\n    page: body.page || '',\n    chart_of_accounts: chart,\n    chart_of_accounts_name: chartFile,\n    qdrant_filter: {\n      chart_file: chartFile,\n      fallback_chart_file: fallbackChartFile,\n      tenant_slug: tenant.slug || ''\n    }\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -2920,
+        3600
+      ],
+      "id": "468501f4-436a-44b2-bb6b-c1635be723c0",
+      "name": "Normalize App Payload"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ $json.chatInput }}",
+        "options": {
+          "systemMessage": "={{ $json.systemPrompt }}",
+          "maxIterations": 10,
+          "returnIntermediateSteps": false
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "position": [
+        -2600,
+        3600
+      ],
+      "id": "e3b739ec-0a08-4fa5-84f9-ec184349554a",
+      "name": "AI Agent"
+    },
+    {
+      "parameters": {},
+      "type": "@n8n/n8n-nodes-langchain.memoryBufferWindow",
+      "typeVersion": 1.3,
+      "position": [
+        -2640,
+        4040
+      ],
+      "id": "eb1cc656-f756-4423-ba68-88961e4e037e",
+      "name": "Simple Memory"
+    },
+    {
+      "parameters": {
+        "mode": "retrieve-as-tool",
+        "toolDescription": "ค้นหาความรู้บัญชีและเลขบัญชีจาก Qdrant. ใช้ chart_file จาก prompt/payload เป็นตัวกรองก่อนเสมอ เช่น chart_file=<active tenant chart>. ถ้าไม่พบให้ค้น fallback chart_file=standard_thai_account. ห้ามใช้เลขบัญชีมาตรฐานไทยถ้าไม่ได้พบจาก chart_file ที่ใช้อยู่หรือ fallback.",
+        "qdrantCollection": {
+          "__rl": true,
+          "value": "managerial_accounting",
+          "mode": "list",
+          "cachedResultName": "managerial_accounting"
+        },
+        "topK": 8,
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.vectorStoreQdrant",
+      "typeVersion": 1.3,
+      "position": [
+        -2400,
+        3920
+      ],
+      "id": "da39dd3c-824b-496a-9092-80b2c8528e27",
+      "name": "Qdrant Vector Store",
+      "credentials": {
+        "qdrantApi": {
+          "id": "WrDrHzZHw2wWsBuR",
+          "name": "QdrantApi account 7"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "model": "text-embedding-ada-002",
+        "options": {
+          "batchSize": 512
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.embeddingsOpenAi",
+      "typeVersion": 1.2,
+      "position": [
+        -2440,
+        4160
+      ],
+      "id": "a8662cca-6fb6-4fa4-8016-f0c0270e318d",
+      "name": "Embeddings OpenAI",
+      "credentials": {
+        "openAiApi": {
+          "id": "9mg4ZJae0FEJaMtq",
+          "name": "OpenAi account 9"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "mode": "list",
+          "value": "gpt-5-mini"
+        },
+        "builtInTools": {},
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.3,
+      "position": [
+        -2760,
+        3920
+      ],
+      "id": "cab34a79-c2cc-4081-96a5-54400a6796ce",
+      "name": "OpenAI Chat Model",
+      "credentials": {
+        "openAiApi": {
+          "id": "9mg4ZJae0FEJaMtq",
+          "name": "OpenAi account 9"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const raw = $json.output || $json.text || $json.response || $json.answer || $json.message || '';\nlet reply = String(raw || 'AI did not return an answer.');\nlet action = null;\nfunction tryParseJson(text) {\n  if (!text) return null;\n  let cleaned = String(text).trim();\n  cleaned = cleaned.replace(/^```json\\s*/i, '').replace(/^```\\s*/i, '').replace(/```$/i, '').trim();\n  try { return JSON.parse(cleaned); } catch (e) {\n    const start = cleaned.indexOf('{');\n    const end = cleaned.lastIndexOf('}');\n    if (start >= 0 && end > start) {\n      try { return JSON.parse(cleaned.slice(start, end + 1)); } catch (e2) {}\n    }\n  }\n  return null;\n}\nconst parsed = tryParseJson(reply);\nif (parsed && typeof parsed === 'object') {\n  reply = parsed.reply || parsed.message || parsed.answer || reply;\n  action = parsed.action || null;\n}\nreturn [{ json: { reply, action } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -2240,
+        3600
+      ],
+      "id": "45398055-250a-407d-909c-c51718034f49",
+      "name": "Format App Response"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { reply: $json.reply || 'AI did not return an answer.', action: $json.action || null } }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        -2000,
+        3600
+      ],
+      "id": "d967fba8-ee60-42f5-b83d-103214885640",
+      "name": "Respond Chat"
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "accounting-coa-ingest",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        -3200,
+        4560
+      ],
+      "id": "27737406-6b43-4f5d-b4ad-032f140c9a7e",
+      "name": "CoA Ingest Webhook",
+      "webhookId": "38f421db-5323-46dd-9cf7-b7998240f223"
+    },
+    {
+      "parameters": {
+        "jsCode": "const body = $json.body || $json;\nconst action = body.action || '';\nif (action && action !== 'upsert_chart_of_accounts') {\n  throw new Error('Unsupported action: ' + action);\n}\nfunction stem(name) {\n  const s = String(name || '').trim();\n  return s.replace(/\\.[^.\\\\/]+$/, '');\n}\nconst tenant = body.tenant || {};\nconst chartFile = body.chart_file || stem(body.chart_of_accounts_name) || `tenant_${tenant.slug || 'x'}_active`;\nconst replaceExisting = body.replace_existing !== false;\nconst accounts = Array.isArray(body.accounts) ? body.accounts : [];\nif (!accounts.length) {\n  throw new Error('No accounts to ingest');\n}\nconst documents = accounts.map((account) => {\n  const code = String(account.code || '').trim();\n  const name = String(account.name || '').trim();\n  const text = account.text || `[${chartFile}] Account ${code} | ${name} | type=${account.type || ''} | normal=${account.normal || ''} | parent=${account.parent || '-'} | ${account.is_postable ? 'postable' : 'parent'}`;\n  return {\n    id: `${chartFile}__${code}`,\n    pageContent: text,\n    metadata: {\n      chart_file: chartFile,\n      tenant_slug: tenant.slug || '',\n      account_code: code,\n      account_name: name,\n      account_type: account.type || '',\n      normal: account.normal || '',\n      parent: account.parent || '',\n      is_postable: !!account.is_postable,\n      source: 'tenant_coa_sync'\n    }\n  };\n});\nreturn [{\n  json: {\n    chart_file: chartFile,\n    tenant_slug: tenant.slug || '',\n    replace_existing: replaceExisting,\n    account_count: documents.length,\n    documents\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -2920,
+        4560
+      ],
+      "id": "ad67730f-0487-4e1a-b227-c82df89fb753",
+      "name": "Normalize CoA Ingest"
+    },
+    {
+      "parameters": {
+        "jsCode": "const docs = $json.documents || [];\nconst chartFile = $json.chart_file;\nconst tenantSlug = $json.tenant_slug;\nconst accountCount = $json.account_count;\nreturn docs.map((doc) => ({\n  json: {\n    chart_file: chartFile,\n    tenant_slug: tenantSlug,\n    account_count: accountCount,\n    id: doc.id,\n    pageContent: doc.pageContent,\n    metadata: doc.metadata\n  }\n}));"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -2680,
+        4560
+      ],
+      "id": "e47394f2-da04-40f0-8d84-3af832ab6d57",
+      "name": "Expand Account Documents"
+    },
+    {
+      "parameters": {
+        "mode": "insert",
+        "qdrantCollection": {
+          "__rl": true,
+          "value": "managerial_accounting",
+          "mode": "list",
+          "cachedResultName": "managerial_accounting"
+        },
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.vectorStoreQdrant",
+      "typeVersion": 1.3,
+      "position": [
+        -2360,
+        4560
+      ],
+      "id": "b8558aa3-4ac4-47fd-a05d-c2873227ef4d",
+      "name": "Qdrant Insert CoA",
+      "credentials": {
+        "qdrantApi": {
+          "id": "WrDrHzZHw2wWsBuR",
+          "name": "QdrantApi account 7"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "model": "text-embedding-ada-002",
+        "options": {
+          "batchSize": 512
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.embeddingsOpenAi",
+      "typeVersion": 1.2,
+      "position": [
+        -2400,
+        4840
+      ],
+      "id": "cd773cc7-4bba-4a51-bfa9-4bacfa9a5b7d",
+      "name": "Embeddings OpenAI Ingest",
+      "credentials": {
+        "openAiApi": {
+          "id": "9mg4ZJae0FEJaMtq",
+          "name": "OpenAi account 9"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsonMode": "expressionData",
+        "jsonData": "={{ JSON.stringify([{ pageContent: $json.pageContent, metadata: $json.metadata }]) }}",
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.documentDefaultDataLoader",
+      "typeVersion": 1.1,
+      "position": [
+        -2520,
+        4760
+      ],
+      "id": "d3e25499-8fe4-4c3e-a914-9185cad291ca",
+      "name": "Document Loader CoA"
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all();\nconst first = items[0]?.json || {};\nreturn [{\n  json: {\n    ok: true,\n    chart_file: first.chart_file || '',\n    tenant_slug: first.tenant_slug || '',\n    upserted: items.length || first.account_count || 0\n  }\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -2080,
+        4560
+      ],
+      "id": "37b7bb5a-1222-4882-8ff1-7cecdc0bd030",
+      "name": "Format Ingest Response"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        -1840,
+        4560
+      ],
+      "id": "7597b824-5260-46e5-8bac-64543a6a0cc5",
+      "name": "Respond Ingest"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Chat Webhook": {
+      "main": [
+        [
+          {
+            "node": "Normalize App Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize App Payload": {
+      "main": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Agent": {
+      "main": [
+        [
+          {
+            "node": "Format App Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format App Response": {
+      "main": [
+        [
+          {
+            "node": "Respond Chat",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Simple Memory": {
+      "ai_memory": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_memory",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Qdrant Vector Store": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Embeddings OpenAI": {
+      "ai_embedding": [
+        [
+          {
+            "node": "Qdrant Vector Store",
+            "type": "ai_embedding",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "CoA Ingest Webhook": {
+      "main": [
+        [
+          {
+            "node": "Normalize CoA Ingest",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize CoA Ingest": {
+      "main": [
+        [
+          {
+            "node": "Expand Account Documents",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Expand Account Documents": {
+      "main": [
+        [
+          {
+            "node": "Qdrant Insert CoA",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Document Loader CoA",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Qdrant Insert CoA": {
+      "main": [
+        [
+          {
+            "node": "Format Ingest Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Ingest Response": {
+      "main": [
+        [
+          {
+            "node": "Respond Ingest",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Embeddings OpenAI Ingest": {
+      "ai_embedding": [
+        [
+          {
+            "node": "Qdrant Insert CoA",
+            "type": "ai_embedding",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Document Loader CoA": {
+      "ai_document": [
+        [
+          {
+            "node": "Qdrant Insert CoA",
+            "type": "ai_document",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": false
+  },
+  "versionId": "46a74ec6-a23c-4cb6-8758-f0f40e685ed9",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "accounting-ai-coa-ingest"
+  },
+  "tags": []
+}

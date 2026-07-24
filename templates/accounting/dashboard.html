@@ -1,0 +1,270 @@
+{% extends 'accounting/base.html' %}
+{% load accounting_extras %}
+{% block content %}
+
+<!-- Header + Date Range -->
+<div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+    <div>
+        <h1 class="mb-0">{% ui "dash.title" %}</h1>
+        <small class="text-muted">{% ui "dash.subtitle" %}</small>
+    </div>
+    <div class="d-flex align-items-center gap-2">
+        <label class="form-label mb-0 text-nowrap fw-semibold">{% ui "dash.period" %}</label>
+        <select id="rangeSelect" class="form-select form-select-sm" style="width:180px;">
+            <option value="current_month">{% ui "dash.range.current_month" %}</option>
+            <option value="prev_month">{% ui "dash.range.prev_month" %}</option>
+            <option value="2months">{% ui "dash.range.2months" %}</option>
+            <option value="3months">{% ui "dash.range.3months" %}</option>
+            <option value="6months">{% ui "dash.range.6months" %}</option>
+            <option value="1year">{% ui "dash.range.1year" %}</option>
+            <option value="prev_year">{% ui "dash.range.prev_year" %}</option>
+        </select>
+    </div>
+</div>
+
+<!-- KPI Cards Row -->
+<div class="row g-3 mb-4">
+    <div class="col-6 col-md-4 col-lg-2">
+        <div class="card panel h-100 p-3">
+            <div class="text-muted small">{% ui "dash.kpi.cash" %}</div>
+            <div class="fs-5 fw-bold mt-1">{{ metrics.cash|currency }}</div>
+        </div>
+    </div>
+    <div class="col-6 col-md-4 col-lg-2">
+        <div class="card panel h-100 p-3">
+            <div class="text-muted small">{% ui "dash.kpi.revenue" %}</div>
+            <div class="fs-5 fw-bold mt-1 text-success">{{ metrics.revenue|currency }}</div>
+        </div>
+    </div>
+    <div class="col-6 col-md-4 col-lg-2">
+        <div class="card panel h-100 p-3">
+            <div class="text-muted small">{% ui "dash.kpi.profit" %}</div>
+            <div class="fs-5 fw-bold mt-1 {% if metrics.net_profit >= 0 %}text-success{% else %}text-danger{% endif %}">{{ metrics.net_profit|currency }}</div>
+        </div>
+    </div>
+    <div class="col-6 col-md-4 col-lg-2">
+        <div class="card panel h-100 p-3">
+            <div class="text-muted small">{% ui "dash.kpi.inventory" %}</div>
+            <div class="fs-5 fw-bold mt-1">{{ metrics.inventory|currency }}</div>
+        </div>
+    </div>
+    <div class="col-6 col-md-4 col-lg-2">
+        <div class="card panel h-100 p-3">
+            <div class="text-muted small">{% ui "dash.kpi.ar" %}</div>
+            <div class="fs-5 fw-bold mt-1">{{ metrics.ar|currency }}</div>
+            <a href="{% tenant_url 'accounting:ar_aging' %}" class="small">{% ui "dash.view_aging" %}</a>
+        </div>
+    </div>
+    <div class="col-6 col-md-4 col-lg-2">
+        <div class="card panel h-100 p-3">
+            <div class="text-muted small">{% ui "dash.kpi.ap" %}</div>
+            <div class="fs-5 fw-bold mt-1">{{ metrics.ap|currency }}</div>
+            <a href="{% tenant_url 'accounting:ap_aging' %}" class="small">{% ui "dash.view_aging" %}</a>
+        </div>
+    </div>
+</div>
+<div class="mb-3 d-flex flex-wrap gap-2 justify-content-end">
+    <a href="{% tenant_url 'accounting:finance_hub' %}" class="btn btn-success btn-sm">{% ui "dash.finance_hub" %}</a>
+    <a href="{% tenant_url 'accounting:business_analysis' %}" class="btn btn-outline-primary btn-sm">{% ui "dash.business_analysis" %}</a>
+</div>
+
+<!-- Charts Row 1: Sales + Cash Flow -->
+<div class="row g-3 mb-3">
+    <div class="col-md-6">
+        <div class="card panel p-3">
+            <div class="fw-semibold mb-2">{% ui "dash.chart.sales" %}</div>
+            <canvas id="salesChart" height="200"></canvas>
+        </div>
+    </div>
+    <div class="col-md-6">
+        <div class="card panel p-3">
+            <div class="fw-semibold mb-2">{% ui "dash.chart.cashflow" %}</div>
+            <canvas id="cashflowChart" height="200"></canvas>
+        </div>
+    </div>
+</div>
+
+<!-- Charts Row 2: Collections + Expense Donut -->
+<div class="row g-3 mb-3">
+    <div class="col-md-6">
+        <div class="card panel p-3">
+            <div class="fw-semibold mb-2">{% ui "dash.chart.collections" %}</div>
+            <canvas id="collectionsChart" height="200"></canvas>
+        </div>
+    </div>
+    <div class="col-md-6">
+        <div class="card panel p-3">
+            <div class="fw-semibold mb-2">{% ui "dash.chart.expense" %}</div>
+            <div style="max-height:220px; display:flex; justify-content:center;">
+                <canvas id="expenseChart"></canvas>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Charts Row 3: Payments full width -->
+<div class="row g-3 mb-4">
+    <div class="col-12">
+        <div class="card panel p-3">
+            <div class="fw-semibold mb-2">{% ui "dash.chart.payments" %}</div>
+            <canvas id="paymentChart" height="100"></canvas>
+        </div>
+    </div>
+</div>
+
+<!-- Tables Section -->
+<div class="row g-3">
+    <div class="col-md-6">
+        <div class="card panel p-3">
+            <div class="fw-semibold mb-2">{% ui "dash.recent_journals" %}</div>
+            <table class="table table-sm table-hover mb-0">
+                <thead><tr><th>{% ui "dash.col.ref" %}</th><th>{% ui "dash.col.date" %}</th><th>{% ui "dash.col.desc" %}</th></tr></thead>
+                <tbody>
+                {% for item in journals %}
+                    <tr><td>{{ item.entry_no }}</td><td>{{ item.jdate }}</td><td class="text-truncate" style="max-width:180px;">{{ item.description }}</td></tr>
+                {% empty %}
+                    <tr><td colspan="3" class="text-muted text-center">{% ui "dash.no_journals" %}</td></tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+    <div class="col-md-6">
+        <div class="card panel p-3">
+            <div class="fw-semibold mb-2">{% ui "dash.open_invoices" %}</div>
+            <table class="table table-sm table-hover mb-0">
+                <thead><tr><th>{% ui "dash.col.ref" %}</th><th>{% ui "dash.col.customer" %}</th><th class="text-end">{% ui "dash.col.amount" %}</th><th>{% ui "dash.col.due" %}</th></tr></thead>
+                <tbody>
+                {% for item in open_invoices %}
+                    <tr>
+                        <td>{{ item.inv_no }}</td>
+                        <td class="text-truncate" style="max-width:120px;">{{ item.customer.name }}</td>
+                        <td class="text-end">{{ item.total|currency }}</td>
+                        <td>{{ item.due_date }}</td>
+                    </tr>
+                {% empty %}
+                    <tr><td colspan="4" class="text-muted text-center">{% ui "dash.no_invoices" %}</td></tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+<script>
+(function () {
+    const CHART_API_URL = '{% tenant_url "accounting:dashboard_charts_api" %}';
+    const CHART_LABELS = {
+        sales: '{% ui "dash.chart_label.sales" %}',
+        cashIn: '{% ui "dash.chart_label.cash_in" %}',
+        cashOut: '{% ui "dash.chart_label.cash_out" %}',
+        collections: '{% ui "dash.chart_label.collections" %}',
+        payments: '{% ui "dash.chart_label.payments" %}',
+        noData: '{% ui "dash.chart_label.no_data" %}',
+    };
+
+    const COLORS = {
+        blue:   'rgba(54,162,235,0.85)',
+        green:  'rgba(75,192,100,0.85)',
+        red:    'rgba(255,99,132,0.85)',
+        orange: 'rgba(255,159,64,0.85)',
+        purple: 'rgba(153,102,255,0.85)',
+        teal:   'rgba(0,200,180,0.85)',
+        pink:   'rgba(255,99,180,0.85)',
+        yellow: 'rgba(255,205,86,0.85)',
+        indigo: 'rgba(99,102,255,0.85)',
+        cyan:   'rgba(0,188,212,0.85)',
+    };
+    const PIE_PALETTE = Object.values(COLORS);
+
+    const commonOpts = {
+        responsive: true,
+        plugins: { legend: { display: false }, tooltip: { callbacks: {
+            label: ctx => ' ฿' + ctx.parsed.y?.toLocaleString('th-TH', {minimumFractionDigits: 2}) || ctx.parsed
+        }}}
+    };
+
+    let charts = {};
+
+    function makeOrUpdate(id, type, data, options) {
+        if (charts[id]) charts[id].destroy();
+        charts[id] = new Chart(document.getElementById(id), { type, data, options: { ...commonOpts, ...options } });
+    }
+
+    function loadCharts(range) {
+        fetch(CHART_API_URL + '?range=' + range)
+            .then(r => r.json())
+            .then(d => {
+                makeOrUpdate('salesChart', 'line', {
+                    labels: d.labels,
+                    datasets: [{
+                        label: CHART_LABELS.sales,
+                        data: d.sales,
+                        borderColor: COLORS.blue,
+                        backgroundColor: 'rgba(54,162,235,0.15)',
+                        tension: 0.4, fill: true, pointRadius: 4,
+                    }]
+                }, { scales: { y: { beginAtZero: true } } });
+
+                makeOrUpdate('cashflowChart', 'bar', {
+                    labels: d.labels,
+                    datasets: [
+                        { label: CHART_LABELS.cashIn, data: d.cashflow_in, backgroundColor: COLORS.green },
+                        { label: CHART_LABELS.cashOut, data: d.cashflow_out, backgroundColor: COLORS.red },
+                    ]
+                }, {
+                    plugins: { ...commonOpts.plugins, legend: { display: true, position: 'top' } },
+                    scales: { y: { beginAtZero: true } }
+                });
+
+                makeOrUpdate('collectionsChart', 'bar', {
+                    labels: d.labels,
+                    datasets: [{
+                        label: CHART_LABELS.collections,
+                        data: d.collections,
+                        backgroundColor: COLORS.teal,
+                    }]
+                }, { scales: { y: { beginAtZero: true } } });
+
+                if (charts['expenseChart']) charts['expenseChart'].destroy();
+                charts['expenseChart'] = new Chart(document.getElementById('expenseChart'), {
+                    type: 'doughnut',
+                    data: {
+                        labels: d.expense_labels.length ? d.expense_labels : [CHART_LABELS.noData],
+                        datasets: [{
+                            data: d.expense_data.length ? d.expense_data : [1],
+                            backgroundColor: d.expense_labels.length ? PIE_PALETTE.slice(0, d.expense_labels.length) : ['#e0e0e0'],
+                        }]
+                    },
+                    options: {
+                        responsive: true,
+                        plugins: {
+                            legend: { display: true, position: 'right', labels: { boxWidth: 14, font: { size: 11 } } },
+                            tooltip: { callbacks: {
+                                label: ctx => ' ฿' + (ctx.parsed || 0).toLocaleString('th-TH', {minimumFractionDigits: 2})
+                            }}
+                        }
+                    }
+                });
+
+                makeOrUpdate('paymentChart', 'bar', {
+                    labels: d.labels,
+                    datasets: [{
+                        label: CHART_LABELS.payments,
+                        data: d.payments,
+                        backgroundColor: COLORS.orange,
+                    }]
+                }, { scales: { y: { beginAtZero: true } } });
+            })
+            .catch(e => console.error('Chart API error:', e));
+    }
+
+    document.getElementById('rangeSelect').addEventListener('change', function () {
+        loadCharts(this.value);
+    });
+
+    loadCharts('current_month');
+})();
+</script>
+{% endblock %}

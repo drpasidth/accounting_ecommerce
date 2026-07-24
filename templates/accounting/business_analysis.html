@@ -1,0 +1,128 @@
+{% extends 'accounting/base.html' %}
+{% load accounting_extras %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-start mb-3 flex-wrap gap-2">
+    <div>
+        <h1 class="mb-0">📊 รายงานและการวิเคราะห์ธุรกิจ</h1>
+        <small class="text-muted">
+            ศูนย์รวมรายงานเชิงวิเคราะห์สำหรับผู้บริหาร
+            {% if current_fy %} — ปีงบประมาณ {{ current_fy.year_label }}{% endif %}
+        </small>
+    </div>
+</div>
+
+<div class="row g-3 mb-4">
+    <div class="col-6 col-md-3">
+        <div class="card panel h-100 p-3">
+            <div class="text-muted small">รายได้รวม</div>
+            <div class="fs-5 fw-bold mt-1 text-success">{{ summary.metrics.revenue|currency }}</div>
+        </div>
+    </div>
+    <div class="col-6 col-md-3">
+        <div class="card panel h-100 p-3">
+            <div class="text-muted small">กำไรสุทธิ</div>
+            <div class="fs-5 fw-bold mt-1 {% if summary.metrics.net_profit >= 0 %}text-success{% else %}text-danger{% endif %}">{{ summary.metrics.net_profit|currency }}</div>
+        </div>
+    </div>
+    <div class="col-6 col-md-3">
+        <div class="card panel h-100 p-3">
+            <div class="text-muted small">ลูกหนี้คงค้าง</div>
+            <div class="fs-5 fw-bold mt-1">{{ summary.ar_open_total|currency }}</div>
+            <small class="text-danger">{{ summary.open_ar_count }} ใบ · เกินกำหนด {{ summary.ar_overdue_total|currency }}</small>
+        </div>
+    </div>
+    <div class="col-6 col-md-3">
+        <div class="card panel h-100 p-3">
+            <div class="text-muted small">เจ้าหนี้คงค้าง</div>
+            <div class="fs-5 fw-bold mt-1">{{ summary.ap_open_total|currency }}</div>
+            <small class="text-warning">{{ summary.open_ap_count }} ใบ · เกินกำหนด {{ summary.ap_overdue_total|currency }}</small>
+        </div>
+    </div>
+</div>
+
+<div class="row g-3 mb-4">
+    <div class="col-md-4">
+        <div class="card panel h-100 p-3">
+            <h5 class="mb-2">วิเคราะห์ยอดขาย</h5>
+            <p class="small text-muted mb-3">ยอดขายแยกตามลูกค้า · สินค้า · รายเดือน</p>
+            <a href="{% tenant_url 'accounting:sales_analysis' %}" class="btn btn-primary btn-sm">เปิดรายงาน</a>
+        </div>
+    </div>
+    <div class="col-md-4">
+        <div class="card panel h-100 p-3">
+            <h5 class="mb-2">อายุลูกหนี้ (AR Aging)</h5>
+            <p class="small text-muted mb-3">ใบกำกับค้างชำระแยกช่วงอายุหนี้</p>
+            <a href="{% tenant_url 'accounting:ar_aging' %}" class="btn btn-primary btn-sm">เปิดรายงาน</a>
+        </div>
+    </div>
+    <div class="col-md-4">
+        <div class="card panel h-100 p-3">
+            <h5 class="mb-2">อายุเจ้าหนี้ (AP Aging)</h5>
+            <p class="small text-muted mb-3">ใบซื้อค้างชำระแยกช่วงอายุหนี้</p>
+            <a href="{% tenant_url 'accounting:ap_aging' %}" class="btn btn-primary btn-sm">เปิดรายงาน</a>
+        </div>
+    </div>
+    <div class="col-md-4">
+        <div class="card panel h-100 p-3">
+            <h5 class="mb-2">งบประมาณ vs จริง</h5>
+            <p class="small text-muted mb-3">เปรียบเทียบผลการดำเนินงานกับงบประมาณ</p>
+            <a href="{% tenant_url 'accounting:budget_analysis' %}" class="btn btn-primary btn-sm">เปิดรายงาน</a>
+        </div>
+    </div>
+    <div class="col-md-4">
+        <div class="card panel h-100 p-3">
+            <h5 class="mb-2">งบการเงิน</h5>
+            <p class="small text-muted mb-3">งบทดลอง · P&L · งบดุล · กระแสเงินสด · VAT</p>
+            <a href="{% tenant_url 'accounting:reports' %}" class="btn btn-outline-primary btn-sm">เปิดงบการเงิน</a>
+        </div>
+    </div>
+    <div class="col-md-4">
+        <div class="card panel h-100 p-3">
+            <h5 class="mb-2">รายงานกำไรต่องาน</h5>
+            <p class="small text-muted mb-3">Job Costing — ต้นทุนและกำไรแยกตามใบสั่งงาน</p>
+            <a href="{% tenant_url 'accounting:job_cost_report' %}" class="btn btn-outline-primary btn-sm">เปิดรายงาน</a>
+        </div>
+    </div>
+    <div class="col-md-4">
+        <div class="card panel h-100 p-3">
+            <h5 class="mb-2">รายงานสินค้า / ค้างสต็อค</h5>
+            <p class="small text-muted mb-3">สต็อคคงเหลือ · ไม่เคลื่อนไหว · ค้างสต็อค · stock aging</p>
+            <a href="{% tenant_url 'accounting:inventory_reports' %}" class="btn btn-primary btn-sm">เปิดรายงาน</a>
+        </div>
+    </div>
+    <div class="col-md-4">
+        <div class="card panel h-100 p-3">
+            <h5 class="mb-2">ส่งออก RD Prep</h5>
+            <p class="small text-muted mb-3">ภ.พ.30 · ภ.ง.ด.1/1ก/2/3/53/54 สำหรับอัปโหลดกรมสรรพากร</p>
+            <a href="{% tenant_url 'accounting:finance_hub' %}" class="btn btn-success btn-sm">ศูนย์การเงินและภาษี</a>
+        </div>
+    </div>
+    <div class="col-md-4">
+        <div class="card panel h-100 p-3">
+            <h5 class="mb-2">เงินมัดจำ</h5>
+            <p class="small text-muted mb-3">รับมัดจำลูกค้า · จ่ายมัดจำเจ้าหนี้</p>
+            <div class="d-flex flex-wrap gap-2">
+                <a href="{% tenant_url 'accounting:customer_deposits' %}" class="btn btn-outline-warning btn-sm">ลูกค้า</a>
+                <a href="{% tenant_url 'accounting:vendor_deposits' %}" class="btn btn-outline-warning btn-sm">เจ้าหนี้</a>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-4">
+        <div class="card panel h-100 p-3">
+            <h5 class="mb-2">ลูกหนี้การขาย</h5>
+            <p class="small text-muted mb-3">ใบค้างชำระและติดตามลูกหนี้</p>
+            <a href="{% tenant_url 'accounting:sales_receivables' %}" class="btn btn-primary btn-sm">เปิดรายงาน</a>
+        </div>
+    </div>
+</div>
+
+<div class="card panel p-3">
+    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
+        <h5 class="mb-0">Dashboard ภาพรวม</h5>
+        <a href="{% tenant_url 'accounting:dashboard' %}" class="btn btn-outline-secondary btn-sm">ไปที่ Dashboard</a>
+    </div>
+    <p class="small text-muted mb-0">
+        ดู KPI เงินสด · รายได้ · กำไร · สต็อค พร้อมกราฟยอดขาย กระแสเงินสด รับ-จ่าย และค่าใช้จ่ายตามหมวด
+    </p>
+</div>
+{% endblock %}

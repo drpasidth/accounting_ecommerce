@@ -1,0 +1,360 @@
+{% extends 'accounting/base.html' %}
+{% load accounting_extras %}
+{% block extra_head %}
+<link href="https://cdn.jsdelivr.net/npm/tom-select@2.3.1/dist/css/tom-select.bootstrap5.min.css" rel="stylesheet">
+<style>
+.journal-alt-row {
+    background-color: #dee2e6 !important;
+}
+.journal-alt-row:hover {
+    background-color: #adb5bd !important;
+}
+tbody tr:hover:not(.journal-alt-row) {
+    background-color: #e9ecef !important;
+}
+#new-journal-form .journal-entry-table {
+    table-layout: fixed;
+}
+#new-journal-form .journal-entry-table th:nth-child(1),
+#new-journal-form .journal-entry-table td:nth-child(1) {
+    width: 35%;
+}
+#new-journal-form .journal-entry-table th:nth-child(2),
+#new-journal-form .journal-entry-table td:nth-child(2) {
+    width: 35%;
+}
+#new-journal-form .journal-entry-table th:nth-child(3),
+#new-journal-form .journal-entry-table td:nth-child(3),
+#new-journal-form .journal-entry-table th:nth-child(4),
+#new-journal-form .journal-entry-table td:nth-child(4) {
+    width: 15%;
+}
+#new-journal-form #id_description {
+    width: 100%;
+    max-width: 520px;
+}
+.journal-attachment-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+}
+.journal-attachment-list a {
+    font-size: 0.85rem;
+}
+.journal-export-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem;
+    margin-top: 0.35rem;
+}
+.bulk-action-bar {
+    display: flex;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+}
+</style>
+{% endblock %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+    <h1 class="mb-0">📝 บันทึกรายการ</h1>
+    <button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#newJournalModal">บันทึกรายการใหม่</button>
+</div>
+<div class="panel">
+    <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+        <h3 class="mb-0">สมุดรายวันทั่วไป</h3>
+        <div class="bulk-action-bar">
+            <button type="button" class="btn btn-outline-secondary" id="toggleSelectAllJournals">เลือกทั้งหมด</button>
+            <button type="submit" class="btn btn-outline-danger" form="reverse-journal-form" name="action" value="export_selected_journals_pdf">พิมพ์ PDF (หลายรายการ)</button>
+            <button type="submit" class="btn btn-outline-success" form="reverse-journal-form" name="action" value="export_selected_journals_excel">พิมพ์ Excel (หลายรายการ)</button>
+            <button type="submit" class="btn btn-warning" form="reverse-journal-form" name="action" value="reverse_journal_preview">Reverse Entry</button>
+        </div>
+    </div>
+    <form method="get" class="card bg-light border-0 mb-3 p-3" id="journalDateFilterForm">
+        <div class="row g-2 align-items-end">
+            <div class="col-lg-4">
+                <label class="form-label fw-semibold">ช่วงวันที่</label>
+                <div class="btn-group w-100 flex-wrap" role="group" aria-label="Journal date filters">
+                    <input type="radio" class="btn-check" name="date_filter" id="filterAll" value="all" {% if date_filter == 'all' %}checked{% endif %}>
+                    <label class="btn btn-outline-secondary" for="filterAll">ทั้งหมด</label>
+
+                    <input type="radio" class="btn-check" name="date_filter" id="filterToday" value="today" {% if date_filter == 'today' %}checked{% endif %}>
+                    <label class="btn btn-outline-secondary" for="filterToday">วันนี้</label>
+
+                    <input type="radio" class="btn-check" name="date_filter" id="filterWeek" value="week" {% if date_filter == 'week' %}checked{% endif %}>
+                    <label class="btn btn-outline-secondary" for="filterWeek">สัปดาห์นี้</label>
+
+                    <input type="radio" class="btn-check" name="date_filter" id="filterMonth" value="month" {% if date_filter == 'month' %}checked{% endif %}>
+                    <label class="btn btn-outline-secondary" for="filterMonth">เดือนนี้</label>
+
+                    <input type="radio" class="btn-check" name="date_filter" id="filterCustom" value="custom" {% if date_filter == 'custom' %}checked{% endif %}>
+                    <label class="btn btn-outline-secondary" for="filterCustom">กำหนดเอง</label>
+                </div>
+            </div>
+            <div class="col-md-3 col-lg-2">
+                <label class="form-label">จากวันที่</label>
+                <input type="date" name="start_date" class="form-control" value="{{ start_date }}">
+            </div>
+            <div class="col-md-3 col-lg-2">
+                <label class="form-label">ถึงวันที่</label>
+                <input type="date" name="end_date" class="form-control" value="{{ end_date }}">
+            </div>
+            <div class="col-md-6 col-lg-4">
+                <div class="d-flex gap-2">
+                    <button type="submit" class="btn btn-primary">กรองรายการ</button>
+                    <a href="{% tenant_url 'accounting:journals' %}" class="btn btn-outline-secondary">ล้างตัวกรอง</a>
+                </div>
+                {% if filter_start or filter_end %}
+                <div class="small text-muted mt-2">
+                    แสดงรายการ
+                    {% if filter_start %}ตั้งแต่ {{ filter_start|date:'d/m/Y' }}{% endif %}
+                    {% if filter_end %}ถึง {{ filter_end|date:'d/m/Y' }}{% endif %}
+                </div>
+                {% endif %}
+            </div>
+        </div>
+    </form>
+    <form method="post" id="reverse-journal-form">
+        {% csrf_token %}
+        <table class="table table-striped table-hover align-middle">
+            <thead><tr>
+                <th></th>
+                <th>
+                    <a class="text-white text-decoration-none" href="?date_filter={{ date_filter }}&start_date={{ start_date }}&end_date={{ end_date }}&sort_by=entry_no&sort_dir={% if sort_by == 'entry_no' and sort_dir == 'asc' %}desc{% else %}asc{% endif %}">
+                        เลขที่{% if sort_by == 'entry_no' %} {% if sort_dir == 'asc' %}▲{% else %}▼{% endif %}{% endif %}
+                    </a>
+                </th>
+                <th>
+                    <a class="text-white text-decoration-none" href="?date_filter={{ date_filter }}&start_date={{ start_date }}&end_date={{ end_date }}&sort_by=jdate&sort_dir={% if sort_by == 'jdate' and sort_dir == 'asc' %}desc{% else %}asc{% endif %}">
+                        วันที่{% if sort_by == 'jdate' %} {% if sort_dir == 'asc' %}▲{% else %}▼{% endif %}{% endif %}
+                    </a>
+                </th>
+                <th>
+                    <a class="text-white text-decoration-none" href="?date_filter={{ date_filter }}&start_date={{ start_date }}&end_date={{ end_date }}&sort_by=description&sort_dir={% if sort_by == 'description' and sort_dir == 'asc' %}desc{% else %}asc{% endif %}">
+                        รายละเอียด{% if sort_by == 'description' %} {% if sort_dir == 'asc' %}▲{% else %}▼{% endif %}{% endif %}
+                    </a>
+                </th>
+                <th>ไฟล์แนบ</th>
+                <th>
+                    <a class="text-white text-decoration-none" href="?date_filter={{ date_filter }}&start_date={{ start_date }}&end_date={{ end_date }}&sort_by=account&sort_dir={% if sort_by == 'account' and sort_dir == 'asc' %}desc{% else %}asc{% endif %}">
+                        บัญชี{% if sort_by == 'account' %} {% if sort_dir == 'asc' %}▲{% else %}▼{% endif %}{% endif %}
+                    </a>
+                </th>
+                <th>
+                    <a class="text-white text-decoration-none" href="?date_filter={{ date_filter }}&start_date={{ start_date }}&end_date={{ end_date }}&sort_by=debit&sort_dir={% if sort_by == 'debit' and sort_dir == 'asc' %}desc{% else %}asc{% endif %}">
+                        เดบิต{% if sort_by == 'debit' %} {% if sort_dir == 'asc' %}▲{% else %}▼{% endif %}{% endif %}
+                    </a>
+                </th>
+                <th>
+                    <a class="text-white text-decoration-none" href="?date_filter={{ date_filter }}&start_date={{ start_date }}&end_date={{ end_date }}&sort_by=credit&sort_dir={% if sort_by == 'credit' and sort_dir == 'asc' %}desc{% else %}asc{% endif %}">
+                        เครดิต{% if sort_by == 'credit' %} {% if sort_dir == 'asc' %}▲{% else %}▼{% endif %}{% endif %}
+                    </a>
+                </th>
+            </tr></thead>
+            <tbody>
+            {% for group in journal_groups %}
+                {% for line in group.lines %}
+                    <tr class="{% if forloop.parentloop.counter|divisibleby:2 %}journal-alt-row{% endif %}">
+                        {% if forloop.first %}
+                            <td rowspan="{{ group.lines|length }}" class="align-top {% if forloop.parentloop.counter|divisibleby:2 %}journal-alt-row{% endif %}">
+                                <input class="form-check-input journal-select-checkbox" type="checkbox" name="selected_journal_ids" value="{{ group.journal.id }}">
+                            </td>
+                            <td rowspan="{{ group.lines|length }}" class="align-top {% if forloop.parentloop.counter|divisibleby:2 %}journal-alt-row{% endif %}">
+                                <div>{{ group.journal.entry_no }}</div>
+                                <div class="journal-export-actions">
+                                    <a href="{% tenant_url 'accounting:export_journal_entry_pdf' group.journal.id %}" class="btn btn-sm btn-outline-danger" target="_blank" rel="noopener">PDF</a>
+                                    <a href="{% tenant_url 'accounting:export_journal_entry_excel' group.journal.id %}" class="btn btn-sm btn-outline-success">Excel</a>
+                                </div>
+                            </td>
+                            <td rowspan="{{ group.lines|length }}" class="align-top {% if forloop.parentloop.counter|divisibleby:2 %}journal-alt-row{% endif %}">{{ group.journal.jdate }}</td>
+                            <td rowspan="{{ group.lines|length }}" class="align-top {% if forloop.parentloop.counter|divisibleby:2 %}journal-alt-row{% endif %}">{{ group.journal.description }}</td>
+                            <td rowspan="{{ group.lines|length }}" class="align-top {% if forloop.parentloop.counter|divisibleby:2 %}journal-alt-row{% endif %}">
+                                {% with attachments=attachments_by_journal|dict_get:group.journal.id %}
+                                {% if attachments %}
+                                <div class="journal-attachment-list">
+                                    {% for attachment in attachments %}
+                                        <a href="{{ attachment.file.url }}" target="_blank" rel="noopener" class="btn btn-sm btn-outline-secondary">
+                                            {% if attachment.is_image %}🖼️{% elif attachment.is_pdf %}📄{% else %}📎{% endif %}
+                                            {{ attachment.original_name|truncatechars:20 }}
+                                        </a>
+                                    {% endfor %}
+                                </div>
+                                {% else %}
+                                <span class="text-muted">—</span>
+                                {% endif %}
+                                {% endwith %}
+                            </td>
+                        {% endif %}
+                        <td>{{ line.account.code }} — {{ line.account.name }}</td>
+                        <td>{{ line.debit|currency }}</td>
+                        <td>{{ line.credit|currency }}</td>
+                    </tr>
+                {% endfor %}
+            {% empty %}
+                <tr><td colspan="8">ยังไม่มีรายการ</td></tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </form>
+</div>
+<div class="modal fade" id="newJournalModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title">บันทึกรายการใหม่</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <div class="alert alert-warning small mb-3">
+                    <div class="fw-bold mb-2">กฎตัวอย่างสำหรับเดบิต/เครดิต</div>
+                    <ul class="mb-0 ps-3">
+                        <li>รายได้ทุกอย่าง เช่น ขายสินค้า บริการ ดอกเบี้ยรับ → <strong class="text-danger">เครดิตเสมอ</strong></li>
+                        <li>รายได้เพิ่มขึ้น → <strong class="text-danger">เครดิต</strong></li>
+                        <li>ค่าใช้จ่ายทุกอย่าง เช่น ไฟฟ้า น้ำ เงินเดือน ค่าเช่า → <strong class="text-primary">เดบิตเสมอ</strong></li>
+                        <li>สินทรัพย์รับเงินเข้า / เพิ่มขึ้น → <strong class="text-primary">เดบิต</strong></li>
+                        <li>อะไรที่จ่ายออกไปจากเงินสด/ธนาคาร → <strong class="text-danger">เครดิตเสมอ</strong></li>
+                    </ul>
+                </div>
+                <form method="post" id="new-journal-form" enctype="multipart/form-data">
+                    {% csrf_token %}
+                    <input type="hidden" name="action" value="create_journal">
+                    {{ form.as_p }}
+                    <div class="mb-3">
+                        <label class="form-label fw-semibold" for="journal-attachments">แนบไฟล์ (รูปภาพ หรือ PDF)</label>
+                        <input type="file" name="attachments" id="journal-attachments" class="form-control" accept="image/*,.pdf" multiple>
+                        <div class="form-text">รองรับ JPG, PNG, GIF, WEBP, PDF ขนาดไม่เกิน 10 MB ต่อไฟล์ (เลือกได้หลายไฟล์)</div>
+                    </div>
+                    <table class="table table-striped table-hover align-middle journal-entry-table">
+                        <thead><tr><th>บัญชี</th><th>คำอธิบาย</th><th>เดบิต</th><th>เครดิต</th></tr></thead>
+                        <tbody>
+                        {% for _ in line_count %}
+                            <tr>
+                                <td>
+                                    <select name="account_code" class="form-select journal-account-select">
+                                        <option value="">-- เลือกบัญชี --</option>
+                                        {% for account in accounts %}
+                                            <option value="{{ account.code }}">{{ account.code }} — {{ account.name }}</option>
+                                        {% endfor %}
+                                    </select>
+                                </td>
+                                <td><input type="text" name="line_description" class="form-control"></td>
+                                <td><input type="number" step="0.01" name="debit" value="0" class="form-control"></td>
+                                <td><input type="number" step="0.01" name="credit" value="0" class="form-control"></td>
+                            </tr>
+                        {% endfor %}
+                        </tbody>
+                    </table>
+                </form>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">ยกเลิก</button>
+                <button type="submit" class="btn btn-primary" form="new-journal-form">บันทึก Journal Entry</button>
+            </div>
+        </div>
+    </div>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/tom-select@2.3.1/dist/js/tom-select.complete.min.js"></script>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+    function initJournalAccountSelect(selectEl) {
+        if (!selectEl || typeof TomSelect === 'undefined' || selectEl.tomselect) return;
+        new TomSelect(selectEl, {
+            create: false,
+            maxItems: 1,
+            maxOptions: 60,
+            searchField: ['text'],
+            sortField: { field: 'text', direction: 'asc' },
+            placeholder: 'พิมพ์รหัสหรือชื่อบัญชี...',
+            render: {
+                no_results: function () {
+                    return '<div class="no-results">ไม่พบบัญชีที่ตรงกับคำค้น</div>';
+                },
+            },
+        });
+    }
+
+    document.querySelectorAll('.journal-account-select').forEach(initJournalAccountSelect);
+
+    const filterForm = document.getElementById('journalDateFilterForm');
+    if (!filterForm) return;
+    const quickFilters = filterForm.querySelectorAll('input[name="date_filter"]');
+    const customRadio = document.getElementById('filterCustom');
+    const dateInputs = filterForm.querySelectorAll('input[type="date"]');
+
+    quickFilters.forEach(function (input) {
+        input.addEventListener('change', function () {
+            if (input.value !== 'custom') {
+                filterForm.submit();
+            }
+        });
+    });
+    dateInputs.forEach(function (input) {
+        input.addEventListener('change', function () {
+            if (customRadio) {
+                customRadio.checked = true;
+            }
+        });
+    });
+
+    const selectAllBtn = document.getElementById('toggleSelectAllJournals');
+    const journalChecks = document.querySelectorAll('.journal-select-checkbox');
+    if (selectAllBtn && journalChecks.length) {
+        selectAllBtn.addEventListener('click', function () {
+            const hasUnchecked = Array.from(journalChecks).some(function (input) { return !input.checked; });
+            journalChecks.forEach(function (input) {
+                input.checked = hasUnchecked;
+            });
+            selectAllBtn.textContent = hasUnchecked ? 'ยกเลิกเลือกทั้งหมด' : 'เลือกทั้งหมด';
+        });
+    }
+});
+</script>
+{% if reverse_preview %}
+<div class="modal fade" id="reverseEntryModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title">ยืนยัน Reverse Entry</h5>
+                <a href="{% tenant_url 'accounting:journals' %}" class="btn-close"></a>
+            </div>
+            <div class="modal-body">
+                <div class="mb-3">
+                    <div><strong>เลขที่รายการเดิม:</strong> {{ reverse_preview.journal.entry_no }}</div>
+                    <div><strong>คำอธิบายเดิม:</strong> {{ reverse_preview.journal.description }}</div>
+                    <div><strong>รายการใหม่:</strong> {{ reverse_preview.description }}</div>
+                </div>
+                <table class="table table-striped table-hover align-middle">
+                    <thead><tr><th>บัญชี</th><th>เดบิต</th><th>เครดิต</th></tr></thead>
+                    <tbody>
+                    {% for line in reverse_preview.lines %}
+                        <tr>
+                            <td>{{ line.account.code }} — {{ line.account.name }}</td>
+                            <td>{{ line.debit|currency }}</td>
+                            <td>{{ line.credit|currency }}</td>
+                        </tr>
+                    {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            <div class="modal-footer">
+                <a href="{% tenant_url 'accounting:journals' %}" class="btn btn-outline-secondary">ยกเลิก</a>
+                <form method="post">
+                    {% csrf_token %}
+                    <input type="hidden" name="action" value="reverse_journal_confirm">
+                    <input type="hidden" name="selected_journal_id" value="{{ reverse_preview.journal.id }}">
+                    <button type="submit" class="btn btn-warning">ยืนยัน Reverse Entry</button>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+<script>
+    document.addEventListener('DOMContentLoaded', function () {
+        const reverseEntryModalElement = document.getElementById('reverseEntryModal');
+        if (reverseEntryModalElement) {
+            const reverseEntryModal = new bootstrap.Modal(reverseEntryModalElement);
+            reverseEntryModal.show();
+        }
+    });
+</script>
+{% endif %}
+{% endblock %}

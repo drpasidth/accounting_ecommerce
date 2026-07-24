@@ -1,0 +1,478 @@
+{% extends 'accounting/base.html' %}
+{% load accounting_extras %}
+{% block extra_head %}
+<style>
+    #reportMappingModal .modal-content {
+        height: 100vh;
+    }
+    #reportMappingModal form {
+        display: flex;
+        flex-direction: column;
+        min-height: 0;
+        flex: 1 1 auto;
+    }
+    #reportMappingModal .modal-body {
+        flex: 1 1 auto;
+        min-height: 0;
+        overflow-y: auto;
+        padding-bottom: 5rem;
+    }
+    #reportMappingModal .modal-footer {
+        flex-shrink: 0;
+        background: #fff;
+        border-top: 1px solid rgba(0, 0, 0, .125);
+    }
+    #mappingApprovalPanel {
+        border: 1px solid #b6d4fe;
+        border-radius: .75rem;
+        background: #f8fbff;
+    }
+    #mappingApprovalSummary {
+        max-height: 45vh;
+        overflow-y: auto;
+    }
+</style>
+{% endblock %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+    <div>
+        <h1 class="mb-0">📊 งบการเงิน</h1>
+        {% if current_fy %}
+            <small class="text-muted">ปีงบประมาณ: {{ current_fy.year_label }} ({{ current_fy.start_date|date:"d/m/Y" }} – {{ current_fy.end_date|date:"d/m/Y" }})</small>
+        {% else %}
+            <small class="text-warning">⚠️ ยังไม่ได้เลือกปีงบประมาณ — ใช้ข้อมูลทั้งหมด</small>
+        {% endif %}
+    </div>
+    <div class="d-flex align-items-center gap-2 flex-wrap">
+        <div class="btn-group" role="group" aria-label="Report mapping mode">
+            <form method="post" class="d-inline">
+                {% csrf_token %}
+                <input type="hidden" name="action" value="set_report_mapping_mode">
+                <input type="hidden" name="report_mapping_mode" value="default">
+                <button type="submit" class="btn {% if report_mapping_mode == 'default' %}btn-success{% else %}btn-outline-success{% endif %}">
+                    Default ที่ระบบแนะนำ
+                </button>
+            </form>
+            <form method="post" class="d-inline">
+                {% csrf_token %}
+                <input type="hidden" name="action" value="set_report_mapping_mode">
+                <input type="hidden" name="report_mapping_mode" value="mapping">
+                <button type="submit" class="btn {% if use_report_mapping %}btn-primary{% else %}btn-outline-primary{% endif %}">
+                    ใช้ Mapping
+                </button>
+            </form>
+        </div>
+        <button type="button" class="btn btn-outline-primary" data-bs-toggle="modal" data-bs-target="#reportMappingModal">
+            🧩 Mapping เลขบัญชี
+        </button>
+    </div>
+</div>
+<div class="alert {% if use_report_mapping %}alert-primary{% else %}alert-success{% endif %} py-2 small">
+    โหมดรายงานปัจจุบัน:
+    {% if use_report_mapping %}
+        ใช้ Mapping ที่บันทึกไว้
+    {% else %}
+        ใช้ Default ที่ระบบแนะนำจากประเภทบัญชี
+    {% endif %}
+</div>
+<ul class="nav nav-tabs mb-3" id="reportTabs" role="tablist">
+    <li class="nav-item" role="presentation">
+        <button class="nav-link {% if not tax_report_selected and not stock_report_selected %}active{% endif %}" id="trial-balance-tab" data-bs-toggle="tab" data-bs-target="#trial-balance-pane" type="button" role="tab" aria-controls="trial-balance-pane" aria-selected="{% if not tax_report_selected and not stock_report_selected %}true{% else %}false{% endif %}">งบทดลอง</button>
+    </li>
+    <li class="nav-item" role="presentation">
+        <button class="nav-link" id="profit-loss-tab" data-bs-toggle="tab" data-bs-target="#profit-loss-pane" type="button" role="tab" aria-controls="profit-loss-pane" aria-selected="false">งบกำไร-ขาดทุน</button>
+    </li>
+    <li class="nav-item" role="presentation">
+        <button class="nav-link" id="balance-sheet-tab" data-bs-toggle="tab" data-bs-target="#balance-sheet-pane" type="button" role="tab" aria-controls="balance-sheet-pane" aria-selected="false">งบดุล</button>
+    </li>
+    <li class="nav-item" role="presentation">
+        <button class="nav-link" id="cash-flow-tab" data-bs-toggle="tab" data-bs-target="#cash-flow-pane" type="button" role="tab" aria-controls="cash-flow-pane" aria-selected="false">งบกระแสเงินสด</button>
+    </li>
+</ul>
+
+<div class="tab-content" id="reportTabsContent">
+    <div class="tab-pane fade show active" id="trial-balance-pane" role="tabpanel" aria-labelledby="trial-balance-tab" tabindex="0">
+        <div class="panel p-3">
+            <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+                <h3 class="mb-0">งบทดลอง</h3>
+                <a class="btn btn-outline-primary btn-sm" href="{% tenant_url 'accounting:export_trial_balance_excel' %}">Export Excel</a>
+            </div>
+            <div class="table-responsive">
+                <table class="table table-striped table-hover align-middle">
+                    <thead><tr><th>รหัส</th><th>ชื่อบัญชี</th><th>ประเภท</th><th class="text-end">เดบิต</th><th class="text-end">เครดิต</th><th class="text-end">คงเหลือ</th></tr></thead>
+                    <tbody>
+                    {% for row in balances %}
+                        <tr>
+                            <td>{{ row.code }}</td>
+                            <td>{{ row.name }}</td>
+                            <td>{{ row.type }}</td>
+                            <td class="text-end">{{ row.debit|currency }}</td>
+                            <td class="text-end">{{ row.credit|currency }}</td>
+                            <td class="text-end">{{ row.balance|currency }}</td>
+                        </tr>
+                    {% endfor %}
+                    </tbody>
+                    <tfoot>
+                        <tr>
+                            <th colspan="3" class="text-end">รวมทั้งสิ้น</th>
+                            <th class="text-end">{{ total_dr|currency }}</th>
+                            <th class="text-end">{{ total_cr|currency }}</th>
+                            <th></th>
+                        </tr>
+                    </tfoot>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <div class="tab-pane fade" id="profit-loss-pane" role="tabpanel" aria-labelledby="profit-loss-tab" tabindex="0">
+        <div class="panel p-3">
+            <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+                <h3 class="mb-0">งบกำไร-ขาดทุน</h3>
+                <div class="d-flex gap-2 align-items-center">
+                    <a href="{% tenant_url 'accounting:accounts' %}" class="btn btn-outline-success btn-sm">🎯 ตั้งงบประมาณ</a>
+                    <a class="btn btn-outline-primary btn-sm" href="{% tenant_url 'accounting:export_income_statement_excel' %}">Export Excel</a>
+                </div>
+            </div>
+            <div class="table-responsive">
+                <table class="table align-middle mb-0">
+                    <thead class="table-dark">
+                        <tr>
+                            <th>รหัส</th>
+                            <th>รายการ</th>
+                            <th class="text-end">จริง (บาท)</th>
+                            <th class="text-end text-warning">งบประมาณ</th>
+                            <th class="text-end text-info">ผลต่าง</th>
+                            <th class="text-end">% รายได้</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+
+                        <!-- รายได้ -->
+                        <tr class="table-success">
+                            <td colspan="2"><strong>รายได้</strong></td>
+                            <td class="text-end fw-bold">{{ revenue|currency }}</td>
+                            <td class="text-end fw-bold text-warning">{{ budget_revenue|currency }}</td>
+                            <td class="text-end fw-bold {% if var_revenue >= 0 %}text-success{% else %}text-danger{% endif %}">
+                                {% if budget_revenue %}{{ var_revenue|currency }}{% else %}<span class="text-muted">—</span>{% endif %}
+                            </td>
+                            <td class="text-end fw-bold">100.00%</td>
+                        </tr>
+                        {% for item in revenue_items %}
+                        <tr>
+                            <td class="text-muted ps-4" style="font-size:.85rem;">{{ item.code }}</td>
+                            <td class="ps-4" style="font-size:.85rem;">{{ item.name }}</td>
+                            <td class="text-end" style="font-size:.85rem;">{{ item.balance|currency }}</td>
+                            <td class="text-end text-warning" style="font-size:.85rem;">{% if item.budget %}{{ item.budget|currency }}{% else %}<span class="text-muted">—</span>{% endif %}</td>
+                            <td class="text-end {% if item.variance >= 0 %}text-success{% else %}text-danger{% endif %}" style="font-size:.85rem;">
+                                {% if item.budget %}{{ item.variance|currency }}{% else %}<span class="text-muted">—</span>{% endif %}
+                            </td>
+                            <td class="text-end text-muted" style="font-size:.85rem;">{{ item.pct }}%</td>
+                        </tr>
+                        {% endfor %}
+
+                        <!-- ต้นทุนขาย -->
+                        <tr class="table-warning">
+                            <td colspan="2"><strong>ต้นทุนขาย (COGS)</strong></td>
+                            <td class="text-end fw-bold text-danger">{{ cogs|currency }}</td>
+                            <td class="text-end fw-bold text-warning">{{ budget_cogs|currency }}</td>
+                            <td class="text-end fw-bold {% if var_cogs <= 0 %}text-success{% else %}text-danger{% endif %}">
+                                {% if budget_cogs %}{{ var_cogs|currency }}{% else %}<span class="text-muted">—</span>{% endif %}
+                            </td>
+                            <td class="text-end fw-bold text-danger">
+                                {% if revenue %}{% widthratio cogs revenue 100 %}%{% else %}-{% endif %}
+                            </td>
+                        </tr>
+                        {% for item in cogs_items %}
+                        <tr>
+                            <td class="text-muted ps-4" style="font-size:.85rem;">{{ item.code }}</td>
+                            <td class="ps-4" style="font-size:.85rem;">{{ item.name }}</td>
+                            <td class="text-end text-danger" style="font-size:.85rem;">{{ item.balance|currency }}</td>
+                            <td class="text-end text-warning" style="font-size:.85rem;">{% if item.budget %}{{ item.budget|currency }}{% else %}<span class="text-muted">—</span>{% endif %}</td>
+                            <td class="text-end {% if item.variance <= 0 %}text-success{% else %}text-danger{% endif %}" style="font-size:.85rem;">
+                                {% if item.budget %}{{ item.variance|currency }}{% else %}<span class="text-muted">—</span>{% endif %}
+                            </td>
+                            <td class="text-end text-danger" style="font-size:.85rem;">{{ item.pct }}%</td>
+                        </tr>
+                        {% endfor %}
+
+                        <!-- กำไรขั้นต้น -->
+                        <tr class="table-light border-top border-2">
+                            <td colspan="2"><strong>กำไรขั้นต้น</strong></td>
+                            <td class="text-end fw-bold {% if gross_profit >= 0 %}text-success{% else %}text-danger{% endif %}">{{ gross_profit|currency }}</td>
+                            <td class="text-end fw-bold text-warning">{{ budget_gross_profit|currency }}</td>
+                            <td class="text-end fw-bold {% if var_gross_profit >= 0 %}text-success{% else %}text-danger{% endif %}">
+                                {% if budget_gross_profit %}{{ var_gross_profit|currency }}{% else %}<span class="text-muted">—</span>{% endif %}
+                            </td>
+                            <td class="text-end fw-bold {% if gross_profit >= 0 %}text-success{% else %}text-danger{% endif %}">
+                                {% if revenue %}{% widthratio gross_profit revenue 100 %}%{% else %}-{% endif %}
+                            </td>
+                        </tr>
+
+                        <!-- ค่าใช้จ่าย -->
+                        <tr class="table-warning">
+                            <td colspan="2"><strong>ค่าใช้จ่าย</strong></td>
+                            <td class="text-end fw-bold text-danger">{{ expenses|currency }}</td>
+                            <td class="text-end fw-bold text-warning">{{ budget_expenses|currency }}</td>
+                            <td class="text-end fw-bold {% if var_expenses <= 0 %}text-success{% else %}text-danger{% endif %}">
+                                {% if budget_expenses %}{{ var_expenses|currency }}{% else %}<span class="text-muted">—</span>{% endif %}
+                            </td>
+                            <td class="text-end fw-bold text-danger">
+                                {% if revenue %}{% widthratio expenses revenue 100 %}%{% else %}-{% endif %}
+                            </td>
+                        </tr>
+                        {% for item in expense_items %}
+                        <tr>
+                            <td class="text-muted ps-4" style="font-size:.85rem;">{{ item.code }}</td>
+                            <td class="ps-4" style="font-size:.85rem;">{{ item.name }}</td>
+                            <td class="text-end text-danger" style="font-size:.85rem;">{{ item.balance|currency }}</td>
+                            <td class="text-end text-warning" style="font-size:.85rem;">{% if item.budget %}{{ item.budget|currency }}{% else %}<span class="text-muted">—</span>{% endif %}</td>
+                            <td class="text-end {% if item.variance <= 0 %}text-success{% else %}text-danger{% endif %}" style="font-size:.85rem;">
+                                {% if item.budget %}{{ item.variance|currency }}{% else %}<span class="text-muted">—</span>{% endif %}
+                            </td>
+                            <td class="text-end text-danger" style="font-size:.85rem;">{{ item.pct }}%</td>
+                        </tr>
+                        {% endfor %}
+
+                    </tbody>
+                    <tfoot class="table-dark">
+                        <tr>
+                            <th colspan="2" class="fs-6">กำไรสุทธิ</th>
+                            <th class="text-end fs-6 {% if net_profit >= 0 %}text-success{% else %}text-danger{% endif %}">{{ net_profit|currency }}</th>
+                            <th class="text-end fs-6 text-warning">{{ budget_net_profit|currency }}</th>
+                            <th class="text-end fs-6 {% if var_net_profit >= 0 %}text-success{% else %}text-danger{% endif %}">
+                                {% if budget_net_profit %}{{ var_net_profit|currency }}{% else %}<span class="text-muted">—</span>{% endif %}
+                            </th>
+                            <th class="text-end fs-6 {% if net_profit >= 0 %}text-success{% else %}text-danger{% endif %}">
+                                {% if revenue %}{% widthratio net_profit revenue 100 %}%{% else %}-{% endif %}
+                            </th>
+                        </tr>
+                    </tfoot>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <div class="tab-pane fade" id="balance-sheet-pane" role="tabpanel" aria-labelledby="balance-sheet-tab" tabindex="0">
+        <div class="panel p-3">
+            <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+                <h3 class="mb-0">งบดุล</h3>
+                <a class="btn btn-outline-dark btn-sm" href="{% tenant_url 'accounting:export_balance_sheet_excel' %}">Export Excel</a>
+            </div>
+            <div class="row g-3">
+                <div class="col-lg-4">
+                    <table class="table table-striped table-sm">
+                        <thead><tr><th>สรุป</th><th class="text-end">จำนวน</th></tr></thead>
+                        <tbody>
+                            <tr><td>รวมสินทรัพย์</td><td class="text-end">{{ total_assets|currency }}</td></tr>
+                            <tr><td>รวมหนี้สิน</td><td class="text-end">{{ total_liabilities|currency }}</td></tr>
+                            <tr><td>รวมส่วนของผู้ถือหุ้น</td><td class="text-end">{{ total_equity|currency }}</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+                <div class="col-lg-8">
+                    <div class="table-responsive mb-3">
+                        <table class="table table-striped table-sm align-middle">
+                            <thead><tr><th colspan="2">สินทรัพย์</th><th class="text-end">จำนวน</th></tr></thead>
+                            <tbody>
+                                {% for item in assets %}
+                                <tr><td>{{ item.code }}</td><td>{{ item.name }}</td><td class="text-end">{{ item.balance|currency }}</td></tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                    <div class="table-responsive">
+                        <table class="table table-striped table-sm align-middle">
+                            <thead><tr><th colspan="2">หนี้สินและทุน</th><th class="text-end">จำนวน</th></tr></thead>
+                            <tbody>
+                                {% for item in liabilities %}
+                                <tr><td>{{ item.code }}</td><td>{{ item.name }}</td><td class="text-end">{{ item.balance|currency }}</td></tr>
+                                {% endfor %}
+                                {% for item in equity %}
+                                <tr><td>{{ item.code }}</td><td>{{ item.name }}</td><td class="text-end">{{ item.balance|currency }}</td></tr>
+                                {% endfor %}
+                                <tr><td colspan="2">กำไรสุทธิงวดปัจจุบัน</td><td class="text-end">{{ net_profit|currency }}</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="tab-pane fade" id="cash-flow-pane" role="tabpanel" aria-labelledby="cash-flow-tab" tabindex="0">
+        <div class="panel p-3">
+            <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+                <h3 class="mb-0">งบกระแสเงินสด</h3>
+                <a class="btn btn-outline-secondary btn-sm" href="{% tenant_url 'accounting:export_cash_flow_excel' %}">Export Excel</a>
+            </div>
+            <div class="row g-3">
+                <div class="col-lg-5">
+                    <div class="table-responsive">
+                        <table class="table table-striped align-middle">
+                            <thead><tr><th>รายการ</th><th class="text-end">จำนวน</th></tr></thead>
+                            <tbody>
+                                <tr><td>กระแสเงินสดจากกิจกรรมดำเนินงาน</td><td class="text-end">{{ operating_cash_flow|currency }}</td></tr>
+                                <tr><td>กระแสเงินสดจากกิจกรรมลงทุน</td><td class="text-end">{{ investing_cash_flow|currency }}</td></tr>
+                                <tr><td>กระแสเงินสดจากกิจกรรมจัดหาเงิน</td><td class="text-end">{{ financing_cash_flow|currency }}</td></tr>
+                            </tbody>
+                            <tfoot>
+                                <tr><th>กระแสเงินสดสุทธิ</th><th class="text-end">{{ net_cash_flow|currency }}</th></tr>
+                            </tfoot>
+                        </table>
+                    </div>
+                </div>
+                <div class="col-lg-7">
+                    <div class="table-responsive">
+                        <table class="table table-striped table-sm align-middle">
+                            <thead><tr><th>บัญชีเงินสด/ธนาคาร</th><th class="text-end">ยอดคงเหลือ</th></tr></thead>
+                            <tbody>
+                                {% for item in cash_accounts %}
+                                <tr><td>{{ item.code }} — {{ item.name }}</td><td class="text-end">{{ item.balance|currency }}</td></tr>
+                                {% empty %}
+                                <tr><td colspan="2" class="text-center text-muted">ไม่พบบัญชีเงินสดหรือธนาคาร</td></tr>
+                                {% endfor %}
+                            </tbody>
+                            <tfoot>
+                                <tr><th>รวมเงินสดและรายการเทียบเท่าเงินสด</th><th class="text-end">{{ total_cash|currency }}</th></tr>
+                            </tfoot>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+<div class="modal fade" id="reportMappingModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-fullscreen modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header bg-primary text-white">
+                <h5 class="modal-title">🧩 Mapping เลขบัญชีสำหรับงบการเงิน</h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+            </div>
+            <form method="post" id="reportMappingForm">
+                {% csrf_token %}
+                <input type="hidden" name="action" value="save_report_mapping">
+                <div class="modal-body">
+                    <div class="alert alert-info small">
+                        เลือกบัญชีที่ต้องการให้แสดงในแต่ละ section ของงบการเงิน
+                        ถ้าเลือกบัญชีคุม ระบบจะรวมบัญชีย่อยใต้บัญชีคุมนั้นให้อัตโนมัติ
+                        ถ้า section ใดไม่เลือกบัญชี ระบบจะใช้ค่าเดิมจากประเภทบัญชี เช่น revenue, asset, expense
+                    </div>
+                    <div class="d-none mb-3 p-3" id="mappingApprovalPanel">
+                        <div class="d-flex justify-content-between align-items-start gap-2 mb-2">
+                            <div>
+                                <h5 class="mb-1">ตรวจสอบ Mapping ก่อนบันทึก</h5>
+                                <div class="small text-muted">บัญชีคุมที่เลือกจะรวมบัญชีย่อยใต้มันในรายงานอัตโนมัติ</div>
+                            </div>
+                            <button type="button" class="btn btn-sm btn-outline-secondary" id="editMappingSelectionBtn">กลับไปแก้ไข</button>
+                        </div>
+                        <div id="mappingApprovalSummary"></div>
+                        <div class="text-end mt-3">
+                            <button type="button" class="btn btn-success" id="approveMappingBtn">ยืนยันและบันทึก Mapping</button>
+                        </div>
+                    </div>
+                    <div class="row g-3">
+                        {% for mapping_section in mapping_sections %}
+                        <div class="col-lg-6">
+                            <label class="form-label fw-semibold">{{ mapping_section.label }}</label>
+                            <select name="{{ mapping_section.field_name }}" class="form-select mapping-select" multiple size="8" data-section-label="{{ mapping_section.label }}">
+                                {% if mapping_section.parent_accounts %}
+                                <optgroup label="บัญชีคุม / Parent accounts">
+                                    {% for account in mapping_section.parent_accounts %}
+                                    <option value="{{ account.code }}" {% if account.code in mapping_section.selected_codes %}selected{% endif %}>
+                                        {{ account.code }} — {{ account.name }} [บัญชีคุม] ({{ account.get_type_display }})
+                                    </option>
+                                    {% endfor %}
+                                </optgroup>
+                                {% endif %}
+                                {% if mapping_section.child_accounts %}
+                                <optgroup label="บัญชีย่อย / Child accounts">
+                                    {% for account in mapping_section.child_accounts %}
+                                    <option value="{{ account.code }}" {% if account.code in mapping_section.selected_codes %}selected{% endif %}>
+                                        {{ account.code }} — {{ account.name }}{% if account.parent_display %} | บัญชีคุม: {{ account.parent_display }}{% endif %} ({{ account.get_type_display }})
+                                    </option>
+                                    {% endfor %}
+                                </optgroup>
+                                {% endif %}
+                                {% if not mapping_section.parent_accounts and not mapping_section.child_accounts %}
+                                <option disabled>ไม่มีบัญชีประเภทนี้</option>
+                                {% endif %}
+                            </select>
+                            <small class="text-muted">กด Ctrl ค้างไว้เพื่อเลือกหลายบัญชี</small>
+                        </div>
+                        {% endfor %}
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">ยกเลิก</button>
+                    <button type="button" class="btn btn-primary" id="reviewMappingBtn">ตรวจสอบก่อนบันทึก</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+    const form = document.getElementById('reportMappingForm');
+    const reviewButton = document.getElementById('reviewMappingBtn');
+    const approvalPanel = document.getElementById('mappingApprovalPanel');
+    const approvalSummary = document.getElementById('mappingApprovalSummary');
+    const approveButton = document.getElementById('approveMappingBtn');
+    const editButton = document.getElementById('editMappingSelectionBtn');
+
+    function cleanOptionText(text) {
+        return text.replace(/\s+/g, ' ').trim();
+    }
+
+    function buildMappingSummary() {
+        approvalSummary.innerHTML = '';
+        document.querySelectorAll('.mapping-select').forEach(function (select) {
+            const sectionCard = document.createElement('div');
+            sectionCard.className = 'border rounded bg-white p-2 mb-2';
+
+            const title = document.createElement('div');
+            title.className = 'fw-semibold mb-1';
+            title.textContent = select.dataset.sectionLabel;
+            sectionCard.appendChild(title);
+
+            const selectedOptions = Array.from(select.selectedOptions).filter(function (option) {
+                return !option.disabled;
+            });
+
+            if (selectedOptions.length) {
+                const list = document.createElement('ul');
+                list.className = 'mb-0 small';
+                selectedOptions.forEach(function (option) {
+                    const item = document.createElement('li');
+                    item.textContent = cleanOptionText(option.textContent);
+                    list.appendChild(item);
+                });
+                sectionCard.appendChild(list);
+            } else {
+                const fallback = document.createElement('div');
+                fallback.className = 'small text-muted';
+                fallback.textContent = 'ไม่ได้เลือกบัญชี: ระบบจะใช้ค่าเริ่มต้นตามประเภทบัญชี';
+                sectionCard.appendChild(fallback);
+            }
+
+            approvalSummary.appendChild(sectionCard);
+        });
+    }
+
+    reviewButton?.addEventListener('click', function () {
+        buildMappingSummary();
+        approvalPanel.classList.remove('d-none');
+        approvalPanel.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+
+    editButton?.addEventListener('click', function () {
+        approvalPanel.classList.add('d-none');
+    });
+
+    approveButton?.addEventListener('click', function () {
+        form.submit();
+    });
+});
+</script>
+{% endblock %}

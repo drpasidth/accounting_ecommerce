@@ -1,0 +1,275 @@
+{% load accounting_extras %}
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Payroll Slip {{ payment.employee.emp_no }}</title>
+    <style>
+        html, body { margin: 0; padding: 0; font-family: Arial, sans-serif; background: #f8fafc; font-size: 16px; line-height: 1.2; }
+        .toolbar { max-width: 190mm; margin: 8px auto; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+        .toolbar-right { display: flex; align-items: center; gap: 8px; }
+        .toolbar label { font-size: 12px; color: #334155; }
+        .scale-select {
+            border: 1px solid #cbd5e1;
+            border-radius: 6px;
+            padding: 4px 6px;
+            background: #fff;
+            font-size: 12px;
+        }
+        .btn { border: 1px solid #cbd5e1; padding: 6px 10px; border-radius: 6px; text-decoration: none; color: #0f172a; background: #fff; cursor: pointer; font-size: 12px; }
+        .btn-primary { background: #2563eb; color: #fff; border-color: #2563eb; }
+        .print-sheet {
+            width: 190mm;
+            height: 285mm;
+            margin: 0 auto;
+            background: #fff;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+            transform-origin: top center;
+            transform: scale(var(--slip-scale, 1));
+        }
+        .slip {
+            width: 190mm;
+            height: 141.5mm;
+            box-sizing: border-box;
+            padding: 5mm 7mm;
+            border: 1px solid #dbe3ea;
+            page-break-inside: avoid;
+            break-inside: avoid;
+        }
+        .cut-line {
+            height: 2mm;
+            border-top: 1px dashed #94a3b8;
+            border-bottom: 1px dashed #94a3b8;
+            margin: 0.5mm 0;
+            flex: 0 0 auto;
+        }
+        .header { border-bottom: 1px solid #2563eb; padding-bottom: 3mm; margin-bottom: 3mm; display: flex; justify-content: space-between; align-items: flex-start; gap: 4mm; }
+        .title { font-size: 21px; font-weight: 700; margin: 0 0 1mm 0; }
+        .subtitle { margin: 0; color: #334155; }
+        .meta { text-align: right; }
+        .copy-label {
+            display: inline-block;
+            font-size: 10px;
+            font-weight: 700;
+            border: 1px solid #2563eb;
+            color: #1d4ed8;
+            border-radius: 4px;
+            padding: 1px 6px;
+            margin-bottom: 1mm;
+        }
+        .section { margin-bottom: 2.2mm; }
+        .grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 2mm; }
+        .muted { color: #64748b; font-size: 15px; }
+        .amount-table { width: 100%; border-collapse: collapse; }
+        .amount-table td { padding: 0.6mm 0; font-size: 16.5px; }
+        .right { text-align: right; }
+        .danger { color: #b91c1c; }
+        .primary { color: #1d4ed8; }
+        .success { color: #15803d; }
+        .bold { font-weight: 700; }
+        .two-col { display: grid; grid-template-columns: 1.35fr 1fr; gap: 3mm; }
+        .box { border: 1px solid #cbd5e1; padding: 2mm; }
+        .sign-row { margin-top: 2mm; display: grid; grid-template-columns: 1fr 1fr; gap: 6mm; text-align: center; }
+        .line { margin-bottom: 0.8mm; border-bottom: 1px solid #94a3b8; height: 6mm; }
+        @media print {
+            @page { size: A4 portrait; margin: 0; }
+            html, body { width: 210mm; height: 297mm; margin: 0 !important; padding: 0 !important; background: #fff !important; overflow: hidden !important; }
+            .toolbar { display: none !important; }
+            .print-sheet {
+                display: block !important;
+                width: 190mm !important;
+                height: 285mm !important;
+                margin: 0 auto !important;
+                padding: 0 !important;
+                position: relative !important;
+                top: 0 !important;
+                left: 0 !important;
+                transform: none !important;
+                transform-origin: top center !important;
+                page-break-after: avoid !important;
+                break-after: avoid-page !important;
+                page-break-inside: avoid !important;
+                break-inside: avoid !important;
+                overflow: hidden !important;
+            }
+            .slip {
+                border: 0 !important;
+                width: 190mm !important;
+                height: 141.5mm !important;
+                margin: 0 !important;
+                padding: 5mm 7mm !important;
+                page-break-inside: avoid !important;
+                break-inside: avoid !important;
+            }
+            .cut-line { height: 1.5mm !important; margin: 0 !important; }
+        }
+    </style>
+</head>
+<body class="paper-a5">
+<div class="toolbar">
+    <a href="javascript:history.back()" class="btn">ย้อนกลับ</a>
+    <div class="toolbar-right">
+        <label for="scaleSelect">Scale</label>
+        <select id="scaleSelect" class="scale-select" onchange="setSlipScale(this.value)">
+            <option value="1">100%</option>
+            <option value="0.97">97%</option>
+            <option value="0.95">95%</option>
+            <option value="0.93">93%</option>
+            <option value="0.92" selected>92%</option>
+            <option value="0.90">90%</option>
+            <option value="0.88">88%</option>
+            <option value="0.85">85%</option>
+        </select>
+        <button onclick="printSlipA5()" class="btn btn-primary">พิมพ์ครึ่ง A4 (A5)</button>
+    </div>
+</div>
+
+<div class="print-sheet">
+<div class="slip">
+    <div class="header">
+        <div>
+            <p class="title">{{ company_settings.company_name|default:'บริษัท ของท่าน จำกัด' }}</p>
+            <p class="subtitle muted">{{ company_settings.address|default:'-' }}</p>
+        </div>
+        <div class="meta">
+            <div class="copy-label">ต้นฉบับ</div>
+            <p class="title" style="color:#1d4ed8;">Payroll Slip</p>
+            <p class="subtitle muted">รอบ {{ payment.period.month }}/{{ payment.period.year }}</p>
+            <p class="subtitle muted">วันที่คำนวณ {{ payment.calculation_date|date:'d/m/Y' }}</p>
+        </div>
+    </div>
+
+    <div class="section grid">
+        <div><div class="muted">รหัสพนักงาน</div><div class="bold">{{ payment.employee.emp_no }}</div></div>
+        <div><div class="muted">ชื่อพนักงาน</div><div class="bold">{{ payment.employee.name }}</div></div>
+        <div><div class="muted">ตำแหน่ง</div><div class="bold">{{ payment.employee.position }}</div></div>
+        <div><div class="muted">ประเภท</div><div class="bold">{{ payment.get_payment_type_display }}</div></div>
+    </div>
+
+    <div class="section two-col">
+        <div>
+            <table class="amount-table">
+                <tr>
+                    <td>ค่าจ้าง/เงินเดือน</td>
+                    <td class="right bold">{{ payment.amount|currency }}</td>
+                </tr>
+                <tr>
+                    <td class="danger">ภาษีหัก ณ ที่จ่าย</td>
+                    <td class="right danger bold">- {{ wht_amount|currency }}</td>
+                </tr>
+                <tr>
+                    <td class="primary">ประกันสังคม ({{ social_security_rate }}%, สูงสุด {{ social_security_max|currency }})</td>
+                    <td class="right primary bold">- {{ ssf_amount|currency }}</td>
+                </tr>
+                <tr>
+                    <td class="bold">ยอดสุทธิรับจริง</td>
+                    <td class="right success bold">{{ net_pay|currency }}</td>
+                </tr>
+            </table>
+            <div class="muted" style="margin-top:2mm;">จำนวนเงินตัวอักษร: {{ net_pay|bahttext }}</div>
+        </div>
+        <div class="box">
+            <div class="muted">หมายเหตุ</div>
+            <div>{{ payment.note|default:'-' }}</div>
+            {% if payment.payment_type == 'wage' %}
+            <div style="margin-top:2mm;"><span class="muted">จำนวนวันทำงาน</span> <span class="bold">{{ payment.days_worked }}</span> วัน</div>
+            {% endif %}
+        </div>
+    </div>
+
+    <div class="sign-row">
+        <div>
+            <div class="line"></div>
+            ผู้จ่ายเงิน
+        </div>
+        <div>
+            <div class="line"></div>
+            ผู้รับเงิน
+        </div>
+    </div>
+</div>
+
+<div class="cut-line"></div>
+
+<div class="slip">
+    <div class="header">
+        <div>
+            <p class="title">{{ company_settings.company_name|default:'บริษัท ของท่าน จำกัด' }}</p>
+            <p class="subtitle muted">{{ company_settings.address|default:'-' }}</p>
+        </div>
+        <div class="meta">
+            <div class="copy-label">สำเนา</div>
+            <p class="title" style="color:#1d4ed8;">Payroll Slip</p>
+            <p class="subtitle muted">รอบ {{ payment.period.month }}/{{ payment.period.year }}</p>
+            <p class="subtitle muted">วันที่คำนวณ {{ payment.calculation_date|date:'d/m/Y' }}</p>
+        </div>
+    </div>
+
+    <div class="section grid">
+        <div><div class="muted">รหัสพนักงาน</div><div class="bold">{{ payment.employee.emp_no }}</div></div>
+        <div><div class="muted">ชื่อพนักงาน</div><div class="bold">{{ payment.employee.name }}</div></div>
+        <div><div class="muted">ตำแหน่ง</div><div class="bold">{{ payment.employee.position }}</div></div>
+        <div><div class="muted">ประเภท</div><div class="bold">{{ payment.get_payment_type_display }}</div></div>
+    </div>
+
+    <div class="section two-col">
+        <div>
+            <table class="amount-table">
+                <tr>
+                    <td>ค่าจ้าง/เงินเดือน</td>
+                    <td class="right bold">{{ payment.amount|currency }}</td>
+                </tr>
+                <tr>
+                    <td class="danger">ภาษีหัก ณ ที่จ่าย</td>
+                    <td class="right danger bold">- {{ wht_amount|currency }}</td>
+                </tr>
+                <tr>
+                    <td class="primary">ประกันสังคม ({{ social_security_rate }}%, สูงสุด {{ social_security_max|currency }})</td>
+                    <td class="right primary bold">- {{ ssf_amount|currency }}</td>
+                </tr>
+                <tr>
+                    <td class="bold">ยอดสุทธิรับจริง</td>
+                    <td class="right success bold">{{ net_pay|currency }}</td>
+                </tr>
+            </table>
+            <div class="muted" style="margin-top:2mm;">จำนวนเงินตัวอักษร: {{ net_pay|bahttext }}</div>
+        </div>
+        <div class="box">
+            <div class="muted">หมายเหตุ</div>
+            <div>{{ payment.note|default:'-' }}</div>
+            {% if payment.payment_type == 'wage' %}
+            <div style="margin-top:2mm;"><span class="muted">จำนวนวันทำงาน</span> <span class="bold">{{ payment.days_worked }}</span> วัน</div>
+            {% endif %}
+        </div>
+    </div>
+
+    <div class="sign-row">
+        <div>
+            <div class="line"></div>
+            ผู้จ่ายเงิน
+        </div>
+        <div>
+            <div class="line"></div>
+            ผู้รับเงิน
+        </div>
+    </div>
+</div>
+</div>
+
+<script>
+function setSlipScale(value) {
+    document.documentElement.style.setProperty('--slip-scale', value);
+}
+
+function printSlipA5() {
+    window.print();
+}
+
+// default scale for reliable single-page print
+setSlipScale(document.getElementById('scaleSelect').value);
+</script>
+</body>
+</html>

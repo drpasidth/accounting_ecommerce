@@ -1,0 +1,176 @@
+{% extends 'accounting/base.html' %}
+{% load accounting_extras %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-start mb-3 flex-wrap gap-2">
+    <div>
+        <h1 class="mb-0">📈 รายงาน Job Costing</h1>
+        <small class="text-muted">
+            {% if report_mode == 'detail' %}แยกรายการต้นทุน{% else %}สรุปตามงาน{% endif %}
+            {% if start_date or end_date %}
+                — {{ start_date|default:'—' }} ถึง {{ end_date|default:'—' }}
+            {% elif current_fy %}
+                — ปีงบประมาณ {{ current_fy.year_label }}
+            {% endif %}
+        </small>
+    </div>
+    <div class="d-flex align-items-center gap-2 flex-wrap">
+        <span class="badge {% if job_costing_link_gl %}bg-success{% else %}bg-secondary{% endif %} fs-6">
+            {% if job_costing_link_gl %}เชื่อมโยงบัญชี GL{% else %}ไม่เชื่อมโยงบัญชี{% endif %}
+        </span>
+        <a href="{% tenant_url 'accounting:export_job_cost_report_pdf' %}?report_mode={{ report_mode }}&start_date={{ start_date }}&end_date={{ end_date }}&job_id={{ job_filter }}" class="btn btn-outline-danger">
+            📄 ส่งออก PDF
+        </a>
+    </div>
+</div>
+
+<div class="card panel p-3 mb-4">
+    <form method="get" class="row g-3 align-items-end">
+        <div class="col-md-2">
+            <label class="form-label">รูปแบบรายงาน</label>
+            <select name="report_mode" class="form-select">
+                <option value="summary" {% if report_mode == 'summary' %}selected{% endif %}>รวมรายการ (ต่องาน)</option>
+                <option value="detail" {% if report_mode == 'detail' %}selected{% endif %}>แยกรายการ</option>
+            </select>
+        </div>
+        <div class="col-md-2">
+            <label class="form-label">วันที่เริ่ม</label>
+            <input type="date" name="start_date" class="form-control" value="{{ start_date }}">
+        </div>
+        <div class="col-md-2">
+            <label class="form-label">วันที่สิ้นสุด</label>
+            <input type="date" name="end_date" class="form-control" value="{{ end_date }}">
+        </div>
+        <div class="col-md-3">
+            <label class="form-label">งาน (ไม่บังคับ)</label>
+            <select name="job_id" class="form-select">
+                <option value="">ทุกงาน</option>
+                {% for job in jobs %}
+                <option value="{{ job.id }}" {% if job_filter == job.id|stringformat:'s' %}selected{% endif %}>
+                    {{ job.job_no }} — {{ job.description|default:job.product.name|default:'—' }}
+                </option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="col-md-2">
+            <button type="submit" class="btn btn-primary w-100">แสดงรายงาน</button>
+        </div>
+        <div class="col-md-1">
+            <a href="{% tenant_url 'accounting:job_cost_report' %}" class="btn btn-outline-secondary w-100" title="ล้างตัวกรอง">ล้าง</a>
+        </div>
+    </form>
+</div>
+
+{% if report_mode == 'detail' %}
+<div class="card panel p-0">
+    <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0">
+            <thead class="table-dark">
+                <tr>
+                    <th>วันที่</th>
+                    <th>เลขที่งาน</th>
+                    <th>ประเภท</th>
+                    <th>รายละเอียด</th>
+                    <th>พนักงาน</th>
+                    <th class="text-end">จำนวนเงิน</th>
+                    <th>อ้างอิง</th>
+                    <th class="text-center">GL</th>
+                </tr>
+            </thead>
+            <tbody>
+            {% for row in detail_rows %}
+                <tr>
+                    <td>{{ row.cost.cdate|date:'d/m/Y' }}</td>
+                    <td>
+                        <a href="{% tenant_url 'accounting:job_order_detail' row.job.id %}">{{ row.job.job_no }}</a>
+                    </td>
+                    <td>{{ row.cost.get_cost_type_display }}</td>
+                    <td>{{ row.cost.description|default:'—' }}</td>
+                    <td>{{ row.cost.employee.name|default:'—' }}</td>
+                    <td class="text-end fw-bold">{{ row.cost.amount|currency }}</td>
+                    <td>
+                        {% if row.cost.ref_type %}
+                            {{ row.cost.ref_type }}{% if row.cost.ref_id %}: {{ row.cost.ref_id }}{% endif %}
+                        {% else %}—{% endif %}
+                    </td>
+                    <td class="text-center">
+                        {% if row.posted_gl %}
+                            <span class="badge bg-success" title="{{ row.cost.journal.entry_no }}">✓</span>
+                        {% else %}
+                            <span class="badge bg-secondary">—</span>
+                        {% endif %}
+                    </td>
+                </tr>
+            {% empty %}
+                <tr><td colspan="8" class="text-center text-muted py-4">ไม่พบรายการต้นทุนในช่วงที่เลือก</td></tr>
+            {% endfor %}
+            </tbody>
+            {% if detail_rows %}
+            <tfoot class="table-light fw-bold">
+                <tr>
+                    <td colspan="5">รวม {{ detail_rows|length }} รายการ</td>
+                    <td class="text-end">{{ detail_total|currency }}</td>
+                    <td colspan="2"></td>
+                </tr>
+            </tfoot>
+            {% endif %}
+        </table>
+    </div>
+</div>
+{% else %}
+<div class="card panel p-0">
+    <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0">
+            <thead class="table-dark">
+                <tr>
+                    <th>เลขที่งาน</th>
+                    <th>รายละเอียด</th>
+                    <th class="text-end">วัตถุดิบ</th>
+                    <th class="text-end">ค่าแรง</th>
+                    <th class="text-end">ค่าโสหุ้ย</th>
+                    <th class="text-end">อื่น ๆ</th>
+                    <th class="text-end">ต้นทุนรวม</th>
+                    <th class="text-end">รายได้</th>
+                    <th class="text-end">กำไร</th>
+                    <th class="text-end">% กำไร</th>
+                    <th></th>
+                </tr>
+            </thead>
+            <tbody>
+            {% for row in rows %}
+                <tr>
+                    <td>{{ row.job.job_no }}</td>
+                    <td>{{ row.job.description|default:row.job.product.name|default:'—' }}</td>
+                    <td class="text-end">{{ row.material|currency }}</td>
+                    <td class="text-end">{{ row.labor|currency }}</td>
+                    <td class="text-end">{{ row.overhead|currency }}</td>
+                    <td class="text-end">{{ row.other|currency }}</td>
+                    <td class="text-end fw-bold">{{ row.total_cost|currency }}</td>
+                    <td class="text-end">{{ row.revenue|currency }}</td>
+                    <td class="text-end {% if row.profit >= 0 %}text-success{% else %}text-danger{% endif %}">{{ row.profit|currency }}</td>
+                    <td class="text-end">{{ row.margin_pct|floatformat:2 }}%</td>
+                    <td><a href="{% tenant_url 'accounting:job_order_detail' row.job.id %}" class="btn btn-sm btn-outline-primary">ดู</a></td>
+                </tr>
+            {% empty %}
+                <tr><td colspan="11" class="text-center text-muted py-4">ไม่พบข้อมูลงานในช่วงที่เลือก</td></tr>
+            {% endfor %}
+            </tbody>
+            {% if rows %}
+            <tfoot class="table-light fw-bold">
+                <tr>
+                    <td colspan="2">รวม</td>
+                    <td class="text-end">{{ totals.material|currency }}</td>
+                    <td class="text-end">{{ totals.labor|currency }}</td>
+                    <td class="text-end">{{ totals.overhead|currency }}</td>
+                    <td class="text-end">{{ totals.other|currency }}</td>
+                    <td class="text-end">{{ totals.total_cost|currency }}</td>
+                    <td class="text-end">{{ totals.revenue|currency }}</td>
+                    <td class="text-end">{{ totals.profit|currency }}</td>
+                    <td colspan="2"></td>
+                </tr>
+            </tfoot>
+            {% endif %}
+        </table>
+    </div>
+</div>
+{% endif %}
+{% endblock %}
