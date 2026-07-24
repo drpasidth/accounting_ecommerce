@@ -4,7 +4,7 @@ This project converts `F:/AI/streamlit/accounting.py` into a Django web app.
 
 ## Project path
 
-- `F:/AI/accounting_django`
+- `E:/accounting_2`
 
 ## Database
 
@@ -42,13 +42,13 @@ python manage.py runserver
 ## Import existing SQLite data
 
 ```bash
-python manage.py import_sqlite_accounting --sqlite-path "F:/AI/streamlit/accounting.db"
+python manage.py import_sqlite_accounting --sqlite-path "E:/accounting_2/accounting.db"
 ```
 
 To replace existing PostgreSQL data during import:
 
 ```bash
-python manage.py import_sqlite_accounting --sqlite-path "F:/AI/streamlit/accounting.db" --truncate
+python manage.py import_sqlite_accounting --sqlite-path "E:/accounting_2/accounting.db" --truncate
 ```
 
 ## Included modules
