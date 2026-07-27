@@ -16,6 +16,7 @@ from .models import (
     OverheadAllocationLine,
     OverheadAllocationRun,
     OverheadPool,
+    Purchase,
     StockMove,
 )
 from .services import (
@@ -162,9 +163,8 @@ def delete_job_cost(tenant, cost):
                     matched_move = move
                     break
         if matched_move:
-            matched_move.product.qty += matched_move.qty
-            matched_move.product.save(update_fields=['qty'])
-            matched_move.delete()
+            from .warehouse_stock import reverse_stock_move
+            reverse_stock_move(matched_move)
 
     elif ref_type == 'labor_hours' and cost.employee_id:
         assignment = JobOrderEmployee.objects.filter(
@@ -188,26 +188,25 @@ def delete_job_cost(tenant, cost):
             Journal.objects.filter(pk=journal.id, tenant=tenant).delete()
 
 
-def issue_material_to_job(tenant, job_order, product, qty, cdate, note=''):
+def issue_material_to_job(tenant, job_order, product, qty, cdate, note='', warehouse=None):
+    from .warehouse_stock import record_stock_move
+
     qty = Decimal(str(qty or 0))
     if qty <= 0:
         raise ValueError('จำนวนต้องมากกว่า 0')
-    if product.qty < qty:
-        raise ValueError(f'สต็อกไม่พอ — คงเหลือ {product.qty} {product.unit}')
     unit_cost = product.cost or Decimal('0.00')
     total_cost = (unit_cost * qty).quantize(Decimal('0.01'))
-    product.qty -= qty
-    product.save(update_fields=['qty'])
-    StockMove.objects.create(
-        tenant=tenant,
-        sdate=cdate,
-        product=product,
+    record_stock_move(
+        tenant,
+        product,
         move_type='out',
         qty=qty,
+        sdate=cdate,
         cost=unit_cost,
         ref_type='job_issue',
         ref_id=job_order.job_no,
         note=note or f'เบิกวัตถุดิบให้งาน {job_order.job_no}',
+        warehouse=warehouse,
     )
     journal = None
     if job_costing_links_gl(tenant):
@@ -235,9 +234,56 @@ def issue_material_to_job(tenant, job_order, product, qty, cdate, note=''):
     )
 
 
+def receive_stock(tenant, product, qty, cdate, cost=None, note='', update_product_cost=True, warehouse=None):
+    """Standalone stock receive (Stock In). Returns the StockMove (no GL)."""
+    from .warehouse_stock import record_stock_move
+
+    return record_stock_move(
+        tenant,
+        product,
+        move_type='in',
+        qty=qty,
+        sdate=cdate,
+        cost=cost,
+        ref_type='stock_receive',
+        note=note or f'รับสินค้า: {product.code}',
+        warehouse=warehouse,
+        update_product_cost=update_product_cost,
+    )
+
+
+def issue_stock(tenant, product, qty, cdate, note='', job_order=None, warehouse=None):
+    """Standalone stock issue (Stock Out). Link to Job Order when provided.
+
+    When job_order is set, delegates to issue_material_to_job (stock + JobCost + optional GL).
+    Otherwise returns a StockMove with ref_type='stock_issue' (caller may post GL).
+    """
+    from .warehouse_stock import record_stock_move
+
+    if job_order is not None:
+        return issue_material_to_job(
+            tenant, job_order, product, qty, cdate, note=note, warehouse=warehouse,
+        )
+    return record_stock_move(
+        tenant,
+        product,
+        move_type='out',
+        qty=qty,
+        sdate=cdate,
+        cost=product.cost or Decimal('0.00'),
+        ref_type='stock_issue',
+        note=note or f'เบิกสินค้า: {product.code}',
+        warehouse=warehouse,
+    )
+
+
 def record_purchase_job_costs(tenant, purchase, job_order, product_subtotal, service_subtotal, pdate):
     if not job_order:
         return
+    supplier_name = ''
+    if getattr(purchase, 'supplier_id', None):
+        supplier_name = getattr(purchase.supplier, 'name', '') or ''
+    supplier_suffix = f' — {supplier_name}' if supplier_name else ''
     if product_subtotal > 0:
         record_job_cost(
             tenant,
@@ -245,7 +291,7 @@ def record_purchase_job_costs(tenant, purchase, job_order, product_subtotal, ser
             'material',
             pdate,
             product_subtotal,
-            description=f'ซื้อวัตถุดิบ: {purchase.pur_no}',
+            description=f'ซื้อวัตถุดิบ: {purchase.pur_no}{supplier_suffix}',
             ref_type='purchase',
             ref_id=purchase.pur_no,
             journal=purchase.journal,
@@ -257,11 +303,30 @@ def record_purchase_job_costs(tenant, purchase, job_order, product_subtotal, ser
             'other',
             pdate,
             service_subtotal,
-            description=f'ซื้อบริการ: {purchase.pur_no}',
+            description=f'ซื้อบริการ: {purchase.pur_no}{supplier_suffix}',
             ref_type='purchase',
             ref_id=purchase.pur_no,
             journal=purchase.journal,
         )
+
+
+def attach_purchase_suppliers_to_costs(tenant, costs):
+    """Annotate JobCost rows with supplier_name when linked to a purchase."""
+    cost_list = list(costs)
+    pur_nos = {c.ref_id for c in cost_list if c.ref_type == 'purchase' and c.ref_id}
+    supplier_by_pur = {}
+    if pur_nos:
+        for pur_no, name in (
+            Purchase.objects.filter(tenant=tenant, pur_no__in=pur_nos)
+            .values_list('pur_no', 'supplier__name')
+        ):
+            supplier_by_pur[pur_no] = name or ''
+    for cost in cost_list:
+        if cost.ref_type == 'purchase' and cost.ref_id:
+            cost.supplier_name = supplier_by_pur.get(cost.ref_id, '')
+        else:
+            cost.supplier_name = ''
+    return cost_list
 
 
 def record_labor_job_cost(tenant, job_order, cdate, amount, description='', ref_type='', ref_id='', journal=None):
@@ -541,6 +606,13 @@ def _filtered_revenue_total(job, start_date=None, end_date=None):
     return qs.aggregate(t=Sum('total'))['t'] or Decimal('0.00')
 
 
+def _job_display_revenue(job, start_date=None, end_date=None):
+    """Invoice totals when linked; otherwise estimated revenue (budget_amount)."""
+    if job.invoices.exists():
+        return _filtered_revenue_total(job, start_date, end_date), False
+    return job.budget_amount or Decimal('0.00'), True
+
+
 def build_job_profitability_report(tenant, fiscal_year=None, start_date=None, end_date=None):
     jobs = JobOrder.objects.filter(tenant=tenant).prefetch_related('costs', 'invoices')
     if fiscal_year and not start_date and not end_date:
@@ -552,7 +624,7 @@ def build_job_profitability_report(tenant, fiscal_year=None, start_date=None, en
         overhead = _filtered_cost_total(job, 'overhead', start_date, end_date)
         other = _filtered_cost_total(job, 'other', start_date, end_date)
         total_cost = material + labor + overhead + other
-        revenue = _filtered_revenue_total(job, start_date, end_date)
+        revenue, revenue_is_estimated = _job_display_revenue(job, start_date, end_date)
         profit = revenue - total_cost
         if start_date or end_date:
             if total_cost <= 0 and revenue <= 0:
@@ -565,6 +637,8 @@ def build_job_profitability_report(tenant, fiscal_year=None, start_date=None, en
             'other': other,
             'total_cost': total_cost,
             'revenue': revenue,
+            'revenue_is_estimated': revenue_is_estimated,
+            'revenue_label': 'ประมาณการรายได้' if revenue_is_estimated else 'รายได้',
             'profit': profit,
             'margin_pct': (
                 (profit / revenue * Decimal('100')).quantize(Decimal('0.01'))
@@ -582,12 +656,14 @@ def build_job_cost_detail_report(tenant, start_date=None, end_date=None, job_id=
         qs = qs.filter(cdate__lte=end_date)
     if job_id:
         qs = qs.filter(job_order_id=job_id)
+    costs = attach_purchase_suppliers_to_costs(tenant, qs.order_by('cdate', 'job_order__job_no', 'id'))
     rows = []
-    for cost in qs.order_by('cdate', 'job_order__job_no', 'id'):
+    for cost in costs:
         rows.append({
             'cost': cost,
             'job': cost.job_order,
             'posted_gl': cost.journal_id is not None,
+            'supplier_name': getattr(cost, 'supplier_name', '') or '',
         })
     return rows
 

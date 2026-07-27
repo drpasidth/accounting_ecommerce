@@ -3,7 +3,7 @@
 {% block content %}
 <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
     <h1 class="mb-0">📚 ผังบัญชี</h1>
-    <div class="d-flex gap-2">
+    <div class="d-flex gap-2 flex-wrap">
         {% if not has_accounts %}
         <form method="post">
             {% csrf_token %}
@@ -14,12 +14,34 @@
         <a href="{% tenant_url 'accounting:export_chart_of_accounts_template' %}" class="btn btn-outline-success">⬇️ Template Import</a>
         <a href="{% tenant_url 'accounting:export_chart_of_accounts' %}" class="btn btn-outline-dark">📤 Export ผังบัญชี</a>
         <button type="button" class="btn btn-outline-primary" data-bs-toggle="modal" data-bs-target="#importAccountsModal">⬆️ Import ผังบัญชี</button>
+        <form method="post" class="d-inline">
+            {% csrf_token %}
+            <input type="hidden" name="action" value="sync_coa_to_ai">
+            <button type="submit" class="btn {% if coa_sync_status.needs_resync %}btn-warning{% else %}btn-outline-secondary{% endif %}"
+                    {% if not has_coa_ingest_webhook %}disabled title="ตั้งค่า ingest webhook ใน Django Admin ก่อน"{% endif %}
+                    onclick="return confirm('อัปโหลดผังบัญชีปัจจุบันเข้า AI/Qdrant ตอนนี้?');">
+                🤖 อัปโหลดผังบัญชีเข้า AI
+            </button>
+        </form>
         {% if request.user.is_superuser %}
         <button type="button" class="btn btn-outline-danger" data-bs-toggle="modal" data-bs-target="#resetAllTransactionsModal">⚠️ ล้างทุกรายการ</button>
         {% endif %}
         <button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#addAccountModal">เพิ่มบัญชีใหม่</button>
     </div>
 </div>
+{% if has_accounts %}
+{% if not has_coa_ingest_webhook %}
+<div class="alert alert-secondary py-2">ยังไม่ได้ตั้งค่า <code>ingest_webhook_url</code> ใน Django Admin → AI Chat Setting (เช่น <code>.../webhook/accounting-coa-ingest</code>) — ปุ่มอัปโหลดเข้า AI ยังใช้ไม่ได้</div>
+{% elif coa_sync_status.needs_resync %}
+<div class="alert alert-warning py-2">
+    ผังบัญชีมีการเปลี่ยนแปลงหลังซิงก์กับ AI ครั้งล่าสุด
+    {% if coa_sync_status.never_synced %}(ยังไม่เคยอัปโหลดเข้า Qdrant){% elif coa_sync_status.synced_at %}(ซิงก์ล่าสุด: {{ coa_sync_status.synced_at }}){% endif %}
+    — กดปุ่ม <strong>อัปโหลดผังบัญชีเข้า AI</strong> เพื่ออัปเดต Qdrant
+</div>
+{% else %}
+<div class="alert alert-success py-2 mb-3">ผังบัญชีซิงก์กับ AI/Qdrant แล้ว{% if coa_sync_status.synced_at %} ({{ coa_sync_status.synced_at }}){% endif %}{% if coa_sync_status.synced_chart_file %} · chart_file={{ coa_sync_status.synced_chart_file }}{% endif %}</div>
+{% endif %}
+{% endif %}
 <ul class="nav nav-tabs mb-3" id="accountsPageTabs" role="tablist">
     <li class="nav-item" role="presentation">
         <button class="nav-link {% if active_tab != 'chart_files' %}active{% endif %}" id="accounts-list-tab" data-bs-toggle="tab" data-bs-target="#accounts-list-pane" type="button" role="tab" aria-controls="accounts-list-pane" aria-selected="{% if active_tab != 'chart_files' %}true{% else %}false{% endif %}">รายการบัญชี</button>
@@ -311,13 +333,14 @@
                         </div>
                         <div class="col-md-6">
                             <label class="form-label" for="id_parent">บัญชีหลัก (Parent)</label>
-                            <select name="parent" id="id_parent" class="form-select">
-                                <option value="">-- ไม่ระบุ (อัตโนมัติ) --</option>
+                            <input type="text" name="parent" id="id_parent" class="form-control" list="parentAccountOptions"
+                                   placeholder="เช่น 11, 12, 1100" autocomplete="off">
+                            <datalist id="parentAccountOptions">
                                 {% for acc in accounts %}
                                 <option value="{{ acc.code }}">{{ acc.code }} - {{ acc.name }}</option>
                                 {% endfor %}
-                            </select>
-                            <small class="text-muted">เว้นว่างเพื่อให้ระบบกำหนดอัตโนมัติ (เลขแรก + 000)</small>
+                            </datalist>
+                            <small class="text-muted">พิมพ์รหัสบัญชีหลักได้เลย (เช่น 11, 12) หรือเลือกจากรายการ — เว้นว่างให้ระบบกำหนดอัตโนมัติ</small>
                         </div>
                     </div>
                 </form>
@@ -369,13 +392,15 @@
                             </select>
                         </div>
                         <div class="col-md-6">
-                            <label class="form-label">บัญชีหลัก (Parent)</label>
-                            <select name="parent" id="editParent" class="form-select">
-                                <option value="">-- ไม่ระบุ --</option>
+                            <label class="form-label" for="editParent">บัญชีหลัก (Parent)</label>
+                            <input type="text" name="parent" id="editParent" class="form-control" list="editParentAccountOptions"
+                                   placeholder="เช่น 11, 12, 1100" autocomplete="off">
+                            <datalist id="editParentAccountOptions">
                                 {% for acc in accounts %}
                                 <option value="{{ acc.code }}">{{ acc.code }} - {{ acc.name }}</option>
                                 {% endfor %}
-                            </select>
+                            </datalist>
+                            <small class="text-muted">พิมพ์รหัสบัญชีหลักได้เลย แม้ยังไม่มีบัญชีนั้นในผัง (เช่น 11, 12)</small>
                         </div>
                         <div class="col-md-6 d-flex align-items-end">
                             <div class="form-check">

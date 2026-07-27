@@ -91,12 +91,47 @@
                         </div>
                         <div class="col-md-6">
                             <label class="form-label">วิธีชำระ</label>
-                            <select name="method" class="form-select" required>
+                            <select name="method" class="form-select receipt-method-select" required data-invoice-id="{{ invoice.id }}">
                                 <option value="โอนเงิน">โอนเงิน</option>
                                 <option value="เงินสด">เงินสด</option>
                                 <option value="เช็ค">เช็ค</option>
                                 <option value="บัตรเครดิต">บัตรเครดิต</option>
                             </select>
+                        </div>
+                        <div class="col-12">
+                            <div class="d-flex justify-content-between align-items-center gap-2 mb-1">
+                                <label class="form-label mb-0 fw-semibold receipt-bank-label" id="cash_account_label_{{ invoice.id }}">
+                                    บัญชีธนาคารที่รับโอนเงิน <span class="text-danger">*</span>
+                                </label>
+                                <button type="button" class="btn btn-sm btn-outline-primary"
+                                        data-bs-toggle="modal" data-bs-target="#addBankAccountModal">
+                                    + เพิ่มบัญชีธนาคาร
+                                </button>
+                            </div>
+                            <select name="cash_account_code" class="form-select receipt-cash-account" id="cash_account_{{ invoice.id }}" required>
+                                <option value="">-- เลือกบัญชีธนาคารที่รับโอน --</option>
+                                {% if cash_only_accounts %}
+                                <optgroup label="เงินสด">
+                                    {% for acc in cash_only_accounts %}
+                                    <option value="{{ acc.code }}" data-is-cash="1"
+                                        {% if selected_cash_account == acc.code %}selected{% endif %}>
+                                        {{ acc.code }} — {{ acc.name }}
+                                    </option>
+                                    {% endfor %}
+                                </optgroup>
+                                {% endif %}
+                                {% if bank_deposit_accounts %}
+                                <optgroup label="บัญชีธนาคารที่รับโอนเงิน">
+                                    {% for acc in bank_deposit_accounts %}
+                                    <option value="{{ acc.code }}" data-is-cash="0"
+                                        {% if selected_cash_account == acc.code %}selected{% elif not selected_cash_account and forloop.first %}selected{% endif %}>
+                                        {{ acc.code }} — {{ acc.name }}
+                                    </option>
+                                    {% endfor %}
+                                </optgroup>
+                                {% endif %}
+                            </select>
+                            <div class="form-text">เลือกบัญชีเงินฝากธนาคารที่ลูกค้าโอนเข้า</div>
                         </div>
                         <div class="col-md-6">
                             <label class="form-label">จำนวนเงินรับชำระ</label>
@@ -111,7 +146,19 @@
                             <input type="number" step="0.01" name="withholding_tax" class="form-control" id="withholding_tax_{{ invoice.id }}" value="{{ invoice.withholding_tax|default:'0.00' }}" oninput="calculateDeductions({{ invoice.id }})">
                         </div>
                         <div class="col-md-6">
-                            <label class="form-label">ค่าธรรมเนียมอื่นๆ (บาท)</label>
+                            <label class="form-label">ประเภทค่าใช้จ่ายอื่น ๆ</label>
+                            <select name="other_fee_type" class="form-select" id="other_fee_type_{{ invoice.id }}">
+                                <option value="">— ไม่มี —</option>
+                                <option value="ค่าธรรมเนียมธนาคาร">ค่าธรรมเนียมธนาคาร</option>
+                                <option value="ค่าดำเนินการ">ค่าดำเนินการ</option>
+                                <option value="ค่าส่วนลด">ค่าส่วนลด</option>
+                                <option value="ค่าธรรมเนียมบัตรเครดิต">ค่าธรรมเนียมบัตรเครดิต</option>
+                                <option value="ค่าธรรมเนียมโอนเงิน">ค่าธรรมเนียมโอนเงิน</option>
+                                <option value="อื่น ๆ">อื่น ๆ</option>
+                            </select>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label">ค่าใช้จ่ายอื่น ๆ (บาท)</label>
                             <input type="number" step="0.01" name="other_fees" class="form-control" id="other_fees_{{ invoice.id }}" value="{{ invoice.other_fees|default:'0.00' }}" oninput="calculateDeductions({{ invoice.id }})">
                         </div>
                         <div class="col-md-6">
@@ -135,6 +182,57 @@
 {% endif %}
 {% endfor %}
 
+<!-- Add Bank Deposit Account Modal -->
+<div class="modal fade" id="addBankAccountModal" tabindex="-1" aria-hidden="true" style="z-index:1065;">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header bg-primary text-white">
+                <h5 class="modal-title">🏦 เพิ่มบัญชีเงินฝากธนาคาร</h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+            </div>
+            <form method="post">
+                {% csrf_token %}
+                <input type="hidden" name="action" value="create_bank_account">
+                <div class="modal-body">
+                    <div class="row g-3">
+                        <div class="col-12">
+                            <label class="form-label fw-semibold">ธนาคาร <span class="text-danger">*</span></label>
+                            <select name="bank_name" id="bankNameSelect" class="form-select" required>
+                                <option value="">-- เลือกธนาคาร --</option>
+                                {% for key, label in thai_banks %}
+                                <option value="{{ key }}">{{ label }}</option>
+                                {% endfor %}
+                                <option value="อื่น ๆ">อื่น ๆ (ระบุเอง)</option>
+                            </select>
+                        </div>
+                        <div class="col-12" id="customBankWrap" style="display:none;">
+                            <label class="form-label">ชื่อธนาคาร</label>
+                            <input type="text" name="custom_bank_name" id="customBankName" class="form-control" placeholder="เช่น ธนาคารแลนด์ แอนด์ เฮ้าส์">
+                        </div>
+                        <div class="col-sm-6">
+                            <label class="form-label">ประเภทบัญชี</label>
+                            <select name="bank_account_type" class="form-select">
+                                <option value="ออมทรัพย์">ออมทรัพย์</option>
+                                <option value="กระแสรายวัน">กระแสรายวัน</option>
+                                <option value="ฝากประจำ">ฝากประจำ</option>
+                                <option value="ทั่วไป">ทั่วไป</option>
+                            </select>
+                        </div>
+                        <div class="col-sm-6">
+                            <label class="form-label">เลขที่บัญชี (ถ้ามี)</label>
+                            <input type="text" name="bank_account_no" class="form-control" placeholder="xxx-x-xxxxx-x">
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">ยกเลิก</button>
+                    <button type="submit" class="btn btn-primary">💾 บันทึกบัญชีธนาคาร</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
 <script>
 function fillPaymentModal(invoiceId, totalAmount, withholdingTax, otherFees, subtotal) {
     const amount = parseFloat(totalAmount) || 0;
@@ -147,6 +245,8 @@ function fillPaymentModal(invoiceId, totalAmount, withholdingTax, otherFees, sub
     amountEl.dataset.subtotal = base;
     document.getElementById('withholding_tax_' + invoiceId).value = wht.toFixed(2);
     document.getElementById('other_fees_' + invoiceId).value = fees.toFixed(2);
+    const feeTypeEl = document.getElementById('other_fee_type_' + invoiceId);
+    if (feeTypeEl) feeTypeEl.value = fees > 0 ? 'ค่าธรรมเนียมธนาคาร' : '';
     document.getElementById('withholding_tax_percent_' + invoiceId).value =
         base > 0 && wht > 0 ? ((wht / base) * 100).toFixed(2) : '0';
     document.getElementById('net_amount_' + invoiceId).value = (amount - wht - fees).toFixed(2);
@@ -233,8 +333,48 @@ $(document).ready(function () {
             document.getElementById('withholding_tax_percent_' + invoiceId).value =
                 subtotal > 0 && wht > 0 ? ((wht / subtotal) * 100).toFixed(2) : '0';
             document.getElementById('net_amount_' + invoiceId).value = (amount - wht - fees).toFixed(2);
+            syncReceiptCashAccount(invoiceId);
         });
     });
+
+    const preferredCashAccount = '{{ selected_cash_account|escapejs }}';
+    function syncReceiptCashAccount(invoiceId) {
+        const methodEl = document.querySelector('#payment-form-' + invoiceId + ' select[name="method"]');
+        const cashEl = document.getElementById('cash_account_' + invoiceId);
+        const labelEl = document.getElementById('cash_account_label_' + invoiceId);
+        if (!methodEl || !cashEl) return;
+        const method = methodEl.value;
+        if (labelEl) {
+            labelEl.innerHTML = method === 'เงินสด'
+                ? 'บัญชีเงินสดที่รับชำระ <span class="text-danger">*</span>'
+                : 'บัญชีธนาคารที่รับโอนเงิน <span class="text-danger">*</span>';
+        }
+        if (preferredCashAccount && Array.from(cashEl.options).some(opt => opt.value === preferredCashAccount)) {
+            cashEl.value = preferredCashAccount;
+            return;
+        }
+        const wantCash = method === 'เงินสด';
+        const matched = Array.from(cashEl.options).find(opt => opt.value && (opt.dataset.isCash === '1') === wantCash);
+        if (matched) cashEl.value = matched.value;
+    }
+    document.querySelectorAll('.receipt-method-select').forEach(function (el) {
+        el.addEventListener('change', function () {
+            syncReceiptCashAccount(this.dataset.invoiceId);
+        });
+    });
+    const bankNameSelect = document.getElementById('bankNameSelect');
+    const customBankWrap = document.getElementById('customBankWrap');
+    if (bankNameSelect && customBankWrap) {
+        bankNameSelect.addEventListener('change', function () {
+            const isOther = this.value === 'อื่น ๆ';
+            customBankWrap.style.display = isOther ? '' : 'none';
+            const customInput = document.getElementById('customBankName');
+            if (customInput) {
+                customInput.required = isOther;
+                if (!isOther) customInput.value = '';
+            }
+        });
+    }
 });
 </script>
 {% endblock %}

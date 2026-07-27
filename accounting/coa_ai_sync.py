@@ -66,6 +66,116 @@ def coa_ai_sync_state_path(tenant, *, create=False) -> Path:
     return sync_dir / f'{tenant_key}.json'
 
 
+def active_chart_file_key(tenant) -> str:
+    """Qdrant metadata chart_file key (filename stem or tenant fallback)."""
+    if not tenant:
+        return ''
+    return chart_file_qdrant_key(selected_chart_of_accounts_name(tenant)) or f'tenant_{tenant.slug}_active'
+
+
+def build_coa_ingest_payload(tenant) -> dict:
+    """Payload for n8n webhook path accounting-coa-ingest."""
+    from .models import Account
+
+    if not tenant:
+        raise ValueError('Tenant is required')
+
+    accounts = list(
+        Account.objects.filter(tenant=tenant, is_active=True)
+        .order_by('code')
+        .values('code', 'name', 'type', 'normal', 'parent')
+    )
+    if not accounts:
+        raise ValueError('No active accounts to sync')
+
+    parent_codes = {row['parent'] for row in accounts if row.get('parent')}
+    chart_file = active_chart_file_key(tenant)
+    account_rows = []
+    for row in accounts:
+        code = str(row.get('code') or '').strip()
+        name = str(row.get('name') or '').strip()
+        is_postable = code not in parent_codes
+        account_rows.append({
+            'code': code,
+            'name': name,
+            'type': row.get('type') or '',
+            'normal': row.get('normal') or '',
+            'parent': row.get('parent') or '',
+            'is_postable': is_postable,
+            'text': (
+                f'[{chart_file}] Account {code} | {name} | type={row.get("type") or ""} | '
+                f'normal={row.get("normal") or ""} | parent={row.get("parent") or "-"} | '
+                f'{"postable" if is_postable else "parent"}'
+            ),
+        })
+
+    return {
+        'action': 'upsert_chart_of_accounts',
+        'replace_existing': True,
+        'chart_file': chart_file,
+        'chart_of_accounts_name': selected_chart_of_accounts_name(tenant) or chart_file,
+        'tenant': {
+            'slug': getattr(tenant, 'slug', '') or '',
+            'name': getattr(tenant, 'name', '') or '',
+        },
+        'accounts': account_rows,
+    }
+
+
+def push_tenant_coa_to_ai(tenant, *, ingest_webhook_url='', timeout_seconds=120) -> dict:
+    """POST live tenant accounts to n8n CoA ingest webhook, then mark local sync state."""
+    import urllib.error
+    import urllib.request
+
+    from .models import AIChatSetting
+
+    if not tenant:
+        raise ValueError('Tenant is required')
+
+    url = (ingest_webhook_url or '').strip()
+    timeout = max(30, min(int(timeout_seconds or 120), 300))
+    if not url:
+        setting = AIChatSetting.objects.filter(is_enabled=True).exclude(ingest_webhook_url='').first()
+        if not setting:
+            raise ValueError(
+                'ยังไม่ได้ตั้งค่า Chart-of-accounts ingest webhook URL '
+                '(Django Admin → AI Chat Setting → ingest_webhook_url)'
+            )
+        url = setting.ingest_webhook_url.strip()
+        timeout = max(30, min(setting.timeout_seconds or 120, 300))
+
+    payload = build_coa_ingest_payload(tenant)
+    request = urllib.request.Request(
+        url,
+        data=json.dumps(payload).encode('utf-8'),
+        headers={'Content-Type': 'application/json', 'Accept': 'application/json'},
+        method='POST',
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            response_text = response.read().decode('utf-8', errors='replace')
+    except urllib.error.HTTPError as exc:
+        error_text = exc.read().decode('utf-8', errors='replace') if exc.fp else str(exc)
+        raise RuntimeError(f'n8n ingest error ({exc.code}): {error_text}') from exc
+    except Exception as exc:
+        raise RuntimeError(f'ไม่สามารถเชื่อมต่อ CoA ingest webhook ได้: {exc}') from exc
+
+    parsed = {}
+    if response_text.strip():
+        try:
+            parsed = json.loads(response_text)
+        except json.JSONDecodeError:
+            parsed = {'raw': response_text}
+
+    mark_coa_synced_to_ai(tenant, chart_file=payload['chart_file'])
+    return {
+        'ok': True,
+        'chart_file': payload['chart_file'],
+        'account_count': len(payload['accounts']),
+        'response': parsed,
+    }
+
+
 def mark_coa_synced_to_ai(tenant, *, chart_file=''):
     from django.utils import timezone
 
@@ -74,7 +184,7 @@ def mark_coa_synced_to_ai(tenant, *, chart_file=''):
     if not tenant:
         return
     path = coa_ai_sync_state_path(tenant, create=True)
-    key = chart_file or chart_file_qdrant_key(selected_chart_of_accounts_name(tenant)) or f'tenant_{tenant.slug}_active'
+    key = chart_file or active_chart_file_key(tenant)
     payload = {
         'fingerprint': coa_fingerprint(tenant),
         'chart_file': key,

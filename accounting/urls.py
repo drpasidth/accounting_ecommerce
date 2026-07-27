@@ -45,6 +45,7 @@ urlpatterns = [
     path('inventory/export.xlsx', views.export_products_excel_view, name='export_products_excel'),
     path('inventory/<int:product_id>/delete/', views.delete_product_view, name='delete_product'),
     path('inventory/movements.xlsx', views.export_stock_moves_excel_view, name='export_stock_moves_excel'),
+    path('stock-issue-receive/', views.stock_issue_receive_view, name='stock_issue_receive'),
     path('sales/', views.sales_view, name='sales'),
     path('sales/receivables/', views.sales_receivables_view, name='sales_receivables'),
     path('sales/history/', views.sales_history_view, name='sales_history'),

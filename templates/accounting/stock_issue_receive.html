@@ -1,0 +1,269 @@
+{% extends 'accounting/base.html' %}
+{% load accounting_extras %}
+
+{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+    <div>
+        <h1 class="mb-0">⇅ เบิก / รับ / ย้ายคลัง</h1>
+        <small class="text-muted">บันทึกเบิก-รับสต็อก และย้ายสินค้าระหว่างคลัง (Location)</small>
+    </div>
+    <div class="d-flex gap-2 flex-wrap">
+        <a href="{% tenant_url 'accounting:inventory' %}" class="btn btn-outline-secondary">📦 สต็อคสินค้า</a>
+        <a href="{% tenant_url 'accounting:company_settings' %}" class="btn btn-outline-secondary">📍 ตั้งค่าคลัง</a>
+        <button class="btn btn-outline-primary" data-bs-toggle="modal" data-bs-target="#transferModal">🔁 ย้ายระหว่างคลัง</button>
+        <button class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#stockDocModal">➕ เบิก / รับสินค้า</button>
+    </div>
+</div>
+
+{% if messages %}{% for msg in messages %}<div class="alert alert-{{ msg.tags|default:'info' }}">{{ msg }}</div>{% endfor %}{% endif %}
+
+{% if warehouses %}
+<div class="alert alert-light border small mb-3">
+    คลังที่ใช้งาน:
+    {% for wh in warehouses %}
+        <span class="badge {% if wh.is_default %}bg-primary{% else %}bg-secondary{% endif %} me-1">{{ wh.code }} — {{ wh.name }}{% if wh.is_default %} (หลัก){% endif %}</span>
+    {% empty %}
+        <span class="text-muted">ยังไม่มีคลัง — ไปตั้งค่าที่ Company Settings</span>
+    {% endfor %}
+</div>
+{% endif %}
+
+<div class="card panel p-0">
+    <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0">
+            <thead class="table-dark">
+                <tr>
+                    <th>วันที่</th>
+                    <th>ประเภท</th>
+                    <th>สินค้า</th>
+                    <th>คลัง</th>
+                    <th class="text-end">จำนวน</th>
+                    <th>หน่วย</th>
+                    <th class="text-end">ต้นทุน/หน่วย</th>
+                    <th>อ้างอิง</th>
+                    <th>หมายเหตุ</th>
+                </tr>
+            </thead>
+            <tbody>
+            {% for move in moves %}
+                <tr>
+                    <td>{{ move.sdate|date:'d/m/Y' }}</td>
+                    <td>
+                        {% if move.ref_type == 'transfer' %}
+                            <span class="badge bg-info text-dark">ย้ายคลัง</span>
+                        {% elif move.ref_type == 'stock_receive' or move.move_type == 'in' and move.ref_type != 'transfer' %}
+                            <span class="badge bg-success">รับสินค้า</span>
+                        {% elif move.ref_type == 'job_issue' %}
+                            <span class="badge bg-warning text-dark">เบิก → Job</span>
+                        {% else %}
+                            <span class="badge bg-danger">เบิกสินค้า</span>
+                        {% endif %}
+                    </td>
+                    <td>
+                        <strong>{{ move.product.code }}</strong>
+                        <div class="small text-muted">{{ move.product.name }}</div>
+                    </td>
+                    <td class="small">
+                        {% if move.warehouse %}{{ move.warehouse.code }}{% else %}—{% endif %}
+                        {% if move.ref_type == 'transfer' and move.transfer_warehouse %}
+                            <div class="text-muted">↔ {{ move.transfer_warehouse.code }}</div>
+                        {% endif %}
+                    </td>
+                    <td class="text-end fw-semibold">{{ move.qty|floatformat:2 }}</td>
+                    <td>{{ move.product.unit|default:'—' }}</td>
+                    <td class="text-end">{{ move.cost|currency }}</td>
+                    <td>
+                        {% if move.ref_id %}
+                            <span class="badge bg-primary">{{ move.ref_id }}</span>
+                        {% else %}
+                            <span class="text-muted">—</span>
+                        {% endif %}
+                    </td>
+                    <td class="small">{{ move.note|default:'—' }}</td>
+                </tr>
+            {% empty %}
+                <tr><td colspan="9" class="text-center text-muted py-4">ยังไม่มีรายการเบิก/รับ/ย้าย</td></tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<div class="modal fade" id="stockDocModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg">
+        <form method="post" class="modal-content" id="stockDocForm">
+            {% csrf_token %}
+            <input type="hidden" name="action" value="create_stock_doc">
+            <div class="modal-header">
+                <h5 class="modal-title">บันทึกเบิก / รับสินค้า</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <div class="row g-3">
+                    <div class="col-md-4">
+                        <label class="form-label fw-semibold">ประเภท <span class="text-danger">*</span></label>
+                        <select name="doc_type" id="docType" class="form-select" required>
+                            <option value="issue">เบิกสินค้า (Stock Out)</option>
+                            <option value="receive">รับสินค้า (Stock In)</option>
+                        </select>
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label fw-semibold">วันที่ <span class="text-danger">*</span></label>
+                        <input type="date" name="sdate" class="form-control" value="{{ today|date:'Y-m-d' }}" required>
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label fw-semibold">คลัง / Location <span class="text-danger">*</span></label>
+                        <select name="warehouse_id" class="form-select" required>
+                            {% for wh in warehouses %}
+                            <option value="{{ wh.id }}" {% if wh.is_default %}selected{% endif %}>{{ wh.code }} — {{ wh.name }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="col-md-4" id="jobOrderWrap">
+                        <label class="form-label fw-semibold">ใบสั่งงาน (ถ้ามี)</label>
+                        <select name="job_order_id" id="jobOrderSelect" class="form-select">
+                            <option value="">— ไม่เชื่อมงาน —</option>
+                            {% for job in open_job_orders %}
+                            <option value="{{ job.id }}">{{ job.job_no }} — {% if job.description %}{{ job.description }}{% elif job.product %}{{ job.product.name }}{% else %}งานผลิต{% endif %}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="col-md-8">
+                        <label class="form-label fw-semibold">สินค้า <span class="text-danger">*</span></label>
+                        <select name="product_id" id="productSelect" class="form-select" required>
+                            <option value="">-- เลือกสินค้า --</option>
+                            {% for p in products %}
+                            <option value="{{ p.id }}" data-cost="{{ p.cost }}" data-qty="{{ p.qty }}" data-unit="{{ p.unit|default:'' }}">
+                                {{ p.code }} — {{ p.name }} (รวมทุกคลัง {{ p.qty }} {{ p.unit }})
+                            </option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label fw-semibold">จำนวน <span class="text-danger">*</span></label>
+                        <input type="number" step="0.01" min="0.01" name="qty" id="qtyInput" class="form-control" value="1" required>
+                        <div class="form-text" id="stockHint"></div>
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label fw-semibold">ต้นทุน/หน่วย</label>
+                        <input type="number" step="0.01" min="0" name="cost" id="costInput" class="form-control" value="0.00">
+                        <div class="form-text" id="costHint"></div>
+                    </div>
+                    <div class="col-md-8">
+                        <label class="form-label">หมายเหตุ</label>
+                        <input type="text" name="note" class="form-control" placeholder="หมายเหตุ (ถ้ามี)">
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">ยกเลิก</button>
+                <button type="submit" class="btn btn-primary" id="submitBtn">💾 บันทึก</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<div class="modal fade" id="transferModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg">
+        <form method="post" class="modal-content">
+            {% csrf_token %}
+            <input type="hidden" name="action" value="transfer_stock">
+            <div class="modal-header bg-info text-dark">
+                <h5 class="modal-title">🔁 ย้ายสินค้าระหว่างคลัง</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <div class="row g-3">
+                    <div class="col-md-4">
+                        <label class="form-label fw-semibold">วันที่ <span class="text-danger">*</span></label>
+                        <input type="date" name="sdate" class="form-control" value="{{ today|date:'Y-m-d' }}" required>
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label fw-semibold">จากคลัง <span class="text-danger">*</span></label>
+                        <select name="from_warehouse_id" class="form-select" required>
+                            {% for wh in warehouses %}
+                            <option value="{{ wh.id }}" {% if wh.is_default %}selected{% endif %}>{{ wh.code }} — {{ wh.name }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label fw-semibold">ไปคลัง <span class="text-danger">*</span></label>
+                        <select name="to_warehouse_id" class="form-select" required>
+                            {% for wh in warehouses %}
+                            <option value="{{ wh.id }}">{{ wh.code }} — {{ wh.name }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="col-md-8">
+                        <label class="form-label fw-semibold">สินค้า <span class="text-danger">*</span></label>
+                        <select name="product_id" class="form-select" required>
+                            <option value="">-- เลือกสินค้า --</option>
+                            {% for p in products %}
+                            <option value="{{ p.id }}">{{ p.code }} — {{ p.name }} (รวม {{ p.qty }} {{ p.unit }})</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label fw-semibold">จำนวน <span class="text-danger">*</span></label>
+                        <input type="number" step="0.01" min="0.01" name="qty" class="form-control" value="1" required>
+                    </div>
+                    <div class="col-12">
+                        <label class="form-label">หมายเหตุ</label>
+                        <input type="text" name="note" class="form-control" placeholder="เช่น ย้ายไปคลังสาขา">
+                    </div>
+                </div>
+                <div class="form-text mt-2">การย้ายคลังไม่เปลี่ยนยอดรวมสินค้าทั้งบริษัท — เปลี่ยนเฉพาะยอดในแต่ละ Location</div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">ยกเลิก</button>
+                <button type="submit" class="btn btn-info">💾 บันทึกการย้าย</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<script>
+(function () {
+    const docType = document.getElementById('docType');
+    const jobWrap = document.getElementById('jobOrderWrap');
+    const productSelect = document.getElementById('productSelect');
+    const costInput = document.getElementById('costInput');
+    const stockHint = document.getElementById('stockHint');
+    const costHint = document.getElementById('costHint');
+    const submitBtn = document.getElementById('submitBtn');
+
+    function syncDocType() {
+        const isIssue = docType.value === 'issue';
+        jobWrap.style.display = isIssue ? '' : 'none';
+        if (!isIssue) {
+            document.getElementById('jobOrderSelect').value = '';
+        }
+        costInput.readOnly = isIssue;
+        costHint.textContent = isIssue
+            ? 'เบิกสินค้า: ใช้ต้นทุนตามสต็อกในระบบ'
+            : 'รับสินค้า: ระบุต้นทุนต่อหน่วย (จะอัปเดตต้นทุนสินค้า)';
+        submitBtn.textContent = isIssue ? '💾 บันทึกเบิกสินค้า' : '💾 บันทึกรับสินค้า';
+        syncProduct();
+    }
+
+    function syncProduct() {
+        const opt = productSelect.options[productSelect.selectedIndex];
+        if (!opt || !opt.value) {
+            stockHint.textContent = '';
+            return;
+        }
+        const qty = opt.dataset.qty || '0';
+        const unit = opt.dataset.unit || '';
+        const cost = parseFloat(opt.dataset.cost || '0');
+        stockHint.textContent = 'คงเหลือรวมทุกคลัง: ' + qty + (unit ? ' ' + unit : '');
+        if (docType.value === 'issue' || !costInput.value || parseFloat(costInput.value) === 0) {
+            costInput.value = cost.toFixed(2);
+        }
+    }
+
+    docType.addEventListener('change', syncDocType);
+    productSelect.addEventListener('change', syncProduct);
+    syncDocType();
+})();
+</script>
+{% endblock %}

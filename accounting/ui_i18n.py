@@ -52,6 +52,7 @@ MESSAGES = {
     'nav.auto_journal': {'th': '⚡ บันทึกอัตโนมัติ', 'en': '⚡ Auto Journal'},
     'nav.contacts': {'th': '👥 รายชื่อลูกค้า/คู่ค้า', 'en': '👥 Contacts'},
     'nav.inventory': {'th': '📦 สต็อคสินค้า', 'en': '📦 Inventory'},
+    'nav.stock_issue_receive': {'th': '⇅ เบิก/รับ/ย้ายคลัง', 'en': '⇅ Issue / Receive / Transfer'},
     'nav.inventory_reports': {'th': '📊 รายงานสินค้า', 'en': '📊 Inventory Reports'},
     'nav.sales': {'th': '🛒 รายการขาย', 'en': '🛒 Sales'},
     'nav.sales_receivables': {'th': '💰 ลูกหนี้/ขาย', 'en': '💰 Receivables'},

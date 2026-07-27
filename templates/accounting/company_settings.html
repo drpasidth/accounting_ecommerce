@@ -13,7 +13,7 @@
     ยังไม่สามารถเปิดใช้งานได้ กรุณารัน <code>python manage.py migrate</code> ก่อน
 </div>
 {% else %}
-<form method="post">
+<form method="post" enctype="multipart/form-data">
     {% csrf_token %}
 
     <!-- Company Info Card -->
@@ -24,19 +24,92 @@
         </div>
         <div class="card-body">
             <div class="row g-3">
+                <!-- Logo -->
+                <div class="col-12 col-lg-8">
+                    <label class="form-label fw-semibold" for="id_logo">🖼️ โลโก้บริษัท</label>
+                    <div class="d-flex flex-wrap align-items-start gap-3">
+                        {% if form.instance.logo %}
+                        <div class="border rounded p-2 bg-light">
+                            <img id="logoPreview" src="{{ form.instance.logo.url }}" alt="โลโก้บริษัท"
+                                 style="max-height:{{ form.instance.logo_height|default:72 }}px; width:auto; object-fit:contain;">
+                        </div>
+                        {% endif %}
+                        <div class="flex-grow-1" style="min-width:220px;">
+                            {{ form.logo }}
+                            <div class="form-text">
+                                แสดงมุมซ้ายบนของใบเสนอราคา ใบกำกับภาษี ใบเสร็จรับเงิน และใบส่งของ
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-12 col-lg-4">
+                    <label class="form-label fw-semibold" for="id_logo_height">ขนาดโลโก้บนเอกสาร</label>
+                    <div class="input-group">
+                        {{ form.logo_height }}
+                        <span class="input-group-text">px</span>
+                    </div>
+                    <div class="form-text">ความสูงสูงสุด 24–200 (ค่าเริ่มต้น 72)</div>
+                    <input type="range" class="form-range mt-2" id="logoHeightRange" min="24" max="200" step="1"
+                           value="{{ form.instance.logo_height|default:72 }}">
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label fw-semibold" for="id_signature_image">✍️ ลายเซ็นอิเล็กทรอนิกส์</label>
+                    <div class="d-flex flex-wrap align-items-start gap-3">
+                        {% if form.instance.signature_image %}
+                        <div class="border rounded p-2 bg-light">
+                            <img src="{{ form.instance.signature_image.url }}" alt="ลายเซ็น"
+                                 style="max-height:70px; max-width:180px; object-fit:contain;">
+                        </div>
+                        {% endif %}
+                        <div class="flex-grow-1" style="min-width:220px;">
+                            {{ form.signature_image }}
+                            <div class="form-check mt-2">
+                                {{ form.show_signature_on_docs }}
+                                <label class="form-check-label" for="id_show_signature_on_docs">แสดงลายเซ็นบนเอกสาร</label>
+                            </div>
+                            <div class="form-text">พื้นหลังโปร่งใส (PNG) แนะนำ — เปิด/ปิดได้อิสระจากตรายาง</div>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label fw-semibold" for="id_stamp_image">🔘 ตรายางบริษัท</label>
+                    <div class="d-flex flex-wrap align-items-start gap-3">
+                        {% if form.instance.stamp_image %}
+                        <div class="border rounded p-2 bg-light">
+                            <img src="{{ form.instance.stamp_image.url }}" alt="ตรายาง"
+                                 style="max-height:90px; max-width:90px; object-fit:contain;">
+                        </div>
+                        {% endif %}
+                        <div class="flex-grow-1" style="min-width:220px;">
+                            {{ form.stamp_image }}
+                            <div class="form-check mt-2">
+                                {{ form.show_stamp_on_docs }}
+                                <label class="form-check-label" for="id_show_stamp_on_docs">แสดงตรายางบนเอกสาร</label>
+                            </div>
+                            <div class="form-text">พื้นหลังโปร่งใส (PNG) แนะนำ — เปิด/ปิดได้อิสระจากลายเซ็น</div>
+                        </div>
+                    </div>
+                </div>
                 <!-- Row 1: Company name (full width) + Tax ID -->
                 <div class="col-md-8">
                     <label class="form-label fw-semibold" for="id_company_name">ชื่อบริษัท / ร้านค้า (ภาษาไทย)</label>
                     {{ form.company_name }}
                 </div>
                 <div class="col-md-4">
-                    <label class="form-label fw-semibold" for="id_tax_id">เลขประจำตัวผู้เสียภาษี</label>
+                    <label class="form-label fw-semibold" for="id_tax_id">เลขประจำตัวผู้เสียภาษี (13 หลัก)</label>
                     {{ form.tax_id }}
+                    <div class="form-text">ตามกรมสรรพากร ต้องเป็น 13 หลัก และผ่าน checksum</div>
+                    {% if form.tax_id.errors %}<div class="text-danger small">{{ form.tax_id.errors|striptags }}</div>{% endif %}
                 </div>
                 <div class="col-md-8">
                     <label class="form-label fw-semibold" for="id_company_name_en">Company Name (English)</label>
                     {{ form.company_name_en }}
                     <div class="form-text">แสดงบนใบวางบิล / ใบกำกับภาษี / ใบเสร็จ เมื่อเลือกภาษาอังกฤษ</div>
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label fw-semibold" for="id_branch_code">รหัสสาขา (VAT)</label>
+                    {{ form.branch_code }}
+                    <div class="form-text">สำนักงานใหญ่ = 00000</div>
                 </div>
 
                 <!-- Row 2: Address full width -->
@@ -66,6 +139,13 @@
                 <div class="col-md-3">
                     <label class="form-label fw-semibold" for="id_vat_rate">ภาษีมูลค่าเพิ่ม VAT (%)</label>
                     {{ form.vat_rate }}
+                    <div class="form-text">อัตราปกติ 7.00</div>
+                </div>
+                <div class="col-md-3 d-flex align-items-end">
+                    <div class="form-check form-switch mb-2">
+                        {{ form.is_vat_registered }}
+                        <label class="form-check-label fw-semibold" for="id_is_vat_registered">จดทะเบียนภาษีมูลค่าเพิ่ม</label>
+                    </div>
                 </div>
                 <div class="col-md-3">
                     <label class="form-label fw-semibold" for="id_social_security_rate">อัตราหักประกันสังคม (%)</label>
@@ -74,6 +154,38 @@
                 <div class="col-md-3">
                     <label class="form-label fw-semibold" for="id_social_security_max">เพดานประกันสังคมสูงสุด (บาท)</label>
                     {{ form.social_security_max }}
+                </div>
+            </div>
+            <div class="alert alert-info small mt-3 mb-0">
+                <strong>ข้อกำหนดกรมสรรพากร (ใบกำกับภาษี):</strong>
+                ต้องระบุชื่อ ที่อยู่ เลขประจำตัวผู้เสียภาษี และสาขาของผู้ขาย/ผู้ซื้อ,
+                แสดงมูลค่าสินค้าก่อน VAT → ภาษีมูลค่าเพิ่ม → ยอดรวม,
+                และเลขที่/วันที่เอกสารให้ชัดเจน
+            </div>
+        </div>
+    </div>
+
+    <!-- Document Numbering Card -->
+    <div class="card panel mb-4">
+        <div class="card-header d-flex align-items-center gap-2">
+            <span style="font-size:1.2rem;">🔢</span>
+            <strong>ระบบหมายเลขเอกสาร</strong>
+            <small class="text-muted ms-2">เลือกอัตโนมัติ หรือกำหนดเองเมื่อสร้างเอกสาร</small>
+        </div>
+        <div class="card-body">
+            <div class="row g-3">
+                <div class="col-md-4">
+                    <label class="form-label fw-semibold" for="id_quotation_numbering_mode">ใบเสนอราคา</label>
+                    {{ form.quotation_numbering_mode }}
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label fw-semibold" for="id_invoice_numbering_mode">ใบกำกับภาษี / ใบส่งของ</label>
+                    {{ form.invoice_numbering_mode }}
+                    <div class="form-text">ใบส่งของใช้เลขเดียวกับใบกำกับภาษี</div>
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label fw-semibold" for="id_receipt_numbering_mode">ใบเสร็จรับเงิน</label>
+                    {{ form.receipt_numbering_mode }}
                 </div>
             </div>
         </div>
@@ -251,15 +363,249 @@
                     <label class="form-label fw-semibold" for="id_app_subtitle_en">App Subtitle (English)</label>
                     {{ app_form.app_subtitle_en }}
                 </div>
+                <div class="col-md-6">
+                    <label class="form-label fw-semibold" for="id_notify_email">อีเมลแจ้งเตือนเมื่อมีผู้สมัครแพ็กเกจ</label>
+                    {{ app_form.notify_email }}
+                    <div class="form-text">
+                        ส่งอีเมลถึงที่อยู่นี้เมื่อมีผู้สมัครใหม่ / ข้อความติดต่อเรา (นอกเหนือจากอีเมล Superuser)
+                        — หากใช้ Gmail บัญชีเดียวกับ SMTP มักเห็นจดหมายในโฟลเดอร์ <strong>Sent</strong> ไม่ใช่ Inbox
+                        · ดูข้อความติดต่อเราได้ที่ <a href="{% url 'contact_messages_admin' %}">/contact-messages/</a>
+                    </div>
+                </div>
+            </div>
+            <hr class="my-4">
+            <h3 class="h6 fw-bold mb-3">ใบแจ้งชำระ / PromptPay (อัปเกรดแพ็กเกจ)</h3>
+            <div class="row g-3">
+                <div class="col-md-6">
+                    <label class="form-label fw-semibold" for="id_billing_company_name">ชื่อบริษัท</label>
+                    {{ app_form.billing_company_name }}
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label fw-semibold" for="id_billing_tax_id">เลขประจำตัวผู้เสียภาษีอากร</label>
+                    {{ app_form.billing_tax_id }}
+                </div>
+                <div class="col-12">
+                    <label class="form-label fw-semibold" for="id_billing_address">ที่อยู่</label>
+                    {{ app_form.billing_address }}
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label fw-semibold" for="id_promptpay_id">PromptPay ID</label>
+                    {{ app_form.promptpay_id }}
+                    <div class="form-text">เบอร์โทร 0xxxxxxxxx หรือเลขภาษี 13 หลัก — ใช้สร้าง QR ชำระเงิน</div>
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label fw-semibold" for="id_promptpay_account_name">ชื่อบัญชี PromptPay</label>
+                    {{ app_form.promptpay_account_name }}
+                </div>
+            </div>
+            <hr class="my-4">
+            <h3 class="h6 fw-bold mb-3">หน้าติดต่อเรา (เว็บไซต์สาธารณะ)</h3>
+            <div class="row g-3">
+                <div class="col-md-6">
+                    <label class="form-label fw-semibold" for="id_contact_phone">เบอร์โทรติดต่อ</label>
+                    {{ app_form.contact_phone }}
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label fw-semibold" for="id_contact_email">อีเมลติดต่อ (แสดงบนเว็บ)</label>
+                    {{ app_form.contact_email }}
+                    <div class="form-text">ถ้าว่าง จะใช้ค่าอีเมลแจ้งเตือนด้านบน</div>
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label fw-semibold" for="id_contact_line">LINE ID</label>
+                    {{ app_form.contact_line }}
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label fw-semibold" for="id_contact_website">เว็บไซต์</label>
+                    {{ app_form.contact_website }}
+                </div>
+                <div class="col-12">
+                    <label class="form-label fw-semibold" for="id_contact_hours">เวลาทำการ</label>
+                    {{ app_form.contact_hours }}
+                </div>
+            </div>
+            <hr class="my-4">
+            <h3 class="h6 fw-bold mb-3">ข้อความรับรองซอฟต์แวร์ (หน้า Home)</h3>
+            <div class="row g-3">
+                <div class="col-12">
+                    <label class="form-label fw-semibold" for="id_rd_software_notice">ข้อความตามมาตรฐานกรมสรรพากร</label>
+                    {{ app_form.rd_software_notice }}
+                    <div class="form-text">แสดงท้ายหน้า Home — ว่างไว้ถ้าไม่ต้องการแสดง · แก้เลขซอฟต์แวร์เฮ้าส์ / ก-0001 ได้ที่นี่</div>
+                </div>
             </div>
         </div>
     </div>
     {% endif %}
 
-    <div class="d-flex gap-2">
+    <div class="d-flex gap-2 mb-4">
         <button type="submit" class="btn btn-primary px-4">💾 บันทึกการตั้งค่า</button>
     </div>
 </form>
+
+    <!-- Product Units Card (outside main form — nested forms are invalid HTML) -->
+    <div class="card panel mb-4">
+        <div class="card-header d-flex align-items-center gap-2">
+            <span style="font-size:1.2rem;">📐</span>
+            <strong>หน่วยสินค้า / บริการ</strong>
+            <small class="text-muted ms-2">ใช้เลือกเมื่อเพิ่มสินค้า และเมื่อออกใบสั่งซื้อแบบไม่ผูกสต็อค</small>
+        </div>
+        <div class="card-body">
+            <form method="post" class="row g-2 align-items-end mb-3">
+                {% csrf_token %}
+                <input type="hidden" name="action" value="add_product_unit">
+                <div class="col-md-6">
+                    <label class="form-label fw-semibold" for="id_unit_name">เพิ่มหน่วยใหม่</label>
+                    <input type="text" name="unit_name" id="id_unit_name" class="form-control"
+                           maxlength="50" placeholder="เช่น ชิ้น, กล่อง, ชั่วโมง" required>
+                </div>
+                <div class="col-md-3">
+                    <button type="submit" class="btn btn-primary w-100">➕ เพิ่มหน่วย</button>
+                </div>
+            </form>
+            {% if product_units %}
+            <div class="table-responsive">
+                <table class="table table-sm table-hover align-middle mb-0">
+                    <thead class="table-light">
+                        <tr>
+                            <th>หน่วย</th>
+                            <th class="text-center" style="width:110px;">สถานะ</th>
+                            <th class="text-end" style="width:160px;">จัดการ</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                    {% for unit in product_units %}
+                        <tr class="{% if not unit.is_active %}table-secondary text-muted{% endif %}">
+                            <td class="fw-semibold">{{ unit.name }}</td>
+                            <td class="text-center">
+                                {% if unit.is_active %}
+                                <span class="badge bg-success">ใช้งาน</span>
+                                {% else %}
+                                <span class="badge bg-secondary">ปิดใช้</span>
+                                {% endif %}
+                            </td>
+                            <td class="text-end">
+                                <form method="post" class="d-inline">
+                                    {% csrf_token %}
+                                    <input type="hidden" name="action" value="toggle_product_unit">
+                                    <input type="hidden" name="unit_id" value="{{ unit.id }}">
+                                    <button type="submit" class="btn btn-sm btn-outline-secondary">
+                                        {% if unit.is_active %}ปิดใช้{% else %}เปิดใช้{% endif %}
+                                    </button>
+                                </form>
+                                <form method="post" class="d-inline"
+                                      onsubmit="return confirm('ลบหน่วย {{ unit.name }} ?');">
+                                    {% csrf_token %}
+                                    <input type="hidden" name="action" value="delete_product_unit">
+                                    <input type="hidden" name="unit_id" value="{{ unit.id }}">
+                                    <button type="submit" class="btn btn-sm btn-outline-danger">ลบ</button>
+                                </form>
+                            </td>
+                        </tr>
+                    {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            {% else %}
+            <div class="text-muted small">ยังไม่มีหน่วย — ระบบจะสร้างรายการเริ่มต้นให้อัตโนมัติ</div>
+            {% endif %}
+        </div>
+    </div>
+
+    <!-- Warehouses / Locations Card -->
+    <div class="card panel mb-4">
+        <div class="card-header d-flex align-items-center gap-2">
+            <span style="font-size:1.2rem;">📍</span>
+            <strong>คลังสินค้า / Location</strong>
+            <small class="text-muted ms-2">ใช้กับ Multi Warehouse และการย้ายสินค้าระหว่างคลัง</small>
+        </div>
+        <div class="card-body">
+            <form method="post" class="row g-2 align-items-end mb-3">
+                {% csrf_token %}
+                <input type="hidden" name="action" value="add_warehouse">
+                <div class="col-md-2">
+                    <label class="form-label fw-semibold">รหัสคลัง</label>
+                    <input type="text" name="warehouse_code" class="form-control" maxlength="30" placeholder="เช่น WH2" required>
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label fw-semibold">ชื่อ Location</label>
+                    <input type="text" name="warehouse_name" class="form-control" maxlength="255" placeholder="เช่น คลังสาขาบางนา" required>
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label fw-semibold">ที่อยู่ / รายละเอียด</label>
+                    <input type="text" name="warehouse_address" class="form-control" placeholder="ไม่บังคับ">
+                </div>
+                <div class="col-md-2">
+                    <div class="form-check mt-4">
+                        <input class="form-check-input" type="checkbox" name="warehouse_is_default" id="warehouseIsDefault">
+                        <label class="form-check-label" for="warehouseIsDefault">ตั้งเป็นคลังหลัก</label>
+                    </div>
+                </div>
+                <div class="col-md-1">
+                    <button type="submit" class="btn btn-primary w-100">➕</button>
+                </div>
+            </form>
+            {% if warehouses %}
+            <div class="table-responsive">
+                <table class="table table-sm table-hover align-middle mb-0">
+                    <thead class="table-light">
+                        <tr>
+                            <th>รหัส</th>
+                            <th>ชื่อ Location</th>
+                            <th>ที่อยู่</th>
+                            <th class="text-center" style="width:100px;">คลังหลัก</th>
+                            <th class="text-center" style="width:100px;">สถานะ</th>
+                            <th class="text-end" style="width:220px;">จัดการ</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                    {% for wh in warehouses %}
+                        <tr class="{% if not wh.is_active %}table-secondary text-muted{% endif %}">
+                            <td class="fw-semibold">{{ wh.code }}</td>
+                            <td>{{ wh.name }}</td>
+                            <td class="small">{{ wh.address|default:'—' }}</td>
+                            <td class="text-center">
+                                {% if wh.is_default %}<span class="badge bg-primary">หลัก</span>{% else %}—{% endif %}
+                            </td>
+                            <td class="text-center">
+                                {% if wh.is_active %}<span class="badge bg-success">ใช้งาน</span>
+                                {% else %}<span class="badge bg-secondary">ปิดใช้</span>{% endif %}
+                            </td>
+                            <td class="text-end">
+                                {% if not wh.is_default %}
+                                <form method="post" class="d-inline">
+                                    {% csrf_token %}
+                                    <input type="hidden" name="action" value="set_default_warehouse">
+                                    <input type="hidden" name="warehouse_id" value="{{ wh.id }}">
+                                    <button type="submit" class="btn btn-sm btn-outline-primary">ตั้งเป็นหลัก</button>
+                                </form>
+                                {% endif %}
+                                <form method="post" class="d-inline">
+                                    {% csrf_token %}
+                                    <input type="hidden" name="action" value="toggle_warehouse">
+                                    <input type="hidden" name="warehouse_id" value="{{ wh.id }}">
+                                    <button type="submit" class="btn btn-sm btn-outline-secondary">
+                                        {% if wh.is_active %}ปิดใช้{% else %}เปิดใช้{% endif %}
+                                    </button>
+                                </form>
+                                {% if not wh.is_default %}
+                                <form method="post" class="d-inline"
+                                      onsubmit="return confirm('ลบคลัง {{ wh.code }} ?');">
+                                    {% csrf_token %}
+                                    <input type="hidden" name="action" value="delete_warehouse">
+                                    <input type="hidden" name="warehouse_id" value="{{ wh.id }}">
+                                    <button type="submit" class="btn btn-sm btn-outline-danger">ลบ</button>
+                                </form>
+                                {% endif %}
+                            </td>
+                        </tr>
+                    {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            {% else %}
+            <div class="text-muted small">ยังไม่มีคลัง — ระบบจะสร้างคลังหลัก (MAIN) ให้อัตโนมัติ</div>
+            {% endif %}
+        </div>
+    </div>
 
 <script>
     const themePresets = {
@@ -412,6 +758,25 @@
             input.addEventListener('input', () => { preview.style.background = input.value; });
         }
     });
+
+    const logoHeightInput = document.getElementById('id_logo_height');
+    const logoHeightRange = document.getElementById('logoHeightRange');
+    const logoPreview = document.getElementById('logoPreview');
+    function syncLogoHeight(val) {
+        let n = parseInt(val, 10);
+        if (isNaN(n)) n = 72;
+        n = Math.max(24, Math.min(200, n));
+        if (logoHeightInput) logoHeightInput.value = n;
+        if (logoHeightRange) logoHeightRange.value = n;
+        if (logoPreview) logoPreview.style.maxHeight = n + 'px';
+    }
+    if (logoHeightInput) {
+        logoHeightInput.addEventListener('input', function () { syncLogoHeight(this.value); });
+        logoHeightInput.addEventListener('change', function () { syncLogoHeight(this.value); });
+    }
+    if (logoHeightRange) {
+        logoHeightRange.addEventListener('input', function () { syncLogoHeight(this.value); });
+    }
 </script>
 {% endif %}
 {% endblock %}

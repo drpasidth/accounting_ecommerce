@@ -290,7 +290,8 @@ class CompanySettingForm(forms.ModelForm):
         fields = [
             'company_name', 'company_name_en', 'address', 'address_en', 'tax_id', 'branch_code', 'is_vat_registered',
             'phone', 'email', 'line_id',
-            'logo',
+            'logo', 'logo_height', 'signature_image', 'stamp_image',
+            'show_signature_on_docs', 'show_stamp_on_docs',
             'vat_rate', 'social_security_rate', 'social_security_max',
             'theme_preset', 'sidebar_color', 'sidebar_text_color', 'screen_background_color',
             'panel_background_color', 'primary_color', 'table_header_color', 'accent_color',
@@ -320,6 +321,13 @@ class CompanySettingForm(forms.ModelForm):
             'email': forms.EmailInput(attrs={'class': 'form-control', 'placeholder': 'email@company.com'}),
             'line_id': forms.TextInput(attrs={'class': 'form-control', 'placeholder': '@lineid'}),
             'logo': forms.ClearableFileInput(attrs={'class': 'form-control', 'accept': 'image/*'}),
+            'logo_height': forms.NumberInput(attrs={
+                'class': 'form-control', 'min': '24', 'max': '200', 'step': '1',
+            }),
+            'signature_image': forms.ClearableFileInput(attrs={'class': 'form-control', 'accept': 'image/*'}),
+            'stamp_image': forms.ClearableFileInput(attrs={'class': 'form-control', 'accept': 'image/*'}),
+            'show_signature_on_docs': forms.CheckboxInput(attrs={'class': 'form-check-input'}),
+            'show_stamp_on_docs': forms.CheckboxInput(attrs={'class': 'form-check-input'}),
             'vat_rate': forms.NumberInput(attrs={'class': 'form-control', 'step': '0.01'}),
             'social_security_rate': forms.NumberInput(attrs={'class': 'form-control', 'step': '0.01'}),
             'social_security_max': forms.NumberInput(attrs={'class': 'form-control', 'step': '0.01', 'min': '0'}),
@@ -349,6 +357,14 @@ class CompanySettingForm(forms.ModelForm):
         if err:
             raise forms.ValidationError(err)
         return digits
+
+    def clean_logo_height(self):
+        value = self.cleaned_data.get('logo_height') or 72
+        try:
+            value = int(value)
+        except (TypeError, ValueError):
+            value = 72
+        return max(24, min(200, value))
 
     def clean_branch_code(self):
         from .tax_compliance import normalize_branch_code

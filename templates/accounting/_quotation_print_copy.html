@@ -1,0 +1,112 @@
+{% load accounting_extras %}
+<div class="doc-header mb-3">
+    <div class="doc-header-left">
+        {% include "accounting/_doc_logo.html" %}
+        <div class="fw-bold fs-5">{{ company_settings.company_name|default:'บริษัท ของท่าน จำกัด' }}</div>
+        <div class="small mt-2" style="white-space: pre-line;">{{ company_settings.address|default:'ที่อยู่บริษัท' }}</div>
+        <div class="small">เลขประจำตัวผู้เสียภาษี {{ company_settings.tax_id|default:'-' }}</div>
+        <div class="small">โทรศัพท์ {{ company_settings.phone|default:'-' }}</div>
+        <div class="section-divider"></div>
+        <div class="small-label fw-semibold mt-2">ลูกค้า</div>
+        <div class="fw-bold">{{ quot.customer.name }}</div>
+        <div class="small" style="white-space: pre-line;">{{ quot.customer.address|default:'-' }}</div>
+        <div class="small">เลขประจำตัวผู้เสียภาษี {{ quot.customer.tax_id|default:'-' }}</div>
+    </div>
+    <div class="doc-header-right">
+        <div class="text-lg-end">
+            <div class="h2 mb-1 title-primary fw-bold">ใบเสนอราคา</div>
+            <div class="text-muted small">Quotation</div>
+            <div class="mt-1"><span class="status-badge">{{ quot.get_status_display }}</span></div>
+            <div class="text-primary-soft fw-semibold mt-1">{{ copy_label }}</div>
+        </div>
+        <div class="section-divider"></div>
+        <div class="row g-2 small">
+            <div class="col-5 small-label">เลขที่เอกสาร</div><div class="col-7 small-value">{{ quot.quot_no }}</div>
+            <div class="col-5 small-label">วันที่</div><div class="col-7 small-value">{{ quot.qdate|date:'d/m/Y' }}</div>
+            <div class="col-5 small-label">ใช้ได้ถึง</div><div class="col-7 small-value">{{ quot.valid_until|date:'d/m/Y'|default:'—' }}</div>
+            <div class="col-5 small-label">ชื่อโครงการ</div><div class="col-7 small-value">{{ quot.project_name|default:'—' }}</div>
+            <div class="col-5 small-label">หมายเลขอ้างอิง</div><div class="col-7 small-value">{{ quot.reference_doc|default:'—' }}</div>
+            <div class="col-5 small-label">พนักงานขาย</div><div class="col-7 small-value">{% if quot.salesperson %}{{ quot.salesperson.name }}{% else %}—{% endif %}</div>
+        </div>
+    </div>
+</div>
+<div class="table-responsive">
+    <table class="table doc-table mb-4">
+        <thead><tr>
+            <th style="width:50px;">#</th>
+            <th>รายละเอียด</th>
+            {% if show_qty_col %}<th class="text-end" style="width:90px;">จำนวน</th>{% endif %}
+            {% if show_unit_col %}<th style="width:80px;">หน่วย</th>{% endif %}
+            {% if show_amounts %}
+            <th class="text-end" style="width:130px;">ราคา/หน่วย</th>
+            <th class="text-end" style="width:130px;">จำนวนเงิน</th>
+            {% endif %}
+        </tr></thead>
+        <tbody>{% for item in items %}
+        <tr>
+            <td>{{ item.line_no }}</td>
+            <td>{{ item.description }}</td>
+            {% if show_qty_col %}
+            <td class="text-end">{% if item.qty %}{{ item.qty|floatformat:2 }}{% endif %}</td>
+            {% endif %}
+            {% if show_unit_col %}
+            <td>{% if item.unit %}{{ item.unit }}{% elif show_amounts and item.product and item.product.unit %}{{ item.product.unit }}{% endif %}</td>
+            {% endif %}
+            {% if show_amounts %}
+            <td class="text-end">{% if item.unit_price %}{{ item.unit_price|currency }}{% endif %}</td>
+            <td class="text-end">{% if item.unit_price %}{{ item.amount|currency }}{% endif %}</td>
+            {% endif %}
+        </tr>{% endfor %}</tbody>
+    </table>
+</div>
+<div class="row align-items-start mb-5">
+    <div class="{% if show_amounts %}col-lg-6{% else %}col-12{% endif %} mb-3 mb-lg-0">
+        {% if show_amounts %}<div class="amount-words">({{ quot.total|bahttext }})</div>{% endif %}
+        {% if quot.payment_terms %}<div class="mt-2 small" style="white-space: pre-line;">เงื่อนไขชำระเงิน:<br>{{ quot.payment_terms }}</div>{% endif %}
+        {% if quot.note %}<div class="mt-2 small text-muted">หมายเหตุ: {{ quot.note }}</div>{% endif %}
+    </div>
+    {% if show_amounts %}
+    <div class="col-lg-6">
+        <table class="w-100 totals-table">
+            {% if quot.vat_type == 'inclusive' %}
+            <tr><td class="text-primary-soft text-end pe-3">ราคาเสนอ (รวม VAT)</td><td class="text-end fw-semibold">{{ quot.subtotal|currency }}</td></tr>
+            {% if quot.discount %}<tr><td class="text-primary-soft text-end pe-3">ส่วนลด{% if quot.discount_type == 'percent' %} ({{ quot.discount_percent }}%){% endif %}</td><td class="text-end fw-semibold">{{ quot.discount|currency }}</td></tr>{% endif %}
+            <tr><td class="text-primary-soft text-end pe-3">ยอดรวม (ก่อน VAT)</td><td class="text-end fw-semibold">{{ quot.total|currency }}</td></tr>
+            <tr><td class="text-primary-soft text-end pe-3">VAT 7% (รวมอยู่ในราคา)</td><td class="text-end fw-semibold">{{ quot.vat|currency }}</td></tr>
+            <tr style="border-top:2px solid #059669;"><td class="text-primary-soft text-end pe-3 fw-bold">ยอดสุทธิ (ราคาเสนอ)</td><td class="text-end fw-bold fs-6">{{ quot.total|currency }}</td></tr>
+            {% else %}
+            <tr><td class="text-primary-soft text-end pe-3">รวมก่อนส่วนลด</td><td class="text-end fw-semibold">{{ quot.subtotal|currency }}</td></tr>
+            {% if quot.discount %}<tr><td class="text-primary-soft text-end pe-3">ส่วนลด{% if quot.discount_type == 'percent' %} ({{ quot.discount_percent }}%){% endif %}</td><td class="text-end fw-semibold">{{ quot.discount|currency }}</td></tr>{% endif %}
+            <tr><td class="text-primary-soft text-end pe-3">ภาษีมูลค่าเพิ่ม 7%</td><td class="text-end fw-semibold">{{ quot.vat|currency }}</td></tr>
+            <tr style="border-top:2px solid #059669;"><td class="text-primary-soft text-end pe-3 fw-bold">ยอดรวมสุทธิ</td><td class="text-end fw-bold fs-6">{{ quot.total|currency }}</td></tr>
+            {% endif %}
+        </table>
+    </div>
+    {% endif %}
+</div>
+<div class="row pt-5 mt-5">
+    <div class="col-6 text-center">
+        <div class="mb-5">{{ quot.customer.name }}</div><br>
+        <div class="d-flex justify-content-center gap-4">
+            <div class="signature-line">ผู้มีอำนาจลงนาม</div>
+            <div class="signature-line">วันที่</div>
+        </div>
+    </div>
+    <div class="col-6 text-center">
+        <div class="doc-sign-wrap">
+            <div class="doc-sign-images">
+                {% if company_settings.signature_image and company_settings.show_signature_on_docs %}
+                <img src="{{ company_settings.signature_image.url }}" alt="ลายเซ็น" class="doc-signature-img">
+                {% endif %}
+                {% if company_settings.stamp_image and company_settings.show_stamp_on_docs %}
+                <img src="{{ company_settings.stamp_image.url }}" alt="ตรายาง" class="doc-stamp-img">
+                {% endif %}
+            </div>
+            <div class="mb-2">{% if quot.salesperson %}{{ quot.salesperson.name }}{% else %}{{ company_settings.company_name|default:'บริษัท ของท่าน จำกัด' }}{% endif %}</div>
+            <div class="d-flex justify-content-center gap-4">
+                <div class="signature-line">ผู้เสนอราคา</div>
+                <div class="signature-line">วันที่</div>
+            </div>
+        </div>
+    </div>
+</div>

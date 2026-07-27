@@ -5,7 +5,7 @@
 <div class="d-flex justify-content-between align-items-start mb-3 flex-wrap gap-2">
     <div>
         <h1 class="mb-1">📊 รายงานสินค้า</h1>
-        <div class="text-muted small">ตามรหัสสินค้า, สถานที่จัดเก็บ, สินค้าไม่เคลื่อนไหว 12 เดือน, สินค้าค้างสต็อค 24 เดือน และ stock aging</div>
+        <div class="text-muted small">ตามรหัสสินค้า, Location/คลัง, สถานที่จัดเก็บ, สินค้าไม่เคลื่อนไหว และ stock aging</div>
     </div>
 </div>
 
@@ -13,37 +13,56 @@
     <form method="get" class="row g-2 align-items-end mb-3">
         <input type="hidden" name="sort" value="{{ sort_key }}">
         <input type="hidden" name="dir" value="{{ sort_dir }}">
-        <div class="col-md-4">
+        <input type="hidden" name="tab" id="stockReportTabInput" value="{{ active_stock_tab|default:'all' }}">
+        <div class="col-md-3">
             <label class="form-label small mb-1">รหัสสินค้า / ชื่อสินค้า</label>
             <input type="text" name="stock_code" class="form-control form-control-sm" value="{{ stock_code }}" placeholder="ค้นหา code หรือชื่อสินค้า">
         </div>
-        <div class="col-md-4">
-            <label class="form-label small mb-1">สถานที่จัดเก็บ</label>
+        <div class="col-md-3">
+            <label class="form-label small mb-1">คลัง / Location</label>
+            <select name="warehouse_id" class="form-select form-select-sm">
+                <option value="">ทุกคลัง</option>
+                {% for wh in location_warehouses %}
+                <option value="{{ wh.id }}" {% if location_warehouse_id == wh.id|stringformat:'s' %}selected{% endif %}>
+                    {{ wh.code }} — {{ wh.name }}{% if wh.is_default %} (หลัก){% endif %}
+                </option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="col-md-3">
+            <label class="form-label small mb-1">สถานที่จัดเก็บ (ชั้น/ช่อง)</label>
             <input type="text" name="storage_location" class="form-control form-control-sm" value="{{ storage_location_filter }}" placeholder="เช่น ชั้น A-1">
         </div>
-        <div class="col-md-4 d-flex gap-2">
+        <div class="col-md-3 d-flex gap-2 align-items-center">
+            <div class="form-check mt-3">
+                <input class="form-check-input" type="checkbox" name="include_zero" value="1" id="includeZeroStock" {% if location_include_zero %}checked{% endif %}>
+                <label class="form-check-label small" for="includeZeroStock">รวมยอด 0</label>
+            </div>
             <button type="submit" class="btn btn-primary btn-sm">แสดงรายงาน</button>
-            <a href="{% tenant_url 'accounting:inventory_reports' %}" class="btn btn-outline-secondary btn-sm">ล้างตัวกรอง</a>
+            <a href="{% tenant_url 'accounting:inventory_reports' %}" class="btn btn-outline-secondary btn-sm">ล้าง</a>
         </div>
     </form>
 
     <ul class="nav nav-pills mb-3" id="stockReportTabs" role="tablist">
         <li class="nav-item" role="presentation">
-            <button class="nav-link active" id="stock-all-tab" data-bs-toggle="tab" data-bs-target="#stock-all-pane" type="button" role="tab" aria-controls="stock-all-pane" aria-selected="true">รายงานสินค้า</button>
+            <button class="nav-link {% if active_stock_tab != 'location' and active_stock_tab != 'non_moving' and active_stock_tab != 'stale' and active_stock_tab != 'aging' %}active{% endif %}" id="stock-all-tab" data-bs-toggle="tab" data-bs-target="#stock-all-pane" type="button" role="tab" data-tab-key="all">รายงานสินค้า</button>
         </li>
         <li class="nav-item" role="presentation">
-            <button class="nav-link" id="stock-non-moving-tab" data-bs-toggle="tab" data-bs-target="#stock-non-moving-pane" type="button" role="tab" aria-controls="stock-non-moving-pane" aria-selected="false">สินค้าไม่เคลื่อนไหว</button>
+            <button class="nav-link {% if active_stock_tab == 'location' %}active{% endif %}" id="stock-location-tab" data-bs-toggle="tab" data-bs-target="#stock-location-pane" type="button" role="tab" data-tab-key="location">สต็อคตาม Location</button>
         </li>
         <li class="nav-item" role="presentation">
-            <button class="nav-link" id="stock-stale-tab" data-bs-toggle="tab" data-bs-target="#stock-stale-pane" type="button" role="tab" aria-controls="stock-stale-pane" aria-selected="false">สินค้าค้างสต็อค</button>
+            <button class="nav-link {% if active_stock_tab == 'non_moving' %}active{% endif %}" id="stock-non-moving-tab" data-bs-toggle="tab" data-bs-target="#stock-non-moving-pane" type="button" role="tab" data-tab-key="non_moving">สินค้าไม่เคลื่อนไหว</button>
         </li>
         <li class="nav-item" role="presentation">
-            <button class="nav-link" id="stock-aging-tab" data-bs-toggle="tab" data-bs-target="#stock-aging-pane" type="button" role="tab" aria-controls="stock-aging-pane" aria-selected="false">สต็อค aging</button>
+            <button class="nav-link {% if active_stock_tab == 'stale' %}active{% endif %}" id="stock-stale-tab" data-bs-toggle="tab" data-bs-target="#stock-stale-pane" type="button" role="tab" data-tab-key="stale">สินค้าค้างสต็อค</button>
+        </li>
+        <li class="nav-item" role="presentation">
+            <button class="nav-link {% if active_stock_tab == 'aging' %}active{% endif %}" id="stock-aging-tab" data-bs-toggle="tab" data-bs-target="#stock-aging-pane" type="button" role="tab" data-tab-key="aging">สต็อค aging</button>
         </li>
     </ul>
 
     <div class="tab-content" id="stockReportTabsContent">
-        <div class="tab-pane fade show active" id="stock-all-pane" role="tabpanel" aria-labelledby="stock-all-tab" tabindex="0">
+        <div class="tab-pane fade {% if active_stock_tab != 'location' and active_stock_tab != 'non_moving' and active_stock_tab != 'stale' and active_stock_tab != 'aging' %}show active{% endif %}" id="stock-all-pane" role="tabpanel" aria-labelledby="stock-all-tab" tabindex="0">
             <div class="table-responsive">
                 <table class="table table-striped table-sm align-middle" id="inventory-stock-table">
                     <thead>
@@ -101,7 +120,84 @@
             </div>
         </div>
 
-        <div class="tab-pane fade" id="stock-non-moving-pane" role="tabpanel" aria-labelledby="stock-non-moving-tab" tabindex="0">
+        <div class="tab-pane fade {% if active_stock_tab == 'location' %}show active{% endif %}" id="stock-location-pane" role="tabpanel" aria-labelledby="stock-location-tab" tabindex="0">
+            <div class="row g-3 mb-3">
+                {% for row in location_summary_rows %}
+                <div class="col-md-4 col-lg-3">
+                    <div class="card panel p-3 h-100">
+                        <div class="d-flex justify-content-between align-items-start">
+                            <div>
+                                <div class="fw-semibold">{{ row.code }} — {{ row.name }}</div>
+                                <div class="small text-muted">{{ row.sku_count }} รายการ</div>
+                            </div>
+                            {% if row.is_default %}<span class="badge bg-primary">หลัก</span>{% endif %}
+                        </div>
+                        <div class="mt-2 small text-muted">คงเหลือ</div>
+                        <div class="fw-bold">{{ row.qty|floatformat:2 }}</div>
+                        <div class="small text-muted">มูลค่า</div>
+                        <div class="fw-semibold text-success">{{ row.value|currency }}</div>
+                    </div>
+                </div>
+                {% empty %}
+                <div class="col-12"><div class="alert alert-light border mb-0">ยังไม่มียอดสต็อคตามคลัง — รับสินค้าเข้าคลังหรือย้ายคลังก่อน</div></div>
+                {% endfor %}
+            </div>
+
+            <div class="d-flex justify-content-between align-items-center mb-2 flex-wrap gap-2">
+                <div class="small text-muted">รายละเอียด {{ location_row_count }} รายการ</div>
+                <div class="small">
+                    รวมจำนวน <strong>{{ location_grand_qty|floatformat:2 }}</strong>
+                    · มูลค่ารวม <strong class="text-success">{{ location_grand_value|currency }}</strong>
+                </div>
+            </div>
+            <div class="table-responsive">
+                <table class="table table-striped table-sm align-middle">
+                    <thead class="table-dark">
+                        <tr>
+                            <th>คลัง / Location</th>
+                            <th>รหัส</th>
+                            <th>ชื่อสินค้า</th>
+                            <th>ชั้น/ช่อง</th>
+                            <th>หน่วย</th>
+                            <th class="text-end">คงเหลือ</th>
+                            <th class="text-end">ต้นทุน/หน่วย</th>
+                            <th class="text-end">มูลค่าสต็อค</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for row in location_stock_rows %}
+                        <tr>
+                            <td>
+                                <span class="fw-semibold">{{ row.warehouse_code }}</span>
+                                <div class="small text-muted">{{ row.warehouse_name }}{% if row.is_default %} · หลัก{% endif %}</div>
+                            </td>
+                            <td>{{ row.product.code }}</td>
+                            <td>{{ row.product.name }}</td>
+                            <td>{{ row.bin_location|default:"—" }}</td>
+                            <td>{{ row.unit|default:"—" }}</td>
+                            <td class="text-end fw-semibold">{{ row.qty|floatformat:2 }}</td>
+                            <td class="text-end">{{ row.cost|currency }}</td>
+                            <td class="text-end">{{ row.stock_value|currency }}</td>
+                        </tr>
+                        {% empty %}
+                        <tr><td colspan="8" class="text-center text-muted py-4">ไม่พบสต็อคตาม Location ตามเงื่อนไขที่เลือก</td></tr>
+                        {% endfor %}
+                    </tbody>
+                    {% if location_stock_rows %}
+                    <tfoot>
+                        <tr class="table-light fw-semibold">
+                            <td colspan="5" class="text-end">รวม</td>
+                            <td class="text-end">{{ location_grand_qty|floatformat:2 }}</td>
+                            <td></td>
+                            <td class="text-end">{{ location_grand_value|currency }}</td>
+                        </tr>
+                    </tfoot>
+                    {% endif %}
+                </table>
+            </div>
+        </div>
+
+        <div class="tab-pane fade {% if active_stock_tab == 'non_moving' %}show active{% endif %}" id="stock-non-moving-pane" role="tabpanel" aria-labelledby="stock-non-moving-tab" tabindex="0">
             <div class="table-responsive">
                 <table class="table table-bordered table-sm align-middle">
                     <thead class="table-light">
@@ -124,7 +220,7 @@
             </div>
         </div>
 
-        <div class="tab-pane fade" id="stock-stale-pane" role="tabpanel" aria-labelledby="stock-stale-tab" tabindex="0">
+        <div class="tab-pane fade {% if active_stock_tab == 'stale' %}show active{% endif %}" id="stock-stale-pane" role="tabpanel" aria-labelledby="stock-stale-tab" tabindex="0">
             <div class="table-responsive">
                 <table class="table table-bordered table-sm align-middle">
                     <thead class="table-light">
@@ -147,7 +243,7 @@
             </div>
         </div>
 
-        <div class="tab-pane fade" id="stock-aging-pane" role="tabpanel" aria-labelledby="stock-aging-tab" tabindex="0">
+        <div class="tab-pane fade {% if active_stock_tab == 'aging' %}show active{% endif %}" id="stock-aging-pane" role="tabpanel" aria-labelledby="stock-aging-tab" tabindex="0">
             <div class="row g-3 mb-3">
                 {% for key, label in stock_bucket_labels %}
                 <div class="col-6 col-md">
@@ -223,6 +319,14 @@
     </div>
 </div>
 <script>
+(function () {
+    const tabInput = document.getElementById('stockReportTabInput');
+    document.querySelectorAll('#stockReportTabs [data-tab-key]').forEach(function (btn) {
+        btn.addEventListener('shown.bs.tab', function () {
+            if (tabInput) tabInput.value = btn.getAttribute('data-tab-key') || 'all';
+        });
+    });
+})();
 (function () {
     const table = document.getElementById('inventory-stock-table');
     if (!table) return;

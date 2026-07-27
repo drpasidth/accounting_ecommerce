@@ -6,6 +6,28 @@
 <style>
     .payment-card { border-left: 4px solid #0d6efd; }
     .receipt-card { border-left: 4px solid #198754; }
+    .modal.payment-sub-modal { z-index: 1065; }
+    .modal-backdrop.payment-sub-backdrop { z-index: 1060; }
+    /* Keep submit footer visible while body scrolls */
+    #arReceiptModal .modal-dialog {
+        max-height: calc(100vh - 1rem);
+        margin: 0.5rem auto;
+    }
+    #arReceiptModal form.modal-content {
+        max-height: calc(100vh - 1rem);
+        overflow: hidden;
+        display: flex;
+        flex-direction: column;
+    }
+    #arReceiptModal .modal-header,
+    #arReceiptModal .modal-footer {
+        flex-shrink: 0;
+    }
+    #arReceiptModal .modal-body {
+        overflow-y: auto;
+        flex: 1 1 auto;
+        min-height: 0;
+    }
 </style>
 {% endblock %}
 
@@ -51,7 +73,10 @@
                                         data-id="{{ invoice.id }}"
                                         data-invno="{{ invoice.inv_no }}"
                                         data-customer="{{ invoice.customer.name }}"
-                                        data-total="{{ invoice.total }}">
+                                        data-total="{{ invoice.total }}"
+                                        data-subtotal="{{ invoice.subtotal }}"
+                                        data-wht="{{ invoice.withholding_tax|default:'0' }}"
+                                        data-fees="{{ invoice.other_fees|default:'0' }}">
                                     💰 รับชำระ
                                 </button>
                             </td>
@@ -134,17 +159,16 @@
 
 <!-- AR Receipt Modal -->
 <div class="modal fade" id="arReceiptModal" tabindex="-1">
-    <div class="modal-dialog">
-        <div class="modal-content">
+    <div class="modal-dialog modal-lg modal-dialog-centered">
+        <form method="post" class="modal-content" id="arReceiptForm">
+            {% csrf_token %}
+            <input type="hidden" name="action" value="create_receipt">
+            <input type="hidden" name="invoice_id" id="arInvoiceId">
             <div class="modal-header">
                 <h5 class="modal-title">💰 รับชำระ</h5>
                 <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
             </div>
-            <form method="post">
-                {% csrf_token %}
-                <input type="hidden" name="action" value="create_receipt">
-                <input type="hidden" name="invoice_id" id="arInvoiceId">
-                <div class="modal-body">
+            <div class="modal-body">
                     <div class="alert alert-success py-2 mb-3" id="arReceiptInfo"></div>
                     <div class="row g-3">
                         <div class="col-sm-6">
@@ -153,26 +177,95 @@
                         </div>
                         <div class="col-sm-6">
                             <label class="form-label">วิธีชำระ</label>
-                            <select name="method" class="form-select">
+                            <select name="method" id="arPaymentMethod" class="form-select">
                                 <option>โอนเงิน</option><option>เงินสด</option><option>เช็ค</option><option>บัตรเครดิต</option>
                             </select>
                         </div>
+                        <div class="col-12">
+                            <div class="d-flex justify-content-between align-items-center gap-2 mb-1">
+                                <label class="form-label mb-0 fw-semibold" id="arCashAccountLabel">
+                                    บัญชีธนาคารที่รับโอนเงิน <span class="text-danger">*</span>
+                                </label>
+                                <button type="button" class="btn btn-sm btn-outline-primary"
+                                        data-bs-toggle="modal" data-bs-target="#addBankAccountModal">
+                                    + เพิ่มบัญชีธนาคาร
+                                </button>
+                            </div>
+                            <select name="cash_account_code" id="arCashAccount" class="form-select" required>
+                                <option value="">-- เลือกบัญชีธนาคารที่รับโอน --</option>
+                                {% if cash_only_accounts %}
+                                <optgroup label="เงินสด">
+                                    {% for acc in cash_only_accounts %}
+                                    <option value="{{ acc.code }}" data-is-cash="1"
+                                        {% if selected_cash_account == acc.code %}selected{% endif %}>
+                                        {{ acc.code }} — {{ acc.name }}
+                                    </option>
+                                    {% endfor %}
+                                </optgroup>
+                                {% endif %}
+                                {% if bank_deposit_accounts %}
+                                <optgroup label="บัญชีธนาคารที่รับโอนเงิน">
+                                    {% for acc in bank_deposit_accounts %}
+                                    <option value="{{ acc.code }}" data-is-cash="0"
+                                        {% if selected_cash_account == acc.code %}selected{% elif not selected_cash_account and forloop.first %}selected{% endif %}>
+                                        {{ acc.code }} — {{ acc.name }}
+                                    </option>
+                                    {% endfor %}
+                                </optgroup>
+                                {% endif %}
+                            </select>
+                            <div class="form-text" id="arCashAccountHint">เลือกบัญชีเงินฝากธนาคารที่ลูกค้าโอนเข้า เช่น กสิกรไทย / ไทยพาณิชย์</div>
+                        </div>
                         <div class="col-sm-6">
-                            <label class="form-label">จำนวน (บาท)</label>
+                            <label class="form-label">จำนวนเงินตามใบกำกับ (บาท)</label>
                             <input type="number" step="0.01" name="amount" id="arReceiptAmount" class="form-control fw-bold" required>
                         </div>
                         <div class="col-sm-6">
                             <label class="form-label">หมายเหตุ</label>
-                            <input type="text" name="note" class="form-control" placeholder="(ถ้ามี)">
+                            <input type="text" name="note" id="arReceiptNote" class="form-control" placeholder="(ถ้ามี)">
                         </div>
+
+                        <div class="col-12"><hr class="my-1"></div>
                         <div class="col-12">
-                            <label class="form-label">บัญชีรับเงิน (เดบิต)</label>
-                            <select name="cash_account_code" class="form-select">
-                                {% for acc in cash_accounts %}
-                                <option value="{{ acc.code }}">{{ acc.code }} — {{ acc.name }}</option>
-                                {% endfor %}
+                            <div class="form-check">
+                                <input class="form-check-input" type="checkbox" id="arUseWht">
+                                <label class="form-check-label fw-semibold" for="arUseWht">มีหักภาษี ณ ที่จ่าย</label>
+                            </div>
+                        </div>
+                        <div class="col-sm-6 ar-wht-fields" style="display:none;">
+                            <label class="form-label">อัตราหัก ณ ที่จ่าย (%)</label>
+                            <input type="number" step="0.01" min="0" id="arWhtPercent" class="form-control" value="0" placeholder="เช่น 3">
+                            <div class="form-text">คำนวณจากยอดก่อน VAT (subtotal)</div>
+                        </div>
+                        <div class="col-sm-6 ar-wht-fields" style="display:none;">
+                            <label class="form-label">หักภาษี ณ ที่จ่าย (บาท)</label>
+                            <input type="number" step="0.01" min="0" name="withholding_tax" id="arWhtAmount" class="form-control" value="0.00">
+                        </div>
+
+                        <div class="col-12"><hr class="my-1"></div>
+                        <div class="col-sm-6">
+                            <label class="form-label">ประเภทค่าใช้จ่ายอื่น ๆ</label>
+                            <select name="other_fee_type" id="arFeeType" class="form-select">
+                                <option value="">— ไม่มี —</option>
+                                <option value="ค่าธรรมเนียมธนาคาร">ค่าธรรมเนียมธนาคาร</option>
+                                <option value="ค่าดำเนินการ">ค่าดำเนินการ</option>
+                                <option value="ค่าส่วนลด">ค่าส่วนลด</option>
+                                <option value="ค่าธรรมเนียมบัตรเครดิต">ค่าธรรมเนียมบัตรเครดิต</option>
+                                <option value="ค่าธรรมเนียมโอนเงิน">ค่าธรรมเนียมโอนเงิน</option>
+                                <option value="อื่น ๆ">อื่น ๆ</option>
                             </select>
                         </div>
+                        <div class="col-sm-6">
+                            <label class="form-label">จำนวนค่าใช้จ่ายอื่น ๆ (บาท)</label>
+                            <input type="number" step="0.01" min="0" name="other_fees" id="arOtherFees" class="form-control" value="0.00">
+                        </div>
+
+                        <div class="col-sm-6">
+                            <label class="form-label fw-semibold text-success">ยอดสุทธิที่รับจริง</label>
+                            <input type="text" id="arNetAmount" class="form-control fw-bold text-success" value="0.00" readonly>
+                        </div>
+
+                        <div class="col-12"><hr class="my-1"></div>
                         <div class="col-12">
                             <label class="form-label">{{ payment_account_fields.ar.label }} <span class="text-danger">*</span></label>
                             <select name="{{ payment_account_fields.ar.field_name }}" class="form-select" required>
@@ -182,11 +275,86 @@
                                 {% endfor %}
                             </select>
                         </div>
+                        <div class="col-md-6" id="arWhtAccountField" style="display:none;">
+                            <label class="form-label">ภาษีหัก ณ ที่จ่ายรอเครดิต (เดบิต)</label>
+                            <select name="{{ payment_account_fields.wht_receivable.field_name }}" class="form-select">
+                                <option value="">-- เลือกบัญชี --</option>
+                                {% for acc in payment_account_fields.wht_receivable.accounts %}
+                                <option value="{{ acc.code }}" {% if payment_account_fields.wht_receivable.suggested_code == acc.code %}selected{% endif %}>{{ acc.code }} — {{ acc.name }}</option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                        <div class="col-md-6" id="arFeeAccountField" style="display:none;">
+                            <label class="form-label">{{ payment_account_fields.other_expense.label }}</label>
+                            <select name="{{ payment_account_fields.other_expense.field_name }}" class="form-select">
+                                <option value="">-- เลือกบัญชี --</option>
+                                {% for acc in payment_account_fields.other_expense.accounts %}
+                                <option value="{{ acc.code }}" {% if payment_account_fields.other_expense.suggested_code == acc.code %}selected{% endif %}>{{ acc.code }} — {{ acc.name }}</option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                    </div>
+            </div>
+            <div class="modal-footer bg-white border-top">
+                <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">ยกเลิก</button>
+                <button type="submit" class="btn btn-success px-4">✔ ยืนยันรับชำระ</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- Add Bank Deposit Account Modal -->
+<div class="modal fade payment-sub-modal" id="addBankAccountModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header bg-primary text-white">
+                <h5 class="modal-title">🏦 เพิ่มบัญชีเงินฝากธนาคาร</h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+            </div>
+            <form method="post" id="add-bank-account-form">
+                {% csrf_token %}
+                <input type="hidden" name="action" value="create_bank_account">
+                <div class="modal-body">
+                    <div class="row g-3">
+                        <div class="col-12">
+                            <label class="form-label fw-semibold">ธนาคาร <span class="text-danger">*</span></label>
+                            <select name="bank_name" id="bankNameSelect" class="form-select" required>
+                                <option value="">-- เลือกธนาคาร --</option>
+                                {% for key, label in thai_banks %}
+                                <option value="{{ key }}">{{ label }}</option>
+                                {% endfor %}
+                                <option value="อื่น ๆ">อื่น ๆ (ระบุเอง)</option>
+                            </select>
+                        </div>
+                        <div class="col-12" id="customBankWrap" style="display:none;">
+                            <label class="form-label">ชื่อธนาคาร</label>
+                            <input type="text" name="custom_bank_name" id="customBankName" class="form-control" placeholder="เช่น ธนาคารแลนด์ แอนด์ เฮ้าส์">
+                        </div>
+                        <div class="col-sm-6">
+                            <label class="form-label">ประเภทบัญชี</label>
+                            <select name="bank_account_type" class="form-select">
+                                <option value="ออมทรัพย์">ออมทรัพย์</option>
+                                <option value="กระแสรายวัน">กระแสรายวัน</option>
+                                <option value="ฝากประจำ">ฝากประจำ</option>
+                                <option value="ทั่วไป">ทั่วไป</option>
+                            </select>
+                        </div>
+                        <div class="col-sm-6">
+                            <label class="form-label">เลขที่บัญชี (ถ้ามี)</label>
+                            <input type="text" name="bank_account_no" class="form-control" placeholder="xxx-x-xxxxx-x">
+                        </div>
+                        <div class="col-12">
+                            <div class="alert alert-light border small mb-0">
+                                ระบบจะสร้างบัญชีสินทรัพย์ เช่น
+                                <strong>เงินฝากกสิกรไทย ออมทรัพย์ 123-4-56789-0</strong>
+                                ภายใต้บัญชีคุมเงินฝากธนาคาร
+                            </div>
+                        </div>
                     </div>
                 </div>
                 <div class="modal-footer">
                     <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">ยกเลิก</button>
-                    <button type="submit" class="btn btn-success px-4">✔ ยืนยันรับชำระ</button>
+                    <button type="submit" class="btn btn-primary">💾 บันทึกบัญชีธนาคาร</button>
                 </div>
             </form>
         </div>
@@ -231,10 +399,10 @@
                             <input type="text" name="note" class="form-control" placeholder="(ถ้ามี)">
                         </div>
                         <div class="col-12">
-                            <label class="form-label">บัญชีจ่ายเงิน (เครดิต)</label>
+                            <label class="form-label">บัญชีจ่ายเงิน / เงินฝากธนาคาร (เครดิต)</label>
                             <select name="cash_account_code" class="form-select">
                                 {% for acc in cash_accounts %}
-                                <option value="{{ acc.code }}">{{ acc.code }} — {{ acc.name }}</option>
+                                <option value="{{ acc.code }}" {% if selected_cash_account == acc.code %}selected{% endif %}>{{ acc.code }} — {{ acc.name }}</option>
                                 {% endfor %}
                             </select>
                         </div>
@@ -286,13 +454,15 @@
             <div class="card-body p-0">
                 <div class="table-responsive">
                     <table id="receiptTable" class="table table-hover align-middle mb-0 small">
-                        <thead><tr><th>เลขที่</th><th>วันที่</th><th class="text-end">จำนวน</th><th>วิธี</th><th></th></tr></thead>
+                        <thead><tr><th>เลขที่</th><th>วันที่</th><th class="text-end">จำนวน</th><th class="text-end">หัก ณ ที่จ่าย</th><th class="text-end">ค่าใช้จ่ายอื่น</th><th>วิธี</th><th></th></tr></thead>
                         <tbody>
                         {% for receipt in receipts %}
                             <tr>
                                 <td><strong>{{ receipt.rec_no }}</strong></td>
                                 <td>{{ receipt.rdate|date:"d/m/Y" }}</td>
                                 <td class="text-end">{{ receipt.amount|currency }}</td>
+                                <td class="text-end text-danger">{% if receipt.withholding_tax %}{{ receipt.withholding_tax|currency }}{% else %}-{% endif %}</td>
+                                <td class="text-end text-danger">{% if receipt.other_fees %}{{ receipt.other_fees|currency }}{% else %}-{% endif %}</td>
                                 <td><span class="badge bg-secondary">{{ receipt.method }}</span></td>
                                 <td class="text-end">
                                     <div class="d-flex gap-1 justify-content-end flex-wrap">
@@ -419,7 +589,7 @@ $(document).ready(function () {
         info: 'แสดง _START_–_END_ จาก _TOTAL_ รายการ', infoEmpty: 'ไม่มีรายการ',
         zeroRecords: 'ไม่พบรายการ', paginate: { next: '›', previous: '‹' }
     };
-    $('#receiptTable').DataTable({ order: [[0,'desc']], columnDefs:[{orderable:false,targets:[4]}], language: dtLang });
+    $('#receiptTable').DataTable({ order: [[0,'desc']], columnDefs:[{orderable:false,targets:[6]}], language: dtLang });
     $('#paymentTable').DataTable({ order: [[0,'desc']], language: dtLang });
     if ($('#payrollPaidTable').length) {
         $('#payrollPaidTable').DataTable({
@@ -441,21 +611,168 @@ $(document).ready(function () {
     }
 });
 
-// AR Receipt Modal — populate fields from button data attributes
-document.querySelectorAll('.pay-ar-btn').forEach(function (btn) {
-    btn.addEventListener('click', function () {
-        const id       = this.dataset.id;
-        const invno    = this.dataset.invno;
-        const customer = this.dataset.customer;
-        const total    = parseFloat(this.dataset.total) || 0;
+(function () {
+    const amountEl = document.getElementById('arReceiptAmount');
+    const whtCheck = document.getElementById('arUseWht');
+    const whtPercentEl = document.getElementById('arWhtPercent');
+    const whtAmountEl = document.getElementById('arWhtAmount');
+    const feeTypeEl = document.getElementById('arFeeType');
+    const feesEl = document.getElementById('arOtherFees');
+    const netEl = document.getElementById('arNetAmount');
+    const whtAccountField = document.getElementById('arWhtAccountField');
+    const feeAccountField = document.getElementById('arFeeAccountField');
+    const cashAccountEl = document.getElementById('arCashAccount');
+    const methodEl = document.getElementById('arPaymentMethod');
+    const preferredCashAccount = new URLSearchParams(window.location.search).get('cash_account') || '{{ selected_cash_account|escapejs }}';
+    let arSubtotal = 0;
+    let syncingWht = false;
 
-        document.getElementById('arInvoiceId').value       = id;
-        document.getElementById('arReceiptAmount').value   = total.toFixed(2);
-        document.getElementById('arReceiptInfo').textContent = invno + ' — ' + customer + ' ยอด ' + total.toLocaleString('th-TH', {minimumFractionDigits:2}) + ' บาท';
+    function money(n) {
+        return (parseFloat(n) || 0).toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    }
 
-        new bootstrap.Modal(document.getElementById('arReceiptModal')).show();
+    function pickCashAccountForMethod(method) {
+        if (!cashAccountEl) return;
+        const labelEl = document.getElementById('arCashAccountLabel');
+        const hintEl = document.getElementById('arCashAccountHint');
+        if (method === 'เงินสด') {
+            if (labelEl) labelEl.innerHTML = 'บัญชีเงินสดที่รับชำระ <span class="text-danger">*</span>';
+            if (hintEl) hintEl.textContent = 'เลือกบัญชีเงินสดที่รับเงิน';
+        } else {
+            if (labelEl) labelEl.innerHTML = 'บัญชีธนาคารที่รับโอนเงิน <span class="text-danger">*</span>';
+            if (hintEl) hintEl.textContent = 'เลือกบัญชีเงินฝากธนาคารที่ลูกค้าโอนเข้า เช่น กสิกรไทย / ไทยพาณิชย์';
+        }
+        if (preferredCashAccount && Array.from(cashAccountEl.options).some(opt => opt.value === preferredCashAccount)) {
+            cashAccountEl.value = preferredCashAccount;
+            return;
+        }
+        const options = Array.from(cashAccountEl.options).filter(opt => opt.value);
+        if (!options.length) return;
+        const wantCash = method === 'เงินสด';
+        const matched = options.find(opt => (opt.dataset.isCash === '1') === wantCash);
+        if (matched) cashAccountEl.value = matched.value;
+    }
+
+    function syncArDeductionUI() {
+        const useWht = !!(whtCheck && whtCheck.checked);
+        document.querySelectorAll('.ar-wht-fields').forEach(function (el) {
+            el.style.display = useWht ? '' : 'none';
+        });
+        const wht = useWht ? (parseFloat(whtAmountEl && whtAmountEl.value) || 0) : 0;
+        const fees = parseFloat(feesEl && feesEl.value) || 0;
+        if (whtAccountField) whtAccountField.style.display = wht > 0 ? '' : 'none';
+        if (feeAccountField) feeAccountField.style.display = fees > 0 ? '' : 'none';
+        if (!useWht && whtAmountEl) whtAmountEl.value = '0.00';
+        recalcArNet();
+    }
+
+    function recalcArNet() {
+        const amount = parseFloat(amountEl && amountEl.value) || 0;
+        const useWht = !!(whtCheck && whtCheck.checked);
+        const wht = useWht ? (parseFloat(whtAmountEl && whtAmountEl.value) || 0) : 0;
+        const fees = parseFloat(feesEl && feesEl.value) || 0;
+        if (netEl) netEl.value = money(Math.max(amount - wht - fees, 0));
+        if (whtAccountField) whtAccountField.style.display = wht > 0 ? '' : 'none';
+        if (feeAccountField) feeAccountField.style.display = fees > 0 ? '' : 'none';
+    }
+
+    if (whtCheck) whtCheck.addEventListener('change', syncArDeductionUI);
+    if (amountEl) amountEl.addEventListener('input', recalcArNet);
+    if (feesEl) feesEl.addEventListener('input', recalcArNet);
+    if (methodEl) {
+        methodEl.addEventListener('change', function () {
+            pickCashAccountForMethod(this.value);
+        });
+    }
+    if (feeTypeEl) {
+        feeTypeEl.addEventListener('change', function () {
+            if (this.value && feesEl && !(parseFloat(feesEl.value) > 0)) {
+                feesEl.focus();
+            }
+            recalcArNet();
+        });
+    }
+    if (whtPercentEl) {
+        whtPercentEl.addEventListener('input', function () {
+            if (syncingWht) return;
+            syncingWht = true;
+            const pct = parseFloat(this.value) || 0;
+            const base = arSubtotal > 0 ? arSubtotal : (parseFloat(amountEl && amountEl.value) || 0);
+            if (whtAmountEl) whtAmountEl.value = ((base * pct) / 100).toFixed(2);
+            syncingWht = false;
+            recalcArNet();
+        });
+    }
+    if (whtAmountEl) {
+        whtAmountEl.addEventListener('input', function () {
+            if (syncingWht) return;
+            syncingWht = true;
+            const wht = parseFloat(this.value) || 0;
+            const base = arSubtotal > 0 ? arSubtotal : (parseFloat(amountEl && amountEl.value) || 0);
+            if (whtPercentEl) {
+                whtPercentEl.value = base > 0 ? ((wht / base) * 100).toFixed(2) : '0';
+            }
+            syncingWht = false;
+            recalcArNet();
+        });
+    }
+
+    document.querySelectorAll('.pay-ar-btn').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+            const id = this.dataset.id;
+            const invno = this.dataset.invno;
+            const customer = this.dataset.customer;
+            const total = parseFloat(this.dataset.total) || 0;
+            const subtotal = parseFloat(this.dataset.subtotal) || total;
+            const wht = parseFloat(this.dataset.wht) || 0;
+            const fees = parseFloat(this.dataset.fees) || 0;
+            arSubtotal = subtotal;
+
+            document.getElementById('arInvoiceId').value = id;
+            amountEl.value = total.toFixed(2);
+            document.getElementById('arReceiptInfo').textContent =
+                invno + ' — ' + customer + ' ยอด ' + money(total) + ' บาท';
+
+            if (whtCheck) whtCheck.checked = wht > 0;
+            if (whtAmountEl) whtAmountEl.value = wht.toFixed(2);
+            if (whtPercentEl) {
+                whtPercentEl.value = subtotal > 0 && wht > 0 ? ((wht / subtotal) * 100).toFixed(2) : '0';
+            }
+            if (feesEl) feesEl.value = fees.toFixed(2);
+            if (feeTypeEl) feeTypeEl.value = fees > 0 ? 'ค่าธรรมเนียมธนาคาร' : '';
+            const noteEl = document.getElementById('arReceiptNote');
+            if (noteEl) noteEl.value = '';
+            if (methodEl) pickCashAccountForMethod(methodEl.value);
+
+            syncArDeductionUI();
+            new bootstrap.Modal(document.getElementById('arReceiptModal')).show();
+        });
     });
-});
+
+    const bankNameSelect = document.getElementById('bankNameSelect');
+    const customBankWrap = document.getElementById('customBankWrap');
+    if (bankNameSelect && customBankWrap) {
+        bankNameSelect.addEventListener('change', function () {
+            const isOther = this.value === 'อื่น ๆ';
+            customBankWrap.style.display = isOther ? '' : 'none';
+            const customInput = document.getElementById('customBankName');
+            if (customInput) {
+                customInput.required = isOther;
+                if (!isOther) customInput.value = '';
+            }
+        });
+    }
+
+    const addBankModal = document.getElementById('addBankAccountModal');
+    if (addBankModal) {
+        addBankModal.addEventListener('shown.bs.modal', function () {
+            const backdrops = document.querySelectorAll('.modal-backdrop');
+            const last = backdrops[backdrops.length - 1];
+            if (last) last.classList.add('payment-sub-backdrop');
+            addBankModal.style.zIndex = 1065;
+        });
+    }
+})();
 
 // AP Pay Modal — populate fields from button data attributes
 document.querySelectorAll('.pay-ap-btn').forEach(function (btn) {

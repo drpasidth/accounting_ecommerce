@@ -34,9 +34,16 @@
                 <label class="form-label fw-semibold">ใช้ได้ถึง</label>
                 <input type="date" name="valid_until" class="form-control" value="{{ quot.valid_until|date:'Y-m-d' }}">
             </div>
-            <div class="col-md-2">
-                <label class="form-label fw-semibold">ส่วนลดรวม</label>
-                <input type="number" step="0.01" name="discount" id="eDiscount" class="form-control" value="{{ quot.discount }}">
+            <div class="col-md-3">
+                <label class="form-label fw-semibold">ส่วนลด</label>
+                <div class="input-group">
+                    <input type="number" step="0.01" min="0" name="discount" id="eDiscount" class="form-control"
+                           value="{% if quot.discount_type == 'percent' %}{{ quot.discount_percent }}{% else %}{{ quot.discount }}{% endif %}">
+                    <select name="discount_type" id="eDiscountType" class="form-select" style="max-width:5.5rem;">
+                        <option value="amount" {% if quot.discount_type != 'percent' %}selected{% endif %}>บาท</option>
+                        <option value="percent" {% if quot.discount_type == 'percent' %}selected{% endif %}>%</option>
+                    </select>
+                </div>
             </div>
             <div class="col-md-2 d-flex align-items-end gap-3 pb-1 flex-wrap">
                 <div class="form-check">
@@ -49,7 +56,7 @@
                 </div>
                 <input type="hidden" name="vat_type" id="eVatType" value="{{ quot.vat_type }}">
             </div>
-            <div class="col-md-6">
+            <div class="col-md-4">
                 <label class="form-label fw-semibold">สถานะ</label>
                 <select name="status" class="form-select">
                     <option value="draft" {% if quot.status == 'draft' %}selected{% endif %}>ร่าง</option>
@@ -58,56 +65,97 @@
                     <option value="rejected" {% if quot.status == 'rejected' %}selected{% endif %}>ปฏิเสธ</option>
                 </select>
             </div>
-            <div class="col-md-6">
+            <div class="col-md-4">
+                <label class="form-label fw-semibold">ชื่อโครงการ</label>
+                <input type="text" name="project_name" class="form-control" value="{{ quot.project_name }}" placeholder="ชื่อโครงการ (ถ้ามี)">
+            </div>
+            <div class="col-md-4">
+                <label class="form-label fw-semibold">หมายเลขอ้างอิง</label>
+                <input type="text" name="reference_doc" class="form-control" value="{{ quot.reference_doc }}" placeholder="เอกสาร/เลขอ้างอิง">
+            </div>
+            <div class="col-md-4">
+                <label class="form-label fw-semibold">พนักงานขาย</label>
+                <select name="salesperson_id" class="form-select">
+                    <option value="">-- เลือกพนักงานขาย --</option>
+                    {% for e in employees %}
+                    <option value="{{ e.id }}" {% if quot.salesperson_id == e.id %}selected{% endif %}>{{ e.emp_no }} — {{ e.name }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="col-md-4">
+                <label class="form-label fw-semibold">เงื่อนไขชำระเงิน</label>
+                <textarea name="payment_terms" class="form-control" rows="3" placeholder="เช่น เงินสด, เครดิต 30 วัน&#10;กด Enter เพื่อขึ้นบรรทัดใหม่">{{ quot.payment_terms }}</textarea>
+                <div class="form-text">พิมพ์ได้ยาว และกด Enter เพื่อขึ้นบรรทัดใหม่</div>
+            </div>
+            <div class="col-md-4">
                 <label class="form-label fw-semibold">หมายเหตุ</label>
                 <input type="text" name="note" class="form-control" value="{{ quot.note }}">
             </div>
+            <datalist id="paymentTermsSuggestions">
+                <option value="เงินสด"></option>
+                <option value="โอนเงิน"></option>
+                <option value="เครดิต 7 วัน"></option>
+                <option value="เครดิต 15 วัน"></option>
+                <option value="เครดิต 30 วัน"></option>
+                <option value="เครดิต 45 วัน"></option>
+                <option value="เครดิต 60 วัน"></option>
+                <option value="มัดจำ 50% / ส่วนที่เหลือเมื่อส่งมอบ"></option>
+            </datalist>
         </div>
 
         <!-- Items table -->
         <div class="d-flex justify-content-between align-items-center mb-2">
-            <h5 class="fw-bold mb-0">รายการสินค้า/บริการ</h5>
+            <div>
+                <h5 class="fw-bold mb-0">รายการสินค้า/บริการ</h5>
+                <div class="form-text">เลือก <strong>-- ไม่ผูกสต็อค --</strong> แล้วพิมพ์รายละเอียดเองได้ (ไม่ตัดสต็อค) · ถ้าไม่ใส่ราคา ตอนพิมพ์จะไม่แสดงจำนวนเงิน/บาท</div>
+            </div>
             <button type="button" class="btn btn-sm btn-outline-primary" id="eAddRow">+ เพิ่มรายการ</button>
         </div>
         <div class="table-responsive mb-3">
             <table class="table table-bordered align-middle" id="eItemsTable">
                 <thead class="table-light">
                     <tr>
-                        <th style="width:220px;">สินค้า</th>
+                        <th style="width:70px;">หัวข้อ</th>
+                        <th style="width:170px;">สินค้าในคลัง <span class="text-muted fw-normal">(ไม่บังคับ)</span></th>
                         <th>รายละเอียด</th>
-                        <th style="width:90px;" class="text-end">จำนวน</th>
-                        <th style="width:130px;" class="text-end">ราคา/หน่วย</th>
-                        <th style="width:130px;" class="text-end">รวม</th>
+                        <th style="width:80px;" class="text-end">จำนวน</th>
+                        <th style="width:80px;">หน่วย</th>
+                        <th style="width:110px;" class="text-end">ราคา/หน่วย</th>
+                        <th style="width:110px;" class="text-end">รวม</th>
                         <th style="width:50px;"></th>
                     </tr>
                 </thead>
                 <tbody id="eItemsBody">
                 {% for item in quot.items.all %}
                 <tr class="e-item-row">
+                    <td><input type="text" name="line_no" class="form-control form-control-sm e-line-no" value="{{ item.line_no }}" placeholder="1"></td>
                     <td>
                         <select name="product_id" class="form-select form-select-sm e-product-select">
-                            <option value="">-- เลือกสินค้า --</option>
+                            <option value="">-- ไม่ผูกสต็อค --</option>
                             {% for p in products %}
-                            <option value="{{ p.id }}" data-price="{{ p.price }}" {% if item.product_id == p.id %}selected{% endif %}>{{ p.code }} — {{ p.name }}</option>
+                            <option value="{{ p.id }}" data-price="{{ p.price }}" data-unit="{{ p.unit }}" data-name="{{ p.name }}" {% if item.product_id == p.id %}selected{% endif %}>{{ p.code }} — {{ p.name }}</option>
                             {% endfor %}
                         </select>
                     </td>
-                    <td><input type="text" name="item_description" class="form-control form-control-sm e-desc" value="{{ item.description }}"></td>
+                    <td><input type="text" name="item_description" class="form-control form-control-sm e-desc" value="{{ item.description }}" placeholder="ระบุรายการเองได้"></td>
                     <td><input type="number" step="0.01" min="0" name="qty" class="form-control form-control-sm text-end e-qty" value="{{ item.qty }}"></td>
+                    <td><input type="text" name="unit" class="form-control form-control-sm e-unit" value="{{ item.unit }}" placeholder="เช่น งาน, ชุด" list="quotUnitSuggestions"></td>
                     <td><input type="number" step="0.01" min="0" name="unit_price" class="form-control form-control-sm text-end e-price" value="{{ item.unit_price }}"></td>
                     <td class="text-end fw-semibold e-row-total">{{ item.amount }}</td>
                     <td class="text-center"><button type="button" class="btn btn-sm btn-outline-danger e-remove-row">✕</button></td>
                 </tr>
                 {% empty %}
                 <tr class="e-item-row">
+                    <td><input type="text" name="line_no" class="form-control form-control-sm e-line-no" placeholder="1"></td>
                     <td>
                         <select name="product_id" class="form-select form-select-sm e-product-select">
-                            <option value="">-- เลือกสินค้า --</option>
-                            {% for p in products %}<option value="{{ p.id }}" data-price="{{ p.price }}">{{ p.code }} — {{ p.name }}</option>{% endfor %}
+                            <option value="">-- ไม่ผูกสต็อค --</option>
+                            {% for p in products %}<option value="{{ p.id }}" data-price="{{ p.price }}" data-unit="{{ p.unit }}" data-name="{{ p.name }}">{{ p.code }} — {{ p.name }}</option>{% endfor %}
                         </select>
                     </td>
-                    <td><input type="text" name="item_description" class="form-control form-control-sm e-desc"></td>
+                    <td><input type="text" name="item_description" class="form-control form-control-sm e-desc" placeholder="ระบุรายการเองได้"></td>
                     <td><input type="number" step="0.01" min="0" name="qty" class="form-control form-control-sm text-end e-qty" value="1"></td>
+                    <td><input type="text" name="unit" class="form-control form-control-sm e-unit" placeholder="เช่น งาน, ชุด" list="quotUnitSuggestions"></td>
                     <td><input type="number" step="0.01" min="0" name="unit_price" class="form-control form-control-sm text-end e-price" value="0.00"></td>
                     <td class="text-end fw-semibold e-row-total">0.00</td>
                     <td class="text-center"><button type="button" class="btn btn-sm btn-outline-danger e-remove-row">✕</button></td>
@@ -115,6 +163,17 @@
                 {% endfor %}
                 </tbody>
             </table>
+            <datalist id="quotUnitSuggestions">
+                <option value="งาน"></option>
+                <option value="ชิ้น"></option>
+                <option value="ชุด"></option>
+                <option value="วัน"></option>
+                <option value="เดือน"></option>
+                <option value="ชั่วโมง"></option>
+                <option value="ครั้ง"></option>
+                <option value="เมตร"></option>
+                <option value="กก."></option>
+            </datalist>
         </div>
 
         <!-- Totals -->
@@ -144,7 +203,7 @@
 {% block extra_scripts %}
 <script>
 // ---- product options template ----
-const eProductOptions = `{% for p in products %}<option value="{{ p.id }}" data-price="{{ p.price }}">{{ p.code }} — {{ p.name }}</option>{% endfor %}`;
+const eProductOptions = `{% for p in products %}<option value="{{ p.id }}" data-price="{{ p.price }}" data-unit="{{ p.unit }}" data-name="{{ p.name }}">{{ p.code }} — {{ p.name }}</option>{% endfor %}`;
 
 function eRowTotal(row) {
     const qty   = parseFloat(row.querySelector('.e-qty').value)   || 0;
@@ -160,7 +219,11 @@ function eRecalc() {
         row.querySelector('.e-row-total').textContent = t.toFixed(2);
     });
 
-    const discount  = parseFloat(document.getElementById('eDiscount').value) || 0;
+    const discountType = document.getElementById('eDiscountType').value;
+    const discountInput = parseFloat(document.getElementById('eDiscount').value) || 0;
+    let discount = discountType === 'percent' ? (gross * discountInput / 100) : discountInput;
+    if (discount < 0) discount = 0;
+    if (discount > gross) discount = gross;
     const useVat    = document.getElementById('eUseVat').checked;
     const inclusive = document.getElementById('eInclusiveVat').checked;
     const afterDiscount = gross - discount;
@@ -192,7 +255,10 @@ function eRecalc() {
     }
 
     document.getElementById('eSubtotal').textContent       = subtotal.toFixed(2);
-    document.getElementById('eDiscountDisplay').textContent = discount.toFixed(2);
+    document.getElementById('eDiscountDisplay').textContent =
+        discountType === 'percent' && discountInput
+            ? discount.toFixed(2) + ' (' + discountInput + '%)'
+            : discount.toFixed(2);
     document.getElementById('eVat').textContent             = vat.toFixed(2);
     document.getElementById('eTotal').textContent           = total.toFixed(2);
     document.getElementById('eInclusiveWrap').style.display = useVat ? '' : 'none';
@@ -205,9 +271,11 @@ function addERowListeners(row) {
         const opt = this.options[this.selectedIndex];
         const priceInput = row.querySelector('.e-price');
         const descInput  = row.querySelector('.e-desc');
+        const unitInput  = row.querySelector('.e-unit');
         if (opt.value) {
             priceInput.value = parseFloat(opt.dataset.price || 0).toFixed(2);
-            if (!descInput.value) descInput.value = opt.textContent.split(' — ')[1] || '';
+            if (!descInput.value) descInput.value = opt.dataset.name || (opt.textContent.split(' — ')[1] || '');
+            if (!unitInput.value) unitInput.value = opt.dataset.unit || '';
         }
         eRecalc();
     });
@@ -224,10 +292,12 @@ document.getElementById('eAddRow').addEventListener('click', function () {
     const newRow = document.createElement('tr');
     newRow.className = 'e-item-row';
     newRow.innerHTML = `
+        <td><input type="text" name="line_no" class="form-control form-control-sm e-line-no" placeholder="1"></td>
         <td><select name="product_id" class="form-select form-select-sm e-product-select">
-            <option value="">-- เลือกสินค้า --</option>${eProductOptions}</select></td>
-        <td><input type="text" name="item_description" class="form-control form-control-sm e-desc"></td>
+            <option value="">-- ไม่ผูกสต็อค --</option>${eProductOptions}</select></td>
+        <td><input type="text" name="item_description" class="form-control form-control-sm e-desc" placeholder="ระบุรายการเองได้"></td>
         <td><input type="number" step="0.01" min="0" name="qty" class="form-control form-control-sm text-end e-qty" value="1"></td>
+        <td><input type="text" name="unit" class="form-control form-control-sm e-unit" placeholder="เช่น งาน, ชุด" list="quotUnitSuggestions"></td>
         <td><input type="number" step="0.01" min="0" name="unit_price" class="form-control form-control-sm text-end e-price" value="0.00"></td>
         <td class="text-end fw-semibold e-row-total">0.00</td>
         <td class="text-center"><button type="button" class="btn btn-sm btn-outline-danger e-remove-row">✕</button></td>`;
@@ -237,6 +307,7 @@ document.getElementById('eAddRow').addEventListener('click', function () {
 });
 
 document.getElementById('eDiscount').addEventListener('input', eRecalc);
+document.getElementById('eDiscountType').addEventListener('change', eRecalc);
 document.getElementById('eUseVat').addEventListener('change', function () {
     if (!this.checked) document.getElementById('eInclusiveVat').checked = false;
     eRecalc();

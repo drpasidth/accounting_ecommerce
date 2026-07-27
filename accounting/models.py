@@ -19,7 +19,7 @@ ACCOUNT_TYPES = [
 NORMAL_SIDES = [('debit', 'เดบิต'), ('credit', 'เครดิต')]
 STATUS_CHOICES = [('issued', 'Issued'), ('paid', 'Paid')]
 PAYMENT_METHODS = [('โอนเงิน', 'โอนเงิน'), ('เงินสด', 'เงินสด'), ('เช็ค', 'เช็ค'), ('บัตรเครดิต', 'บัตรเครดิต'), ('มัดจำ', 'มัดจำ')]
-MOVE_TYPES = [('in', 'รับเข้า'), ('out', 'จ่ายออก'), ('adjust', 'ปรับปรุง')]
+MOVE_TYPES = [('in', 'รับเข้า'), ('out', 'จ่ายออก'), ('adjust', 'ปรับปรุง'), ('transfer', 'ย้ายคลัง')]
 WITHHOLDING_FORM_TYPES = [
     ('pnd2', 'ภ.ง.ด.2'),
     ('pnd3', 'ภ.ง.ด.3'),
@@ -407,10 +407,57 @@ class ProductUnit(models.Model):
         return self.name
 
 
+class Warehouse(models.Model):
+    """Tenant warehouse / stock location (managed in company settings)."""
+    tenant = models.ForeignKey('Tenant', on_delete=models.CASCADE, related_name='warehouses', verbose_name='Tenant')
+    code = models.CharField(max_length=30, verbose_name='รหัสคลัง')
+    name = models.CharField(max_length=255, verbose_name='ชื่อคลัง / Location')
+    address = models.TextField(blank=True, default='', verbose_name='ที่อยู่ / รายละเอียด')
+    is_default = models.BooleanField(default=False, verbose_name='คลังหลัก')
+    is_active = models.BooleanField(default=True, verbose_name='ใช้งาน')
+    sort_order = models.PositiveIntegerField(default=0)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['sort_order', 'code']
+        unique_together = [['tenant', 'code']]
+        verbose_name = 'คลังสินค้า / Location'
+        verbose_name_plural = 'คลังสินค้า / Location'
+
+    def __str__(self):
+        return f'{self.code} — {self.name}'
+
+
+class StockBalance(models.Model):
+    """On-hand quantity of a product in one warehouse."""
+    tenant = models.ForeignKey('Tenant', on_delete=models.CASCADE, related_name='stock_balances')
+    product = models.ForeignKey(Product, on_delete=models.CASCADE, related_name='stock_balances')
+    warehouse = models.ForeignKey(Warehouse, on_delete=models.PROTECT, related_name='stock_balances')
+    qty = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal('0.00'))
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['warehouse__code', 'product__code']
+        unique_together = [['tenant', 'product', 'warehouse']]
+        verbose_name = 'ยอดคงเหลือตามคลัง'
+        verbose_name_plural = 'ยอดคงเหลือตามคลัง'
+
+    def __str__(self):
+        return f'{self.product.code}@{self.warehouse.code}={self.qty}'
+
+
 class StockMove(models.Model):
     tenant = models.ForeignKey('Tenant', on_delete=models.CASCADE, related_name='stock_moves', verbose_name='Tenant', null=True, blank=True)
     sdate = models.DateField()
     product = models.ForeignKey(Product, on_delete=models.CASCADE)
+    warehouse = models.ForeignKey(
+        Warehouse, null=True, blank=True, on_delete=models.SET_NULL,
+        related_name='stock_moves', verbose_name='คลังสินค้า',
+    )
+    transfer_warehouse = models.ForeignKey(
+        Warehouse, null=True, blank=True, on_delete=models.SET_NULL,
+        related_name='transfer_stock_moves', verbose_name='คลังปลายทาง/ต้นทาง',
+    )
     move_type = models.CharField(max_length=20, choices=MOVE_TYPES)
     qty = models.DecimalField(max_digits=14, decimal_places=2)
     cost = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal('0.00'))
@@ -420,6 +467,10 @@ class StockMove(models.Model):
 
     class Meta:
         ordering = ['-id']
+
+    def __str__(self):
+        wh = self.warehouse.code if self.warehouse_id else '-'
+        return f'{self.sdate} {self.move_type} {self.product_id}@{wh} x {self.qty}'
 
 
 class Tenant(models.Model):
@@ -1058,6 +1109,35 @@ class CompanySetting(models.Model):
         verbose_name='โลโก้บริษัท',
         help_text='แสดงมุมซ้ายบนของใบเสนอราคา ใบกำกับภาษี ใบเสร็จ และใบส่งของ',
     )
+    logo_height = models.PositiveSmallIntegerField(
+        default=72,
+        verbose_name='ความสูงโลโก้ (px)',
+        help_text='ความสูงสูงสุดของโลโก้บนเอกสารพิมพ์ (แนะนำ 40–120)',
+    )
+    signature_image = models.ImageField(
+        upload_to='company_signatures/',
+        null=True,
+        blank=True,
+        verbose_name='ลายเซ็นอิเล็กทรอนิกส์',
+        help_text='แสดงในช่องลงนามฝั่งบริษัทบนเอกสารพิมพ์',
+    )
+    stamp_image = models.ImageField(
+        upload_to='company_stamps/',
+        null=True,
+        blank=True,
+        verbose_name='ตรายางบริษัท',
+        help_text='แสดงข้างลายเซ็นฝั่งบริษัทบนเอกสารพิมพ์',
+    )
+    show_signature_on_docs = models.BooleanField(
+        default=True,
+        verbose_name='แสดงลายเซ็นบนเอกสาร',
+        help_text='เปิด/ปิดการแสดงลายเซ็นอิเล็กทรอนิกส์บนเอกสารพิมพ์ได้แยกจากตรายาง',
+    )
+    show_stamp_on_docs = models.BooleanField(
+        default=True,
+        verbose_name='แสดงตรายางบนเอกสาร',
+        help_text='เปิด/ปิดการแสดงตรายางบนเอกสารพิมพ์ได้แยกจากลายเซ็น',
+    )
     budget_year = models.PositiveIntegerField(default=2026)
     vat_rate = models.DecimalField(max_digits=5, decimal_places=2, default=Decimal('7.00'))
     social_security_rate = models.DecimalField(max_digits=5, decimal_places=2, default=Decimal('5.00'))
@@ -1146,10 +1226,29 @@ class Invoice(models.Model):
 class InvoiceItem(models.Model):
     invoice = models.ForeignKey(Invoice, related_name='items', on_delete=models.CASCADE)
     product = models.ForeignKey(Product, null=True, blank=True, on_delete=models.SET_NULL)
+    line_no = models.CharField(max_length=30, blank=True, default='', verbose_name='หมายเลขหัวข้อ')
     description = models.CharField(max_length=255)
+    unit = models.CharField(max_length=50, blank=True, default='', verbose_name='หน่วย')
     qty = models.DecimalField(max_digits=14, decimal_places=2)
     price = models.DecimalField(max_digits=14, decimal_places=2)
     amount = models.DecimalField(max_digits=14, decimal_places=2)
+
+    class Meta:
+        ordering = ['id']
+
+
+def purchase_attachment_upload_to(instance, filename):
+    from datetime import datetime
+    from django.utils.text import get_valid_filename
+    tenant_slug = instance.tenant.slug if instance.tenant else 'default'
+    safe_name = get_valid_filename(Path(filename).name)
+    pdate = instance.pdate
+    if isinstance(pdate, str):
+        pdate = datetime.strptime(pdate, '%Y-%m-%d').date()
+    elif pdate is None:
+        pdate = date.today()
+    pur_no = instance.pur_no or 'PO'
+    return f'purchases/{tenant_slug}/{pdate:%Y/%m}/{pur_no}_{safe_name}'
 
 
 class Purchase(models.Model):
@@ -1179,16 +1278,39 @@ class Purchase(models.Model):
         null=True, blank=True,
         verbose_name='วันที่ใบกำกับภาษีซื้อ',
     )
+    attachment = models.FileField(
+        upload_to=purchase_attachment_upload_to, blank=True, null=True,
+        verbose_name='ไฟล์แนบใบสั่งซื้อ',
+    )
+    attachment_name = models.CharField(max_length=255, blank=True)
+    attachment_content_type = models.CharField(max_length=100, blank=True)
 
     class Meta:
         ordering = ['-id']
         unique_together = [['tenant', 'pur_no']]
+
+    @property
+    def attachment_is_image(self):
+        ct = (self.attachment_content_type or '').lower()
+        if ct.startswith('image/'):
+            return True
+        name = self.attachment_name or (self.attachment.name if self.attachment else '')
+        return Path(name).suffix.lower() in {'.jpg', '.jpeg', '.png'}
+
+    @property
+    def attachment_is_pdf(self):
+        ct = (self.attachment_content_type or '').lower()
+        if ct == 'application/pdf':
+            return True
+        name = self.attachment_name or (self.attachment.name if self.attachment else '')
+        return name.lower().endswith('.pdf')
 
 
 class PurchaseItem(models.Model):
     purchase = models.ForeignKey(Purchase, related_name='items', on_delete=models.CASCADE)
     product = models.ForeignKey(Product, null=True, blank=True, on_delete=models.SET_NULL)
     description = models.CharField(max_length=255)
+    unit = models.CharField(max_length=50, blank=True, default='', verbose_name='หน่วย')
     qty = models.DecimalField(max_digits=14, decimal_places=2)
     cost = models.DecimalField(max_digits=14, decimal_places=2)
     amount = models.DecimalField(max_digits=14, decimal_places=2)
@@ -1229,9 +1351,17 @@ class ElectricityBill(models.Model):
     meter_start = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True, verbose_name='เลขมิเตอร์เริ่มต้น')
     meter_end = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True, verbose_name='เลขมิเตอร์สิ้นสุด')
     kwh = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal('0.00'), verbose_name='หน่วยไฟฟ้า (KWH)')
+    peak_demand = models.DecimalField(
+        max_digits=10, decimal_places=2, default=Decimal('0.00'),
+        verbose_name='Peak Demand (kW)',
+    )
     energy_charge = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal('0.00'), verbose_name='ค่าพลังงานไฟฟ้า')
     service_charge = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal('0.00'), verbose_name='ค่าบริการ')
     ft_charge = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal('0.00'), verbose_name='ค่า Ft')
+    peak_demand_charge = models.DecimalField(
+        max_digits=14, decimal_places=2, default=Decimal('0.00'),
+        verbose_name='ค่า Peak Demand',
+    )
     subtotal = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal('0.00'), verbose_name='ยอดก่อน VAT')
     vat = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal('0.00'), verbose_name='VAT 7%')
     total = models.DecimalField(max_digits=14, decimal_places=2, verbose_name='ยอดรวมสุทธิ')
@@ -1250,7 +1380,7 @@ class ElectricityBill(models.Model):
         return f'{self.bill_no} ({self.billing_period}) {self.kwh} kWh'
 
     def exclusive_charge_components(self):
-        """คืน (energy, service, ft) แบบไม่รวม VAT ให้ผลรวมเท่ากับยอดก่อน VAT.
+        """คืน (energy, service, ft, peak) แบบไม่รวม VAT ให้ผลรวมเท่ากับยอดก่อน VAT.
 
         รายการเก่าที่บันทึกแบบรวม VAT แล้วอาจเก็บส่วนประกอบเป็นยอดรวม VAT
         ในขณะที่ subtotal เป็นยอดก่อน VAT — ปรับสัดส่วนตอนแสดงผล
@@ -1258,25 +1388,27 @@ class ElectricityBill(models.Model):
         energy = Decimal(str(self.energy_charge or 0))
         service = Decimal(str(self.service_charge or 0))
         ft = Decimal(str(self.ft_charge or 0))
-        charge_sum = energy + service + ft
+        peak = Decimal(str(getattr(self, 'peak_demand_charge', None) or 0))
+        charge_sum = energy + service + ft + peak
         subtotal = Decimal(str(self.subtotal or 0))
         total = Decimal(str(self.total or 0))
         vat = Decimal(str(self.vat or 0))
         if not charge_sum or not subtotal or charge_sum == subtotal:
-            return energy, service, ft
+            return energy, service, ft, peak
         looks_inclusive = (
             vat > 0
             and charge_sum == total
             and abs(charge_sum - subtotal) > Decimal('0.009')
         )
         if not looks_inclusive:
-            return energy, service, ft
+            return energy, service, ft, peak
         factor = subtotal / charge_sum
         energy = (energy * factor).quantize(Decimal('0.01'))
         service = (service * factor).quantize(Decimal('0.01'))
         ft = (ft * factor).quantize(Decimal('0.01'))
-        energy += subtotal - (energy + service + ft)
-        return energy, service, ft
+        peak = (peak * factor).quantize(Decimal('0.01'))
+        energy += subtotal - (energy + service + ft + peak)
+        return energy, service, ft, peak
 
     @property
     def display_energy_charge(self):
@@ -1289,6 +1421,10 @@ class ElectricityBill(models.Model):
     @property
     def display_ft_charge(self):
         return self.exclusive_charge_components()[2]
+
+    @property
+    def display_peak_demand_charge(self):
+        return self.exclusive_charge_components()[3]
 
     @property
     def bill_file_is_image(self):
@@ -1599,11 +1735,25 @@ class Quotation(models.Model):
     customer = models.ForeignKey(Customer, on_delete=models.PROTECT)
     subtotal = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal('0.00'))
     discount = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal('0.00'))
+    DISCOUNT_TYPE_CHOICES = [('amount', 'จำนวนเงิน'), ('percent', 'เปอร์เซ็นต์')]
+    discount_type = models.CharField(
+        max_length=10, choices=DISCOUNT_TYPE_CHOICES, default='amount',
+        verbose_name='ประเภทส่วนลด',
+    )
+    discount_percent = models.DecimalField(
+        max_digits=7, decimal_places=2, default=Decimal('0.00'),
+        verbose_name='ส่วนลด (%)',
+    )
     vat = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal('0.00'))
     total = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal('0.00'))
     VAT_TYPE_CHOICES = [('exclusive', 'Exclusive VAT'), ('inclusive', 'Inclusive VAT')]
     project_name = models.CharField(max_length=255, blank=True, default='', verbose_name='ชื่อโครงการ')
     reference_doc = models.CharField(max_length=255, blank=True, default='', verbose_name='เอกสารอ้างอิง')
+    payment_terms = models.TextField(blank=True, default='', verbose_name='เงื่อนไขชำระเงิน')
+    salesperson = models.ForeignKey(
+        'Employee', null=True, blank=True, on_delete=models.SET_NULL,
+        related_name='quotations', verbose_name='พนักงานขาย',
+    )
     note = models.TextField(blank=True)
     status = models.CharField(max_length=10, choices=STATUS_CHOICES, default='draft')
     vat_type = models.CharField(max_length=10, choices=VAT_TYPE_CHOICES, default='exclusive')
@@ -1619,10 +1769,15 @@ class Quotation(models.Model):
 class QuotationItem(models.Model):
     quotation = models.ForeignKey(Quotation, related_name='items', on_delete=models.CASCADE)
     product = models.ForeignKey(Product, null=True, blank=True, on_delete=models.SET_NULL)
+    line_no = models.CharField(max_length=30, blank=True, default='', verbose_name='หมายเลขหัวข้อ')
     description = models.CharField(max_length=2000, blank=True)
+    unit = models.CharField(max_length=50, blank=True, default='', verbose_name='หน่วย')
     qty = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal('1.00'))
     unit_price = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal('0.00'))
     amount = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal('0.00'))
+
+    class Meta:
+        ordering = ['id']
 
 
 # Payroll Models
@@ -1763,7 +1918,7 @@ class JobOrder(models.Model):
     start_date = models.DateField(verbose_name='วันเริ่มงาน')
     due_date = models.DateField(null=True, blank=True, verbose_name='กำหนดส่งมอบ')
     status = models.CharField(max_length=20, choices=JOB_STATUS_CHOICES, default='open')
-    budget_amount = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal('0.00'), verbose_name='งบประมาณ')
+    budget_amount = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal('0.00'), verbose_name='ประมาณการรายได้')
     note = models.TextField(blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
@@ -1795,8 +1950,30 @@ class JobOrder(models.Model):
         return self.costs.aggregate(t=Sum('amount'))['t'] or Decimal('0.00')
 
     @property
-    def revenue(self):
+    def has_linked_invoices(self):
+        invoices = self.invoices.all()
+        if hasattr(invoices, '_result_cache') and invoices._result_cache is not None:
+            return len(invoices._result_cache) > 0
+        return invoices.exists()
+
+    @property
+    def invoice_revenue(self):
         return self.invoices.aggregate(t=Sum('total'))['t'] or Decimal('0.00')
+
+    @property
+    def revenue_is_estimated(self):
+        """True when no invoice is linked — revenue comes from budget_amount."""
+        return not self.has_linked_invoices
+
+    @property
+    def revenue_label(self):
+        return 'ประมาณการรายได้' if self.revenue_is_estimated else 'รายได้'
+
+    @property
+    def revenue(self):
+        if self.has_linked_invoices:
+            return self.invoice_revenue
+        return self.budget_amount or Decimal('0.00')
 
     @property
     def gross_profit(self):

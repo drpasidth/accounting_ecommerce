@@ -60,7 +60,12 @@
                         {% else %}<span class="badge bg-warning text-dark">เปิด</span>{% endif %}
                     </td>
                     <td class="text-end">{{ job.total_cost|currency }}</td>
-                    <td class="text-end">{{ job.revenue|currency }}</td>
+                    <td class="text-end">
+                        {{ job.revenue|currency }}
+                        {% if job.revenue_is_estimated %}
+                        <div class="small text-muted">ประมาณการรายได้</div>
+                        {% endif %}
+                    </td>
                     <td class="text-end {% if job.gross_profit >= 0 %}text-success{% else %}text-danger{% endif %}">{{ job.gross_profit|currency }}</td>
                     <td>
                         <div class="d-flex gap-1 justify-content-end">
@@ -125,7 +130,7 @@
                         <input type="date" name="due_date" class="form-control">
                     </div>
                     <div class="col-md-4">
-                        <label class="form-label">งบประมาณ</label>
+                        <label class="form-label">ประมาณการรายได้</label>
                         <input type="number" step="0.01" name="budget_amount" class="form-control" value="0">
                     </div>
                     <div class="col-md-4">

@@ -16,6 +16,7 @@
             <a href="{% tenant_url 'accounting:export_products_excel' %}" class="btn btn-outline-dark">📤 Export Excel</a>
             <button type="button" class="btn btn-outline-primary" data-bs-toggle="modal" data-bs-target="#addProductModal">เพิ่มสินค้า/บริการ</button>
             <button type="button" class="btn btn-outline-warning" data-bs-toggle="modal" data-bs-target="#adjustStockModal">ปรับสต็อค</button>
+            <a href="{% tenant_url 'accounting:stock_issue_receive' %}" class="btn btn-outline-primary">⇅ เบิก/รับสินค้า</a>
             <button type="button" class="btn btn-outline-secondary" id="viewSelectedMovesBtn" disabled>ดูความเคลื่อนไหวที่เลือก</button>
             <a href="?show_moves=1" class="btn btn-outline-secondary">ดูความเคลื่อนไหวทั้งหมด</a>
         </div>
@@ -206,7 +207,7 @@
                 <h5 class="modal-title">🛒 สั่งซื้อ — <span id="orderProductName"></span></h5>
                 <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
             </div>
-            <form method="post" action="{% tenant_url 'accounting:purchases' %}">
+            <form method="post" action="{% tenant_url 'accounting:purchases' %}" enctype="multipart/form-data">
                 {% csrf_token %}
                 <input type="hidden" name="action" value="create_purchase">
                 <input type="hidden" name="product_id" id="orderProductId">
@@ -241,6 +242,11 @@
                                 <input class="form-check-input" type="checkbox" name="use_vat" id="orderUseVat">
                                 <label class="form-check-label" for="orderUseVat">รวม VAT 7%</label>
                             </div>
+                        </div>
+                        <div class="col-12">
+                            <label class="form-label fw-semibold" for="quickOrderAttachment">แนบไฟล์ใบสั่งซื้อ</label>
+                            <input type="file" name="attachment" id="quickOrderAttachment" class="form-control" accept=".pdf,.jpg,.jpeg,.png,image/jpeg,image/png,application/pdf">
+                            <div class="form-text">รองรับ PDF, JPG, PNG — ขนาดไม่เกิน 10 MB (ไม่บังคับ)</div>
                         </div>
                     </div>
                 </div>
@@ -363,6 +369,16 @@
                     {% csrf_token %}
                     <input type="hidden" name="action" value="adjust_stock">
                     {{ adjustment_form.as_p }}
+                    <div class="mb-3">
+                        <label class="form-label fw-semibold" for="adjustWarehouse">คลัง / Location</label>
+                        <select name="warehouse_id" id="adjustWarehouse" class="form-select">
+                            {% for wh in warehouses %}
+                            <option value="{{ wh.id }}" {% if wh.is_default %}selected{% endif %}>{{ wh.code }} — {{ wh.name }}</option>
+                            {% empty %}
+                            <option value="">คลังหลัก (สร้างอัตโนมัติ)</option>
+                            {% endfor %}
+                        </select>
+                    </div>
                 </form>
             </div>
             <div class="modal-footer">

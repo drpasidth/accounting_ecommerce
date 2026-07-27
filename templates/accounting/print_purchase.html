@@ -159,6 +159,7 @@
                 <th style="width: 50px;">ลำดับ</th>
                 <th>รายการ</th>
                 <th style="width: 100px;">จำนวน</th>
+                <th style="width: 80px;">หน่วย</th>
                 <th style="width: 120px;">ราคาต่อหน่วย</th>
                 <th style="width: 120px;">จำนวนเงิน</th>
             </tr>
@@ -167,8 +168,9 @@
             {% for item in purchase.items.all %}
             <tr>
                 <td class="text-center">{{ forloop.counter }}</td>
-                <td>{{ item.description|default:item.product.name }}</td>
+                <td>{% if item.description %}{{ item.description }}{% elif item.product %}{{ item.product.name }}{% else %}—{% endif %}</td>
                 <td class="text-end">{{ item.qty }}</td>
+                <td class="text-center">{% if item.unit %}{{ item.unit }}{% elif item.product %}{{ item.product.unit|default:'-' }}{% else %}-{% endif %}</td>
                 <td class="text-end">{{ item.cost|currency }}</td>
                 <td class="text-end">{{ item.amount|currency }}</td>
             </tr>

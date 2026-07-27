@@ -1284,6 +1284,9 @@ def export_job_cost_summary_pdf(rows, totals, company_name='', period_label='', 
     for row in rows:
         job = row['job']
         desc = job.description or (job.product.name if job.product else '') or '—'
+        revenue_text = _fmt_decimal(row['revenue'])
+        if row.get('revenue_is_estimated'):
+            revenue_text = f"{revenue_text} (ประมาณการ)"
         data.append([
             Paragraph(job.job_no, cell_style),
             Paragraph(desc, cell_style),
@@ -1292,7 +1295,7 @@ def export_job_cost_summary_pdf(rows, totals, company_name='', period_label='', 
             Paragraph(_fmt_decimal(row['overhead']), cell_style),
             Paragraph(_fmt_decimal(row['other']), cell_style),
             Paragraph(_fmt_decimal(row['total_cost']), cell_style),
-            Paragraph(_fmt_decimal(row['revenue']), cell_style),
+            Paragraph(revenue_text, cell_style),
             Paragraph(_fmt_decimal(row['profit']), cell_style),
             Paragraph(f"{row['margin_pct']:.2f}%", cell_style),
         ])
@@ -1351,6 +1354,7 @@ def export_job_cost_detail_pdf(detail_rows, detail_total, company_name='', perio
         Paragraph('เลขที่งาน', header_style),
         Paragraph('ประเภท', header_style),
         Paragraph('รายละเอียด', header_style),
+        Paragraph('ผู้จำหน่าย', header_style),
         Paragraph('พนักงาน', header_style),
         Paragraph('จำนวนเงิน', header_style),
         Paragraph('อ้างอิง', header_style),
@@ -1368,6 +1372,7 @@ def export_job_cost_detail_pdf(detail_rows, detail_total, company_name='', perio
             Paragraph(row['job'].job_no, cell_style),
             Paragraph(cost.get_cost_type_display(), cell_style),
             Paragraph(cost.description or '—', cell_style),
+            Paragraph(row.get('supplier_name') or '—', cell_style),
             Paragraph(cost.employee.name if cost.employee else '—', cell_style),
             Paragraph(_fmt_decimal(cost.amount), cell_style),
             Paragraph(ref or '—', cell_style),
@@ -1377,19 +1382,19 @@ def export_job_cost_detail_pdf(detail_rows, detail_total, company_name='', perio
         bold_style = ParagraphStyle('bold', fontName=fnb, fontSize=7, leading=9)
         data.append([
             Paragraph('', cell_style), Paragraph('', cell_style), Paragraph('', cell_style),
-            Paragraph('', cell_style),
+            Paragraph('', cell_style), Paragraph('', cell_style),
             Paragraph(f'รวม {len(detail_rows)} รายการ', bold_style),
             Paragraph(_fmt_decimal(detail_total), bold_style),
             Paragraph('', cell_style), Paragraph('', cell_style),
         ])
-    col_widths = _pdf_col_widths(page_size, margin, [1.0, 1.1, 1.0, 2.8, 1.6, 1.1, 1.8, 0.5])
+    col_widths = _pdf_col_widths(page_size, margin, [1.0, 1.0, 0.9, 2.2, 1.5, 1.3, 1.0, 1.5, 0.5])
     table = Table(data, colWidths=col_widths, repeatRows=1)
     table.setStyle(TableStyle([
         ('FONTNAME', (0, 0), (-1, -1), fn),
         ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#17385D')),
         ('BACKGROUND', (0, -1), (-1, -1), colors.HexColor('#E7F1FF')),
-        ('ALIGN', (5, 0), (5, -1), 'RIGHT'),
-        ('ALIGN', (7, 0), (7, -1), 'CENTER'),
+        ('ALIGN', (6, 0), (6, -1), 'RIGHT'),
+        ('ALIGN', (8, 0), (8, -1), 'CENTER'),
         ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
         ('GRID', (0, 0), (-1, -1), 0.3, colors.grey),
         ('LEFTPADDING', (0, 0), (-1, -1), 3),
@@ -2103,7 +2108,7 @@ def _electricity_bill_detail_rows(bill, payment_account_name=''):
     pay_label = bill.payment_account
     if payment_account_name:
         pay_label = f'{bill.payment_account} — {payment_account_name}'
-    energy_charge, service_charge, ft_charge = bill.exclusive_charge_components()
+    energy_charge, service_charge, ft_charge, peak_demand_charge = bill.exclusive_charge_components()
     rows = [
         ('เลขที่', bill.bill_no),
         ('วันที่', bill.bill_date.strftime('%d/%m/%Y')),
@@ -2111,9 +2116,11 @@ def _electricity_bill_detail_rows(bill, payment_account_name=''):
         ('เลขมิเตอร์เริ่มต้น', _fmt_decimal(bill.meter_start) if bill.meter_start is not None else '—'),
         ('เลขมิเตอร์สิ้นสุด', _fmt_decimal(bill.meter_end) if bill.meter_end is not None else '—'),
         ('หน่วยไฟฟ้า (kWh)', _fmt_decimal(bill.kwh)),
+        ('Peak Demand (kW)', _fmt_decimal(getattr(bill, 'peak_demand', None) or 0)),
         ('ค่าพลังงานไฟฟ้า', _fmt_decimal(energy_charge)),
         ('ค่าบริการ', _fmt_decimal(service_charge)),
         ('ค่า Ft', _fmt_decimal(ft_charge)),
+        ('ค่า Peak Demand', _fmt_decimal(peak_demand_charge)),
         ('ยอดก่อน VAT', _fmt_decimal(bill.subtotal)),
         ('VAT', _fmt_decimal(bill.vat)),
         ('ยอดรวมสุทธิ', _fmt_decimal(bill.total)),

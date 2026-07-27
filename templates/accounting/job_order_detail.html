@@ -32,8 +32,9 @@
 <div class="row g-3 mb-4">
     <div class="col-md-3"><div class="card panel p-3"><div class="text-muted small">วัตถุดิบ</div><div class="fs-5 fw-bold">{{ job.material_cost|currency }}</div></div></div>
     <div class="col-md-3"><div class="card panel p-3"><div class="text-muted small">ค่าแรงจริง</div><div class="fs-5 fw-bold">{{ job.labor_cost|currency }}</div>{% if job.planned_labor_cost > 0 %}<div class="small text-muted">แผน {{ job.planned_labor_cost|currency }}</div>{% endif %}</div></div>
-    <div class="col-md-3"><div class="card panel p-3"><div class="text-muted small">ค่าโสหุ้ย</div><div class="fs-5 fw-bold">{{ job.overhead_cost|currency }}</div></div></div>
-    <div class="col-md-3"><div class="card panel p-3"><div class="text-muted small">ต้นทุนรวม / กำไร</div><div class="fs-5 fw-bold">{{ job.total_cost|currency }} / <span class="{% if job.gross_profit >= 0 %}text-success{% else %}text-danger{% endif %}">{{ job.gross_profit|currency }}</span></div></div></div>
+    <div class="col-md-2"><div class="card panel p-3"><div class="text-muted small">ค่าโสหุ้ย</div><div class="fs-5 fw-bold">{{ job.overhead_cost|currency }}</div></div></div>
+    <div class="col-md-2"><div class="card panel p-3"><div class="text-muted small">{{ job.revenue_label }}</div><div class="fs-5 fw-bold text-success">{{ job.revenue|currency }}</div>{% if job.revenue_is_estimated and job.budget_amount %}<div class="small text-muted">ยังไม่มีใบกำกับขาย</div>{% endif %}</div></div>
+    <div class="col-md-2"><div class="card panel p-3"><div class="text-muted small">ต้นทุน / กำไร</div><div class="fs-5 fw-bold">{{ job.total_cost|currency }} / <span class="{% if job.gross_profit >= 0 %}text-success{% else %}text-danger{% endif %}">{{ job.gross_profit|currency }}</span></div></div></div>
 </div>
 
 <div class="row g-3">
@@ -53,7 +54,7 @@
                     </select>
                 </div>
                 <div class="mb-2"><label class="form-label">กำหนดส่ง</label><input type="date" name="due_date" class="form-control" value="{{ job.due_date|date:'Y-m-d' }}"></div>
-                <div class="mb-2"><label class="form-label">งบประมาณ</label><input type="number" step="0.01" name="budget_amount" class="form-control" value="{{ job.budget_amount }}"></div>
+                <div class="mb-2"><label class="form-label">ประมาณการรายได้</label><input type="number" step="0.01" name="budget_amount" class="form-control" value="{{ job.budget_amount }}"></div>
                 <div class="mb-2"><label class="form-label">หมายเหตุ</label><textarea name="note" class="form-control" rows="2">{{ job.note }}</textarea></div>
                 <button type="submit" class="btn btn-primary btn-sm">บันทึก</button>
             </form>
@@ -262,13 +263,14 @@
             <h5>รายการต้นทุน</h5>
             <div class="table-responsive">
                 <table class="table table-sm align-middle">
-                    <thead><tr><th>วันที่</th><th>ประเภท</th><th>รายละเอียด</th><th class="text-end">จำนวนเงิน</th><th>อ้างอิง</th><th class="text-center">ลบ</th></tr></thead>
+                    <thead><tr><th>วันที่</th><th>ประเภท</th><th>รายละเอียด</th><th>ผู้จำหน่าย</th><th class="text-end">จำนวนเงิน</th><th>อ้างอิง</th><th class="text-center">ลบ</th></tr></thead>
                     <tbody>
                     {% for cost in costs %}
                         <tr>
                             <td>{{ cost.cdate|date:'d/m/Y' }}</td>
                             <td>{{ cost.get_cost_type_display }}</td>
                             <td>{{ cost.description|default:'—' }}</td>
+                            <td>{{ cost.supplier_name|default:'—' }}</td>
                             <td class="text-end">{{ cost.amount|currency }}</td>
                             <td><small class="text-muted">{{ cost.ref_type }} {{ cost.ref_id }}</small></td>
                             <td class="text-center">
@@ -281,7 +283,7 @@
                             </td>
                         </tr>
                     {% empty %}
-                        <tr><td colspan="6" class="text-muted text-center">ยังไม่มีต้นทุน</td></tr>
+                        <tr><td colspan="7" class="text-muted text-center">ยังไม่มีต้นทุน</td></tr>
                     {% endfor %}
                     </tbody>
                 </table>
@@ -319,7 +321,7 @@
                     {% for pur in purchases %}
                         <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 {% if not forloop.last %}mb-2 pb-2 border-bottom{% endif %}">
                             <div>
-                                <div class="fw-semibold">{{ pur.pur_no }}</div>
+                                <div class="fw-semibold">{{ pur.pur_no }} — {{ pur.supplier.name }}</div>
                                 <div class="small text-muted">{{ pur.pdate|date:'d/m/Y' }} — {{ pur.total|currency }}
                                     {% if pur.status == 'paid' %}<span class="badge bg-success">ชำระแล้ว</span>{% else %}<span class="badge bg-warning text-dark">ค้างชำระ</span>{% endif %}
                                 </div>

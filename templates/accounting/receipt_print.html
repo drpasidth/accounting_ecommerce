@@ -26,6 +26,10 @@
         .totals-table td { border: 0; padding: 4px 0; }
         .section-divider { border-top: 1px solid #dbe3ea; margin: 14px 0; }
         .signature-line { border-top: 1px solid #cbd5e1; padding-top: 10px; min-width: 240px; text-align: center; }
+        .doc-sign-wrap { position: relative; min-height: 110px; }
+        .doc-sign-images { display: flex; justify-content: center; align-items: flex-end; gap: 18px; min-height: 90px; margin-bottom: 6px; }
+        .doc-signature-img { max-height: 70px; max-width: 180px; object-fit: contain; display: block; }
+        .doc-stamp-img { max-height: 95px; max-width: 95px; object-fit: contain; display: block; flex-shrink: 0; }
         .amount-words { font-size: 13px; font-weight: 600; }
         @media print {
             .no-print { display: none !important; }
@@ -60,7 +64,7 @@
         <div class="d-flex align-items-center gap-3 flex-wrap">
             {% include 'accounting/_print_lang_toolbar.html' %}
             <div class="form-check form-switch">
-                <input class="form-check-input" type="checkbox" id="showPaymentDetailsToggle" onchange="togglePaymentDetails()"{% if deposit_applications %} checked{% endif %}>
+                <input class="form-check-input" type="checkbox" id="showPaymentDetailsToggle" onchange="togglePaymentDetails()"{% if deposit_applications or withholding_tax or other_fees %} checked{% endif %}>
                 <label class="form-check-label" for="showPaymentDetailsToggle">
                     <span class="lang-th">แสดงรายการรับเงิน</span><span class="lang-en">Show Payment Details</span><span class="lang-both-only">แสดงรายการรับเงิน / Show Payment Details</span>
                 </label>
@@ -84,7 +88,7 @@ function togglePaymentDetails() {
     if (originalSection) originalSection.style.display = show ? 'block' : 'none';
     if (copySection) copySection.style.display = show ? 'block' : 'none';
 }
-{% if deposit_applications %}
+{% if deposit_applications or withholding_tax or other_fees %}
 document.addEventListener('DOMContentLoaded', function() {
     const toggle = document.getElementById('showPaymentDetailsToggle');
     if (toggle) {

@@ -52,10 +52,12 @@
         <table class="table table-bordered align-middle" id="itemsTable">
             <thead class="table-light">
                 <tr>
-                    <th>สินค้า</th>
-                    <th style="width:120px;">จำนวน</th>
-                    <th style="width:140px;">ราคาต่อหน่วย</th>
-                    <th style="width:140px;">จำนวนเงิน</th>
+                    <th style="width:70px;">ลำดับ</th>
+                    <th>สินค้า / รายละเอียด</th>
+                    <th style="width:90px;">หน่วย</th>
+                    <th style="width:110px;">จำนวน</th>
+                    <th style="width:130px;">ราคา/หน่วย</th>
+                    <th style="width:130px;">จำนวนเงิน</th>
                     <th style="width:50px;"></th>
                 </tr>
             </thead>
@@ -63,19 +65,25 @@
                 {% for item in invoice.items.all %}
                 <tr class="item-row">
                     <td>
-                        <select name="product_id" class="form-select product-select" required>
-                            <option value="">-- เลือกสินค้า --</option>
+                        <input type="text" name="line_no" class="form-control form-control-sm" value="{{ item.line_no }}" placeholder="">
+                    </td>
+                    <td>
+                        <select name="product_id" class="form-select product-select">
+                            <option value="">-- ไม่ระบุสินค้า (หัวข้อ/รายละเอียด) --</option>
                             {% for p in products %}
-                            <option value="{{ p.id }}" data-price="{{ p.price }}" {% if p.id == item.product_id %}selected{% endif %}>{{ p.code }} - {{ p.name }}</option>
+                            <option value="{{ p.id }}" data-price="{{ p.price }}" data-unit="{{ p.unit }}" {% if p.id == item.product_id %}selected{% endif %}>{{ p.code }} - {{ p.name }}</option>
                             {% endfor %}
                         </select>
-                        <input type="text" name="item_description" class="form-control mt-1" value="{{ item.description }}" placeholder="รายละเอียด (ถ้าต้องการ)">
+                        <input type="text" name="item_description" class="form-control mt-1" value="{{ item.description }}" placeholder="รายละเอียด">
                     </td>
                     <td>
-                        <input type="number" step="0.01" name="qty" class="form-control qty-input" value="{{ item.qty }}" min="0" required>
+                        <input type="text" name="unit" class="form-control form-control-sm unit-input" value="{{ item.unit }}" placeholder="">
                     </td>
                     <td>
-                        <input type="number" step="0.01" name="price" class="form-control price-input" value="{{ item.price }}" min="0" required>
+                        <input type="number" step="0.01" name="qty" class="form-control qty-input" value="{{ item.qty }}" min="0">
+                    </td>
+                    <td>
+                        <input type="number" step="0.01" name="price" class="form-control price-input" value="{{ item.price }}" min="0">
                     </td>
                     <td>
                         <input type="number" step="0.01" class="form-control amount-input" value="{{ item.amount }}" readonly>
@@ -87,19 +95,25 @@
                 {% empty %}
                 <tr class="item-row">
                     <td>
-                        <select name="product_id" class="form-select product-select" required>
-                            <option value="">-- เลือกสินค้า --</option>
+                        <input type="text" name="line_no" class="form-control form-control-sm" placeholder="">
+                    </td>
+                    <td>
+                        <select name="product_id" class="form-select product-select">
+                            <option value="">-- ไม่ระบุสินค้า (หัวข้อ/รายละเอียด) --</option>
                             {% for p in products %}
-                            <option value="{{ p.id }}" data-price="{{ p.price }}">{{ p.code }} - {{ p.name }}</option>
+                            <option value="{{ p.id }}" data-price="{{ p.price }}" data-unit="{{ p.unit }}">{{ p.code }} - {{ p.name }}</option>
                             {% endfor %}
                         </select>
-                        <input type="text" name="item_description" class="form-control mt-1" placeholder="รายละเอียด (ถ้าต้องการ)">
+                        <input type="text" name="item_description" class="form-control mt-1" placeholder="รายละเอียด">
                     </td>
                     <td>
-                        <input type="number" step="0.01" name="qty" class="form-control qty-input" value="1" min="0" required>
+                        <input type="text" name="unit" class="form-control form-control-sm unit-input" placeholder="">
                     </td>
                     <td>
-                        <input type="number" step="0.01" name="price" class="form-control price-input" value="0" min="0" required>
+                        <input type="number" step="0.01" name="qty" class="form-control qty-input" value="0" min="0">
+                    </td>
+                    <td>
+                        <input type="number" step="0.01" name="price" class="form-control price-input" value="0" min="0">
                     </td>
                     <td>
                         <input type="number" step="0.01" class="form-control amount-input" value="0" readonly>
@@ -112,6 +126,7 @@
             </tbody>
         </table>
         <button type="button" class="btn btn-sm btn-outline-success mb-3" id="addRowBtn">➕ เพิ่มรายการ</button>
+        <div class="form-text mb-3">ถ้าไม่ใส่ลำดับหรือราคา/หน่วย ตอนพิมพ์จะเว้นว่าง (เหมือนใบเสนอราคา)</div>
 
         <!-- Totals -->
         <div class="row g-3">
@@ -177,7 +192,11 @@ document.addEventListener('DOMContentLoaded', function() {
         const firstRow = tbody.querySelector('.item-row');
         const newRow = firstRow.cloneNode(true);
         newRow.querySelectorAll('input').forEach(input => {
-            input.value = input.defaultValue || '';
+            if (input.name === 'qty' || input.name === 'price' || input.classList.contains('amount-input')) {
+                input.value = '0';
+            } else {
+                input.value = '';
+            }
         });
         newRow.querySelector('.product-select').selectedIndex = 0;
         tbody.appendChild(newRow);
@@ -200,15 +219,20 @@ document.addEventListener('DOMContentLoaded', function() {
         }
     });
 
-    // Auto-fill price when product is selected
+    // Auto-fill price/unit when product is selected
     itemsTable.addEventListener('change', function(e) {
         if (e.target.classList.contains('product-select')) {
             const selectedOption = e.target.options[e.target.selectedIndex];
+            const row = e.target.closest('.item-row');
             const price = selectedOption.getAttribute('data-price');
+            const unit = selectedOption.getAttribute('data-unit');
             if (price) {
-                e.target.closest('.item-row').querySelector('.price-input').value = price;
-                calculateRow(e.target.closest('.item-row'));
+                row.querySelector('.price-input').value = price;
             }
+            if (unit && row.querySelector('.unit-input') && !row.querySelector('.unit-input').value) {
+                row.querySelector('.unit-input').value = unit;
+            }
+            calculateRow(row);
         }
     });
 

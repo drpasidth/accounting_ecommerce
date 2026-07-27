@@ -346,6 +346,7 @@
                     <div class="nav-group-items">
                         {% if nav_can.contacts %}<a href="{% tenant_url 'accounting:contacts' %}" class="nav-link {% if section == 'contacts' %}active{% endif %}">{% ui "nav.contacts" %}</a>{% endif %}
                         {% if nav_can.inventory %}<a href="{% tenant_url 'accounting:inventory' %}" class="nav-link {% if section == 'inventory' %}active{% endif %}">{% ui "nav.inventory" %}</a>{% endif %}
+                        {% if nav_can.stock_issue_receive %}<a href="{% tenant_url 'accounting:stock_issue_receive' %}" class="nav-link {% if section == 'stock_issue_receive' %}active{% endif %}">{% ui "nav.stock_issue_receive" %}</a>{% endif %}
                         {% if nav_can.inventory_reports %}<a href="{% tenant_url 'accounting:inventory_reports' %}" class="nav-link {% if section == 'inventory_reports' %}active{% endif %}">{% ui "nav.inventory_reports" %}</a>{% endif %}
                     </div>
                 </div>
@@ -529,6 +530,13 @@
             </div>
             <div class="modal-body">
                 {% if ai_chat_enabled %}
+                {% if coa_needs_ai_resync %}
+                <div class="alert alert-warning py-2 small">
+                    ผังบัญชีมีการเปลี่ยนแปลง — แชทจะใช้บัญชีสดจากระบบทันที
+                    แต่การค้นหาใน Qdrant อาจยังเป็นชุดเก่า
+                    <a href="{% tenant_url 'accounting:accounts' %}">ไปอัปโหลดผังบัญชีเข้า AI</a>
+                </div>
+                {% endif %}
                 <div id="aiChatMessages" class="ai-chat-messages mb-3">
                     <div class="ai-chat-message assistant">
                         สวัสดีครับ ผมเป็น AI Accounting Advisor ถามเรื่องการลงบัญชี ภาษี หรืองบการเงินได้เลย

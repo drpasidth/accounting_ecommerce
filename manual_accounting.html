@@ -258,12 +258,12 @@
 <body>
     <header>
         <h1>คู่มือการใช้งาน Managerial Accounting Django</h1>
-        <p>คู่มือฉบับ HTML สำหรับแอปบัญชีบริหาร Django ที่อยู่ใน <code>e:\AI\accounting_django\</code> ครอบคลุมการเริ่มใช้งาน การตั้งค่าบริษัท ผังบัญชี เอกสารขาย-ซื้อ สต็อค ค่าแรง งบการเงิน และตารางผังบัญชีมาตรฐานจาก <code>e:\AI\manual_accounting\standard_thai_account.csv</code></p>
+        <p>คู่มือฉบับ HTML สำหรับแอปบัญชีบริหาร Django ที่อยู่ใน <code>e:\AI\accounting_django\</code> ครอบคลุมการเริ่มใช้งาน การตั้งค่าบริษัท ผังบัญชี เอกสารขาย-ซื้อ สต็อค ค่าแรง งบการเงิน และตารางผังบัญชีมาตรฐานจาก <code>media/chart_of_accounts/standard_thai_account.xlsx</code></p>
         <div class="meta">
             <span class="pill">ภาษา: ไทย</span>
             <span class="pill">Framework: Django 5.x</span>
             <span class="pill">ฐานข้อมูล: PostgreSQL</span>
-            <span class="pill">อัปเดต: 9 กรกฎาคม 2026</span>
+            <span class="pill">อัปเดต: 27 กรกฎาคม 2026</span>
         </div>
     </header>
 
@@ -278,6 +278,7 @@
             <a href="#workflows">6. ขั้นตอนงานประจำ</a>
             <a href="#new-features">ฟีเจอร์ใหม่ — เลือกบัญชี &amp; สต็อค</a>
             <a href="#job-costing">Job Costing — ต้นทุนการผลิต</a>
+            <a href="#audit-log" style="padding-left:1rem;font-size:.88rem;">Audit Trail &amp; Log Book</a>
             <a href="#journal-examples">7. ตัวอย่างการลงบัญชี</a>
             <a href="#reports">8. รายงานและการวิเคราะห์ธุรกิจ</a>
             <a href="#reports-hub" style="padding-left:1rem;font-size:.88rem;">8.1 ภาพรวมวิเคราะห์</a>
@@ -287,9 +288,10 @@
             <a href="#reports-financial" style="padding-left:1rem;font-size:.88rem;">8.5 งบการเงิน</a>
             <a href="#reports-dashboard" style="padding-left:1rem;font-size:.88rem;">8.6 Dashboard</a>
             <a href="#rd-prep" style="padding-left:1rem;font-size:.88rem;">8.7 ส่งออก RD Prep (VAT &amp; หัก ณ ที่จ่าย)</a>
+            <a href="#pnd-forms" style="padding-left:1.5rem;font-size:.88rem;">แบบ ภ.ง.ด.1 / 1ก / 2 / 3 / 53 / 54</a>
             <a href="#admin">9. งานผู้ดูแลระบบ</a>
             <a href="#controls">10. ข้อควรระวัง</a>
-            <a href="#standard-accounts">11. ผังบัญชีมาตรฐาน</a>
+            <a href="#standard-accounts">11. ผังบัญชีมาตรฐานไทย (พร้อมบัญชีคุม)</a>
         </nav>
 
         <main>
@@ -345,7 +347,7 @@
             <section id="first-setup">
                 <h2>4. ตั้งค่าก่อนใช้งาน</h2>
                 <ol>
-                    <li><strong>ตั้งค่าบริษัท:</strong> ไปที่เมนูตั้งค่าบริษัท กรอกชื่อบริษัท ที่อยู่ เลขประจำตัวผู้เสียภาษี เบอร์โทร อีเมล Line ID อัตรา VAT ค่าประกันสังคม และเลือกโหมด <strong>Job Costing เชื่อมโยงบัญชี (GL)</strong> ตามนโยบายกิจการ</li>
+                    <li><strong>ตั้งค่าบริษัท:</strong> ไปที่เมนูตั้งค่าบริษัท กรอกชื่อบริษัท ที่อยู่ เลขประจำตัวผู้เสียภาษี เบอร์โทร อีเมล Line ID อัตรา VAT ค่าประกันสังคม และตรวจตัวเลือก <strong>Job Costing เชื่อมโยงบัญชี (GL)</strong> — <strong>ค่าเริ่มต้นคือปิด (ไม่ post เข้าบัญชีอัตโนมัติ)</strong> เปิดเฉพาะเมื่อต้องการให้ระบบสร้าง Journal จากงานผลิต</li>
                     <li><strong>สร้างปีงบประมาณ:</strong> ไปที่เมนูปีงบประมาณ สร้างงวดบัญชี เช่น 2569 หรือ 2026 และเลือกเป็นงวดปัจจุบัน</li>
                     <li><strong>ตรวจผังบัญชี:</strong> ไปที่ผังบัญชี เพิ่ม แก้ไข นำเข้า หรือส่งออกบัญชีให้ตรงกับกิจการ</li>
                     <li><strong>เพิ่มลูกค้า/คู่ค้า:</strong> กำหนดรหัส ชื่อ เลขผู้เสียภาษี ที่อยู่ โทรศัพท์ และเครดิตเทอม</li>
@@ -392,7 +394,7 @@
                     </div>
                     <div class="card">
                         <h3>ใบเสนอราคา</h3>
-                        <p>สร้างใบเสนอราคา กำหนดสินค้า ส่วนลด VAT แบบ inclusive/exclusive พิมพ์เอกสาร ทำซ้ำ และแปลงเป็น Invoice</p>
+                        <p>สร้างใบเสนอราคา กำหนดสินค้าหรือรายการไม่ผูกสต็อค ส่วนลด VAT แบบ inclusive/exclusive พิมพ์เอกสาร (ซ่อนมูลค่าอัตโนมัติถ้าไม่ใส่ราคา) ทำซ้ำ และแปลงเป็น Invoice</p>
                     </div>
                     <div class="card">
                         <h3>ประวัติการขาย</h3>
@@ -440,11 +442,23 @@
                     </div>
                     <div class="card">
                         <h3>ศูนย์การเงินและภาษี</h3>
-                        <p>ส่งออกไฟล์ <strong>RD Prep</strong> สำหรับ ภ.พ.30 และ ภ.ง.ด.1/3/53 รวม ZIP ดาวน์โหลดครั้งเดียว ลิงก์รายงานสต็อค ลูกหนี้ เงินมัดจำ และ Job Costing</p>
+                        <p>ส่งออกไฟล์ <strong>RD Prep</strong> สำหรับ ภ.พ.30 และ ภ.ง.ด.1 / 1ก / 2 / 3 / 53 / 54 รวม ZIP ดาวน์โหลดครั้งเดียว ปิดงวดภาษีรายเดือน ลิงก์รายงานสต็อค ลูกหนี้ และ Job Costing</p>
+                    </div>
+                    <div class="card">
+                        <h3>จัดการภาษีหัก ณ ที่จ่าย</h3>
+                        <p>ดูแท็บสรุปแต่ละแบบ ภ.ง.ด. ดาวน์โหลดไฟล์ RD Prep และตรวจยอดก่อนยื่นแบบ</p>
+                    </div>
+                    <div class="card">
+                        <h3>Audit Trail</h3>
+                        <p>ประวัติการสร้าง/แก้ไขเอกสารที่มีผลต่อภาษีและบัญชีแยกประเภท ตามแนวทางกรมสรรพากร — <strong>ลบไม่ได้</strong></p>
+                    </div>
+                    <div class="card">
+                        <h3>Log Book</h3>
+                        <p>สมุดบันทึกกิจกรรมของ Tenant (ผู้ใช้ ผังบัญชี แพ็กเกจ เอกสารสำคัญ) สำหรับผู้ดูแล Tenant</p>
                     </div>
                     <div class="card">
                         <h3>ต้นทุนการผลิต (Job Costing)</h3>
-                        <p>สร้างใบสั่งงาน บันทึกต้นทุนวัตถุดิบ/ค่าแรง/ค่าโสหุ้ย จัดสรรค่าใช้จ่ายทางอ้อม และดูรายงานกำไรต่องาน</p>
+                        <p>สร้างใบสั่งงาน บันทึกต้นทุนวัตถุดิบ/ค่าแรง/ค่าโสหุ้ย จัดสรรค่าใช้จ่ายทางอ้อม และดูรายงานกำไรต่องาน — <strong>ไม่ post GL อัตโนมัติจนกว่าจะเปิดสวิตช์</strong></p>
                     </div>
                 </div>
             </section>
@@ -454,12 +468,42 @@
                 <h3>6.1 งานขาย</h3>
                 <ol>
                     <li>เพิ่มลูกค้าในเมนูรายชื่อลูกค้า/คู่ค้า</li>
-                    <li>เพิ่มสินค้า/บริการในเมนูสต็อคสินค้า</li>
-                    <li>สร้างใบเสนอราคาและส่งให้ลูกค้า</li>
+                    <li>(ถ้าต้องการผูกสต็อค) เพิ่มสินค้า/บริการในเมนูสต็อคสินค้า</li>
+                    <li>สร้างใบเสนอราคาและส่งให้ลูกค้า — เลือกผูกสินค้าจากสต็อค หรือเลือก <strong>-- ไม่ผูกสต็อค --</strong> แล้วพิมพ์รายละเอียดเอง</li>
                     <li>เมื่อลูกค้ายืนยัน ให้แปลงใบเสนอราคาเป็นใบแจ้งหนี้ หรือสร้าง Invoice โดยตรงจากประวัติการขาย</li>
                     <li>พิมพ์ใบกำกับภาษี ใบส่งของ หรือใบวางบิลตามต้องการ</li>
                     <li>เมื่อรับชำระเงิน ให้บันทึกที่เมนูรับ-จ่ายชำระ และพิมพ์ใบเสร็จ</li>
                 </ol>
+
+                <h3>6.1.1 ใบเสนอราคาแบบไม่ผูกสต็อค</h3>
+                <ol>
+                    <li>เปิดเมนู <strong>ใบเสนอราคา</strong> → สร้างใบใหม่ หรือแก้ไขใบที่มีอยู่</li>
+                    <li>เลือกลูกค้า วันที่ และข้อมูลหัวเอกสารตามปกติ</li>
+                    <li>ในแต่ละบรรทัดรายการ ตั้งคอลัมน์สินค้าเป็น <strong>-- ไม่ผูกสต็อค --</strong></li>
+                    <li>พิมพ์ <strong>รายละเอียด</strong> เอง (บังคับ) เช่น ขอบเขตงาน / รายการบริการ</li>
+                    <li>กรอกจำนวน / หน่วย / ราคา ได้ตามต้องการ หรือเว้นว่างได้</li>
+                    <li>บันทึกแล้วกดพิมพ์ — ระบบจะไม่ตัดสต็อคเพราะไม่ได้ผูกสินค้า</li>
+                </ol>
+                <div class="notice">
+                    <strong>ใบเสนอราคาไม่แสดงมูลค่า:</strong> ถ้าทุกรายการไม่ใส่ราคา (ราคา/หน่วย = 0)
+                    ตอนพิมพ์จะไม่แสดงคอลัมน์ราคา/จำนวนเงิน รวมถึงยอดรวมและข้อความบาทไทย
+                    คอลัมน์หน่วยจะแสดงเฉพาะเมื่อมีการกรอกหน่วย และคอลัมน์จำนวนจะแสดงเฉพาะเมื่อมีการกรอกจำนวน
+                    เหมาะกับเอกสารขอบเขตงานหรือใบเสนอแบบยังไม่ระบุราคา
+                </div>
+
+                <h3>6.1.2 ใบสั่งซื้อแบบไม่ผูกสต็อค</h3>
+                <ol>
+                    <li>เปิดเมนู <strong>เจ้าหนี้ / ซื้อ</strong> (ใบสั่งซื้อ) → สร้างรายการใหม่ หรือแก้ไข</li>
+                    <li>เลือกผู้จำหน่ายและวันที่เอกสาร</li>
+                    <li>ในบรรทัดรายการเลือกสินค้าเป็น <strong>-- ไม่ผูกสต็อค --</strong></li>
+                    <li>กรอก <strong>รายละเอียด</strong> ให้ชัดเจน (บังคับเมื่อไม่ผูกสต็อค)</li>
+                    <li>กรอกจำนวน หน่วย ราคา และส่วนบัญชีสำหรับบันทึกรายการตามปกติ</li>
+                    <li>บันทึกเอกสาร — ระบบจะไม่เพิ่ม/ตัดยอดสต็อคสินค้า เพราะไม่ได้ผูก Product</li>
+                </ol>
+                <div class="notice">
+                    การไม่ผูกสต็อคเหมาะกับค่าบริการ ค่าใช้จ่าย หรือรายการที่ยังไม่มีรหัสสินค้าในระบบ
+                    หากต้องการให้กระทบสต็อค ให้เลือกสินค้าจากรายการสต็อคแทน
+                </div>
 
                 <h3>6.2 งานซื้อและเจ้าหนี้</h3>
                 <ol>
@@ -517,8 +561,9 @@
                 <ol>
                     <li>ตรวจรายการภาษีในเดือนที่จะยื่น: ใบกำกับขาย/ซื้อ หนังสือรับรองหัก ณ ที่จ่าย และเงินเดือน</li>
                     <li>เปิด <strong>ศูนย์การเงินและภาษี</strong> เลือกเดือนภาษี</li>
-                    <li>ตรวจยอด ภ.พ.30 และจำนวนรายการ ภ.ง.ด.1 / 3 / 53</li>
+                    <li>ตรวจยอด ภ.พ.30 และจำนวนรายการ ภ.ง.ด.1 / 1ก / 2 / 3 / 53 / 54</li>
                     <li>ดาวน์โหลด <strong>ZIP รวม VAT + หัก ณ ที่จ่าย</strong> หรือไฟล์แยกตามแบบ</li>
+                    <li>ตรวจ <strong>Audit Trail</strong> หากมีการแก้ไข/กลับรายการเอกสารภาษีในช่วงที่ยื่นแบบ</li>
                     <li>เปิดโปรแกรม RD Prep ตั้งตัวคั่น <code>|</code> และเปิดบรรทัดแรกเป็นชื่อคอลัมน์</li>
                     <li>นำเข้าไฟล์ตามแบบที่ยื่น ตรวจสอบยอดก่อนส่งแบบ</li>
                 </ol>
@@ -625,36 +670,47 @@
                     </div>
                 </div>
 
-                <h3>การตั้งค่า: เชื่อมโยงบัญชี (GL) หรือไม่</h3>
+                <h3>การตั้งค่า: เชื่อมโยงบัญชี (GL) หรือไม่ — ค่าเริ่มต้นคือ <strong>ไม่ post</strong></h3>
                 <p>ไปที่เมนู <code>ตั้งค่าบริษัท</code> → การ์ด <strong>Job Costing</strong> → สวิตช์ <strong>เชื่อมโยงกับการลงบัญชี (GL)</strong></p>
+                <div class="notice">
+                    <strong>ค่าเริ่มต้นของระบบ:</strong> สวิตช์นี้เป็น <strong>ปิด</strong> (<code>job_costing_link_gl = False</code>)
+                    เมื่อเบิกวัตถุดิบ บันทึกชั่วโมงแรงงาน หรือจัดสรรค่าโสหุ้ย ระบบจะบันทึกเฉพาะในโมดูล Job Costing
+                    และ<strong>จะไม่สร้าง Journal อัตโนมัติ</strong> จนกว่าผู้ดูแลจะเปิดสวิตช์นี้เอง
+                </div>
                 <div class="table-wrap">
                     <table>
                         <thead>
                             <tr>
                                 <th>โหมด</th>
                                 <th>ค่าเริ่มต้น</th>
-                                <th>พฤติกรรม</th>
+                                <th>พฤติกรรมเมื่อ post รายการอัตโนมัติ</th>
                                 <th>เหมาะกับ</th>
                             </tr>
                         </thead>
                         <tbody>
                             <tr>
                                 <td><strong>ไม่เชื่อมโยง</strong></td>
-                                <td>ปิด (ค่าเริ่มต้น)</td>
-                                <td>บันทึกเฉพาะรายการต้นทุนงาน (<code>JobCost</code>) ไม่สร้าง Journal เพิ่มจาก Job Costing</td>
-                                <td>ต้องการดูต้นทุนเชิงบริหารอย่างเดียว หรือลงบัญชี GL ด้วยวิธีอื่น</td>
+                                <td><strong>ปิด (ค่าเริ่มต้น)</strong></td>
+                                <td>บันทึกเฉพาะรายการต้นทุนงาน (<code>JobCost</code>) — <strong>ไม่สร้าง Journal</strong> จาก Job Costing</td>
+                                <td>ติดตามต้นทุนเชิงบริหารอย่างเดียว หรือลงบัญชีแยกประเภทด้วยวิธีอื่น / เอกสารขาย-ซื้อตามปกติ</td>
                             </tr>
                             <tr>
                                 <td><strong>เชื่อมโยง</strong></td>
-                                <td>เปิด</td>
-                                <td>เมื่อเบิกวัตถุดิบ บันทึกค่าแรง หรือจัดสรรค่าโสหุ้ย ระบบสร้าง Journal เพิ่มเพื่อโอนต้นทุนเข้าต้นทุนขาย (COGS) ตามงาน</td>
+                                <td>ต้องเปิดเอง</td>
+                                <td>เมื่อเบิกวัตถุดิบ บันทึกค่าแรง หรือจัดสรรค่าโสหุ้ย ระบบ<strong>สร้าง Journal อัตโนมัติ</strong> เพื่อโอนต้นทุนเข้าต้นทุนขาย (COGS) ตามงาน</td>
                                 <td>ต้องการให้ต้นทุนงานสะท้อนในบัญชีแยกประเภทควบคู่กับรายงาน Job Costing</td>
                             </tr>
                         </tbody>
                     </table>
                 </div>
                 <div class="notice">
-                    <strong>หมายเหตุ:</strong> เอกสารขาย ซื้อ และเงินเดือนที่ผูกกับงาน ยังคงลงบัญชีตามปกติของเอกสารนั้น ๆ อยู่แล้ว การเชื่อมโยง GL ของ Job Costing เป็นรายการเพิ่มเติมสำหรับการบันทึกต้นทุนที่เกิดจากการเบิกวัตถุดิบ บันทึกชั่วโมงแรงงาน และจัดสรรค่าโสหุ้ย
+                    <strong>หมายเหตุสำคัญ:</strong>
+                    <ul>
+                        <li>เอกสารขาย ซื้อ และเงินเดือนที่ผูกกับงาน ยังคงลงบัญชีตามปกติของเอกสารนั้น ๆ อยู่แล้ว (ไม่เกี่ยวกับสวิตช์นี้)</li>
+                        <li>สวิตช์ Job Costing ควบคุมเฉพาะ Journal ที่เกิดจาก <strong>เบิกวัตถุดิบ / บันทึกชั่วโมงแรงงาน / จัดสรรค่าโสหุ้ย</strong></li>
+                        <li>ถ้ายังไม่ได้เปิดสวิตช์ รายงานกำไรต่องานยังใช้ได้ แต่คอลัมน์สถานะ GL ของต้นทุนงานจะว่าง (ยังไม่มี Journal จาก Job Costing)</li>
+                        <li>เปิดสวิตช์เฉพาะเมื่อผังบัญชี COGS / สต็อก / ค่าแรง พร้อม และต้องการ post อัตโนมัติจริง ๆ</li>
+                    </ul>
                 </div>
 
                 <h3>บัญชีที่ระบบใช้เมื่อเปิดเชื่อมโยง GL</h3>
@@ -668,18 +724,18 @@
 
                 <h3>ขั้นตอนการใช้งาน Job Costing</h3>
                 <ol>
-                    <li><strong>ตั้งค่าโหมด GL</strong> ที่เมนูตั้งค่าบริษัท ตามนโยบายบัญชีของกิจการ</li>
+                    <li><strong>ตรวจโหมด GL</strong> ที่เมนูตั้งค่าบริษัท — ค่าเริ่มต้นคือ <strong>ปิด (ไม่ post)</strong> เปิดเฉพาะเมื่อต้องการ Journal อัตโนมัติ</li>
                     <li><strong>สร้างค่าโสหุ้ย</strong> ที่เมนูค่าโสหุ้ย กำหนดรหัส ชื่อ ฐานจัดสรร (ค่าแรงตรง / วัตถุดิบตรง / แบ่งเท่า ๆ กัน) และเลือกบัญชีค่าใช้จ่ายที่จะดึงยอดจากบัญชี</li>
                     <li><strong>สร้างใบสั่งงาน</strong> ระบุลูกค้า รายละเอียดงาน จำนวน วันที่ และมอบหมายพนักงานพร้อมชั่วโมงแผน/อัตราค่าแรง</li>
                     <li><strong>บันทึกต้นทุน</strong> ในหน้ารายละเอียดงาน:
                         <ul>
-                            <li>เบิกวัตถุดิบ — ลดสต็อกและบันทึกต้นทุนวัตถุดิบ</li>
-                            <li>บันทึกชั่วโมงทำงาน — คำนวณจากอัตราค่าแรงของพนักงานในงาน</li>
+                            <li>เบิกวัตถุดิบ — ลดสต็อกและบันทึกต้นทุนวัตถุดิบ (สร้าง Journal เฉพาะเมื่อเปิดเชื่อมโยง GL)</li>
+                            <li>บันทึกชั่วโมงทำงาน — คำนวณจากอัตราค่าแรงของพนักงานในงาน (สร้าง Journal เฉพาะเมื่อเปิดเชื่อมโยง GL)</li>
                             <li>บันทึกต้นทุนอื่น ๆ — ด้วยตนเองเมื่อจำเป็น</li>
                         </ul>
                     </li>
-                    <li><strong>เชื่อมเอกสารธุรกิจ (ถ้ามี):</strong> ใบซื้อ ใบขาย และการจ่ายเงินเดือน สามารถเลือกใบสั่งงานได้ — ระบบจะบันทึกต้นทุน/รายได้เข้างานนั้น</li>
-                    <li><strong>จัดสรรค่าโสหุ้ยรายเดือน</strong> ที่เมนูจัดสรรค่าโสหุ้ย เลือกค่าโสหุ้ย งวดเดือน/ปี ดูตัวอย่าง แล้วกดจัดสรร — ระบบจะลงบัญชี GL ตามการตั้งค่า</li>
+                    <li><strong>เชื่อมเอกสารธุรกิจ (ถ้ามี):</strong> ใบซื้อ ใบขาย และการจ่ายเงินเดือนสามารถเลือกใบสั่งงานได้ — ระบบจะบันทึกต้นทุน/รายได้เข้างานนั้น และลงบัญชีตามเอกสารนั้นตามปกติ</li>
+                    <li><strong>จัดสรรค่าโสหุ้ยรายเดือน</strong> ที่เมนูจัดสรรค่าโสหุ้ย เลือกค่าโสหุ้ย งวดเดือน/ปี ดูตัวอย่าง แล้วกดจัดสรร — ระบบลงบัญชี GL <strong>เฉพาะเมื่อเปิดสวิตช์เชื่อมโยง</strong></li>
                     <li><strong>ดูรายงาน</strong> ที่เมนู <strong>รายงานและการวิเคราะห์ → กำไรต่องาน</strong> เลือกรูปแบบและช่วงวันที่</li>
                 </ol>
 
@@ -716,6 +772,7 @@
                 <p>ถ้าไม่ระบุช่วงวันที่ ระบบจะใช้ช่วงปีงบประมาณที่เลือกอยู่เป็นค่าเริ่มต้น</p>
 
                 <h3>ตัวอย่างรายการบัญชีเมื่อเปิดเชื่อมโยง GL</h3>
+                <p>ตัวอย่างด้านล่างเกิด<strong>เฉพาะเมื่อเปิดสวิตช์เชื่อมโยง GL</strong> แล้วเท่านั้น หากยังเป็นค่าเริ่มต้น (ปิด) จะไม่มี Journal เหล่านี้ — มีเฉพาะบันทึกต้นทุนในใบสั่งงาน</p>
                 <p><strong>7.7.1 เบิกวัตถุดิบให้งาน ต้นทุน 5,000 บาท</strong></p>
                 <div class="table-wrap">
                     <table>
@@ -775,8 +832,34 @@
                     <li>การจัดสรรค่าโสหุ้ยทำได้ครั้งเดียวต่อค่าโสหุ้ยในแต่ละเดือน/ปี — ตรวจงวดก่อนกดจัดสรร</li>
                     <li>พนักงานต้องถูกมอบหมายในใบสั่งงานก่อนบันทึกชั่วโมงทำงาน</li>
                     <li>การเบิกวัตถุดิบจะลดสต็อกทันที — ตรวจจำนวนคงเหลือก่อนเบิก</li>
+                    <li><strong>ค่าเริ่มต้นไม่ post GL</strong> — อย่าคาดหวังว่าจะมี Journal จาก Job Costing จนกว่าจะเปิดสวิตช์ในตั้งค่าบริษัท</li>
                     <li>ถ้าเปิดเชื่อมโยง GL ควรตรวจ Journal ที่สร้างจาก Job Costing ในเมนูบันทึกรายการเป็นประจำ</li>
                     <li>รายได้ในรายงานมาจากใบแจ้งหนี้ที่ผูกกับงาน — หากยังไม่ผูก Invoice กำไรในรายงานอาจแสดงติดลบจนกว่าจะบันทึกรายได้</li>
+                </ul>
+            </section>
+
+            <section id="audit-log">
+                <h2>Audit Trail และ Log Book</h2>
+                <p>ระบบแยกบันทึก 2 ระดับ เพื่อควบคุมภายในและรองรับการตรวจสอบภาษี/บัญชี</p>
+
+                <h3>Audit Trail (กรมสรรพากร)</h3>
+                <p>เมนู: <strong>ตั้งค่า / การเงิน → Audit Trail</strong> (<code>/{tenant}/audit-trail/</code>)</p>
+                <ul>
+                    <li>เก็บประวัติการ <strong>สร้าง / แก้ไข / กลับรายการ</strong> ของเอกสารที่มีผลต่อภาษีและบัญชีแยกประเภท เช่น ใบกำกับ ใบซื้อ เครดิต/เดบิตโน้ต Journal ที่เกี่ยวข้อง</li>
+                    <li>บันทึกผู้ทำรายการ เวลา ประเภทการกระทำ ขอบเขตภาษี/บัญชี เลขที่เอกสาร และเหตุผลเมื่อมีการปรับแก้</li>
+                    <li><strong>ไม่สามารถแก้ไขหรือลบแถวประวัติได้</strong> (immutable) ตามแนวทางเก็บหลักฐานการตรวจสอบ</li>
+                    <li>ใช้กรองตามประเภทการทำรายการ ขอบเขตภาษี/บัญชี และคำค้นหาเลขที่เอกสาร/ผู้ใช้/เหตุผล</li>
+                </ul>
+                <div class="notice">
+                    เมื่อมีการกลับรายการหรือปรับเอกสารภาษี ระบบมัก<strong>บังคับให้ระบุเหตุผล</strong> และบันทึกลง Audit Trail — ควรกรอกเหตุผลให้ชัดเจนเพื่อใช้ตอนถูกตรวจสอบ
+                </div>
+
+                <h3>Log Book (สมุดบันทึกกิจกรรม)</h3>
+                <p>เมนู: <strong>ตั้งค่า → Log Book</strong> (<code>/{tenant}/activity-log/</code>) — เห็นได้โดย <strong>ผู้ดูแล Tenant</strong></p>
+                <ul>
+                    <li>บันทึกกิจกรรมระดับองค์กร เช่น เพิ่ม/จัดการผู้ใช้ เปลี่ยนแปลงผังบัญชี ต่ออายุแพ็กเกจ และการแก้ไขเอกสารสำคัญ</li>
+                    <li>ใช้กรองตามหมวด และค้นหาจากสรุป / อ้างอิง / ผู้ใช้</li>
+                    <li>เหมาะกับการติดตาม “ใครทำอะไรในระบบ” แบบทั่วไป ส่วนรายการภาษี/GL ที่เข้มงวดดูที่ Audit Trail</li>
                 </ul>
             </section>
 
@@ -940,7 +1023,7 @@
                             <tr><td>ลงบัญชีด้วยตัวเอง</td><td>รายการปรับปรุง รายการเฉพาะกิจ รายการปิดงวด หรือรายการที่ไม่มีเอกสารขาย/ซื้อในระบบ</td><td>ควบคุมบัญชีและคำอธิบายได้ละเอียด</td><td>ผู้ใช้ต้องเลือกบัญชีเองและตรวจยอดสมดุลเอง</td></tr>
                             <tr><td>ลงบัญชีอัตโนมัติ</td><td>Invoice, Purchase, Receipt, Payment, Payroll, ค่าไฟฟ้า และเอกสารธุรกิจที่ระบบรองรับ</td><td>เชื่อมเอกสาร สถานะ และ Journal ลดการป้อนซ้ำ — เลือกบัญชีจาก dropdown ก่อนบันทึกได้</td><td>ต้องตั้งค่า master data และผังบัญชีให้ครบ เพื่อให้ dropdown มีตัวเลือกและค่าเริ่มต้นถูกต้อง</td></tr>
                             <tr><td>ใช้ AI ลงบัญชี</td><td>รายการที่ผู้ใช้ต้องการคำแนะนำ หรือต้องการให้ช่วยร่างเดบิตเครดิต</td><td>ช่วยอธิบายเหตุผลและเสนอ account code ได้รวดเร็ว</td><td>ต้องตรวจสอบก่อนบันทึกจริง เพราะ AI อาจเลือกบัญชีไม่ตรงนโยบายบริษัท</td></tr>
-                            <tr><td>Job Costing (เชื่อมโยง GL)</td><td>เบิกวัตถุดิบให้งาน บันทึกค่าแรงตรง และจัดสรรค่าโสหุ้ย เมื่อเปิดตั้งค่าในเมนูตั้งค่าบริษัท</td><td>โอนต้นทุนเข้า COGS ตามงานอัตโนมัติ สอดคล้องรายงานต้นทุนการผลิต</td><td>ต้องเปิดสวิตช์เชื่อมโยง GL และมีบัญชี COGS/สต็อก/ค่าแรงพร้อมใช้งาน</td></tr>
+                            <tr><td>Job Costing (เชื่อมโยง GL)</td><td>เบิกวัตถุดิบให้งาน บันทึกค่าแรงตรง และจัดสรรค่าโสหุ้ย <strong>เฉพาะเมื่อเปิดสวิตช์ในตั้งค่าบริษัท</strong> (ค่าเริ่มต้นปิด = ไม่ post)</td><td>โอนต้นทุนเข้า COGS ตามงานอัตโนมัติ สอดคล้องรายงานต้นทุนการผลิต</td><td>ต้องเปิดสวิตช์เชื่อมโยง GL และมีบัญชี COGS/สต็อก/ค่าแรงพร้อมใช้งาน</td></tr>
                         </tbody>
                     </table>
                 </div>
@@ -970,7 +1053,9 @@
                             <tr><td>กำไรต่องาน</td><td><code>/job-cost-report/</code></td><td>รายงาน Job Costing</td></tr>
                             <tr><td>ศูนย์การเงินและภาษี</td><td><code>/finance/</code></td><td>ส่งออก RD Prep (VAT + หัก ณ ที่จ่าย) และลิงก์รายงานการเงิน</td></tr>
                             <tr><td>รายงานภาษีซื้อ-ขาย</td><td><code>/reports/tax/</code></td><td>ภ.พ.30 รายเดือน · ดาวน์โหลดไฟล์ RD Prep VAT</td></tr>
-                            <tr><td>จัดการภาษีหัก ณ ที่จ่าย</td><td><code>/reports/wht/</code></td><td>ภ.ง.ด.1/3/53 · ดาวน์โหลดไฟล์ RD Prep หัก ณ ที่จ่าย</td></tr>
+                            <tr><td>จัดการภาษีหัก ณ ที่จ่าย</td><td><code>/reports/wht/</code></td><td>ภ.ง.ด.1/1ก/2/3/53/54 · ดาวน์โหลดไฟล์ RD Prep หัก ณ ที่จ่าย</td></tr>
+                            <tr><td>Audit Trail</td><td><code>/audit-trail/</code></td><td>ประวัติเอกสารภาษี/บัญชี (ลบไม่ได้)</td></tr>
+                            <tr><td>Log Book</td><td><code>/activity-log/</code></td><td>สมุดบันทึกกิจกรรม Tenant (ผู้ดูแล)</td></tr>
                             <tr><td>คู่มือการใช้งาน</td><td><code>/manual-accounting.html</code></td><td>เปิดคู่มือ HTML ฉบับนี้</td></tr>
                         </tbody>
                     </table>
@@ -1145,7 +1230,8 @@
                     <li>กด <strong>ดาวน์โหลด RD Prep</strong> → เลือก <code>vat_summary_rd_prep.txt</code> หรือ ZIP ภ.พ.30</li>
                 </ol>
 
-                <h4>ไฟล์ภาษีหัก ณ ที่จ่าย (ภ.ง.ด.1 / ภ.ง.ด.3 / ภ.ง.ด.53)</h4>
+                <h4 id="pnd-forms">ไฟล์ภาษีหัก ณ ที่จ่าย (ภ.ง.ด.1 / 1ก / 2 / 3 / 53 / 54)</h4>
+                <p>ระบบรองรับแบบฟอร์มหัก ณ ที่จ่ายครบชุดสำหรับ RD Prep ดังนี้:</p>
                 <div class="table-wrap">
                     <table>
                         <thead>
@@ -1153,23 +1239,45 @@
                                 <th>ไฟล์</th>
                                 <th>แบบ</th>
                                 <th>แหล่งข้อมูลในระบบ</th>
+                                <th>วิธีให้มีรายการ</th>
                             </tr>
                         </thead>
                         <tbody>
                             <tr>
                                 <td><code>pnd1_rd_prep.txt</code></td>
-                                <td>ภ.ง.ด.1 — เงินเดือน ม.40(1)</td>
+                                <td>ภ.ง.ด.1 — เงินเดือน ม.40(1) <strong>รายเดือน</strong></td>
                                 <td>รายการ <strong>ค่าจ้าง</strong> ที่มี <code>withholding_tax &gt; 0</code> ในงวดเดือนที่เลือก</td>
+                                <td>คิดเงินเดือนในเมนูค่าจ้างของเดือนนั้น</td>
+                            </tr>
+                            <tr>
+                                <td><code>pnd1k_rd_prep.txt</code></td>
+                                <td>ภ.ง.ด.1ก — สรุปเงินเดือน <strong>ทั้งปีปฏิทิน</strong></td>
+                                <td>รายการค่าจ้างที่มีภาษีหักของปีเดียวกับเดือนที่เลือก (ทุกเดือนในปีนั้น)</td>
+                                <td>ใช้ตอนยื่นสรุปประจำปี — ไม่ต้องเลือกแบบพิเศษตอนออกใบรับรอง</td>
+                            </tr>
+                            <tr>
+                                <td><code>pnd2_rd_prep.txt</code></td>
+                                <td>ภ.ง.ด.2</td>
+                                <td>หนังสือรับรองหัก ณ ที่จ่าย ประเภท <strong>ภ.ง.ด.2</strong></td>
+                                <td>เมื่อสร้างหนังสือรับรอง ให้เลือกแบบฟอร์มเป็น ภ.ง.ด.2</td>
                             </tr>
                             <tr>
                                 <td><code>pnd3_rd_prep.txt</code></td>
                                 <td>ภ.ง.ด.3 — บุคคลธรรมดา</td>
-                                <td>หนังสือรับรองหัก ณ ที่จ่าย ประเภท <strong>ภงด.3</strong> (จากรับชำระหรือซื้อ)</td>
+                                <td>หนังสือรับรองหัก ณ ที่จ่าย ประเภท <strong>ภ.ง.ด.3</strong> (จากรับชำระหรือซื้อ)</td>
+                                <td>เลือกแบบ ภ.ง.ด.3 ตอนออกใบรับรอง</td>
                             </tr>
                             <tr>
                                 <td><code>pnd53_rd_prep.txt</code></td>
                                 <td>ภ.ง.ด.53 — นิติบุคคล</td>
-                                <td>หนังสือรับรองหัก ณ ที่จ่าย ประเภท <strong>ภงด.53</strong></td>
+                                <td>หนังสือรับรองหัก ณ ที่จ่าย ประเภท <strong>ภ.ง.ด.53</strong></td>
+                                <td>เลือกแบบ ภ.ง.ด.53 ตอนออกใบรับรอง</td>
+                            </tr>
+                            <tr>
+                                <td><code>pnd54_rd_prep.txt</code></td>
+                                <td>ภ.ง.ด.54 — ผู้ไม่มีถิ่นที่อยู่ในราชอาณาจักร</td>
+                                <td>หนังสือรับรองหัก ณ ที่จ่าย ประเภท <strong>ภ.ง.ด.54</strong></td>
+                                <td>เลือกแบบ ภ.ง.ด.54 ตอนออกใบรับรอง</td>
                             </tr>
                         </tbody>
                     </table>
@@ -1179,23 +1287,23 @@
                 <p><strong>เงื่อนไขการหักภาษีในไฟล์:</strong> <code>1</code> = หัก ณ ที่จ่าย · <code>2</code> = ออกให้ตลอดไป · <code>3</code> = ออกให้ครั้งเดียว</p>
                 <p><strong>ขั้นตอน:</strong></p>
                 <ol>
-                    <li>สร้างหนังสือรับรองหัก ณ ที่จ่ายจาก <strong>ประวัติการขาย</strong> (รับชำระ) หรือ <strong>รายการซื้อ</strong> เมื่อมีการหักภาษี</li>
-                    <li>คิดเงินเดือนในเมนู <strong>ค่าจ้าง</strong> เพื่อให้มีรายการ ภ.ง.ด.1</li>
-                    <li>เปิด <strong>จัดการภาษีหัก ณ ที่จ่าย</strong> เลือกเดือน ตรวจรายการในแท็บ ภ.ง.ด.1 / 3 / 53</li>
-                    <li>ดาวน์โหลดไฟล์แยกหรือ ZIP หัก ณ ที่จ่าย</li>
+                    <li>สร้างหนังสือรับรองหัก ณ ที่จ่ายจาก <strong>ประวัติการขาย</strong> (รับชำระ) หรือ <strong>รายการซื้อ</strong> เมื่อมีการหักภาษี — <strong>เลือกแบบฟอร์มให้ถูก</strong> (2 / 3 / 53 / 54)</li>
+                    <li>คิดเงินเดือนในเมนู <strong>ค่าจ้าง</strong> เพื่อให้มีรายการ ภ.ง.ด.1 (และสะสมไป ภ.ง.ด.1ก ทั้งปี)</li>
+                    <li>เปิด <strong>จัดการภาษีหัก ณ ที่จ่าย</strong> เลือกเดือน ตรวจรายการในแท็บ ภ.ง.ด.1 / 1ก / 2 / 3 / 53 / 54</li>
+                    <li>ดาวน์โหลดไฟล์แยก หรือ ZIP หัก ณ ที่จ่าย / ZIP รวม VAT+WHT</li>
                 </ol>
 
                 <h4>ดาวน์โหลด ZIP รวมทุกแบบ</h4>
                 <p>จาก <strong>ศูนย์การเงินและภาษี</strong> กด <strong>ดาวน์โหลด ZIP (VAT + หัก ณ ที่จ่าย)</strong> จะได้โครงสร้าง:</p>
                 <ul>
                     <li><code>vat/</code> — ไฟล์ ภ.พ.30 ทั้งหมด</li>
-                    <li><code>wht/</code> — ไฟล์ ภ.ง.ด.1, ภ.ง.ด.3, ภ.ง.ด.53</li>
+                    <li><code>wht/</code> — ไฟล์ ภ.ง.ด.1, 1ก, 2, 3, 53, 54</li>
                     <li><code>README.txt</code> — คำแนะนำการนำเข้า</li>
                 </ul>
 
                 <h4>การตั้งค่าในโปรแกรม RD Prep</h4>
                 <ol>
-                    <li>เปิด RD Prep → เลือกแบบที่ต้องการยื่น (ภ.พ.30 / ภ.ง.ด.1 / 3 / 53)</li>
+                    <li>เปิด RD Prep → เลือกแบบที่ต้องการยื่น (ภ.พ.30 / ภ.ง.ด.1 / 1ก / 2 / 3 / 53 / 54)</li>
                     <li>เลือกเมนูนำเข้าข้อมูลจากไฟล์</li>
                     <li>ตั้ง <strong>ตัวคั่นฟิลด์</strong> = <code>|</code></li>
                     <li>เปิดใช้ <strong>บรรทัดแรกเป็นชื่อคอลัมน์</strong></li>
@@ -1224,16 +1332,29 @@
                 <ul>
                     <li>ก่อนบันทึก Journal ทุกครั้ง ต้องตรวจว่ายอดเดบิตรวมเท่ากับเครดิตรวม</li>
                     <li>ควรกำหนดรหัสเอกสารให้ไม่ซ้ำกันในแต่ละ Tenant เช่น INV, PUR, REC และ PAY</li>
-                    <li>ไม่ควรลบเอกสารที่มีผลต่อบัญชีหลังส่งรายงานภาษีแล้ว ให้ใช้เครดิต/เดบิตโน้ตหรือรายการปรับปรุงแทน</li>
+                    <li>ไม่ควรลบเอกสารที่มีผลต่อบัญชีหลังส่งรายงานภาษีแล้ว ให้ใช้เครดิต/เดบิตโน้ตหรือรายการปรับปรุงแทน และตรวจประวัติใน <strong>Audit Trail</strong></li>
                     <li>ตรวจอัตรา VAT, social security rate และ social security max ในตั้งค่าบริษัทก่อนคำนวณเอกสาร</li>
+                    <li>Job Costing ค่าเริ่มต้น<strong>ไม่ post เข้าบัญชีอัตโนมัติ</strong> — เปิดสวิตช์เชื่อมโยง GL เฉพาะเมื่อต้องการและผังบัญชีพร้อม</li>
                     <li>สำรองฐานข้อมูล PostgreSQL เป็นประจำ โดยเฉพาะก่อน migrate หรือ import ข้อมูลจำนวนมาก</li>
                     <li>สิทธิ์ superuser ควรใช้เฉพาะงานดูแลระบบ เช่น upload/download document และตั้งค่า AI</li>
                 </ul>
             </section>
 
             <section id="standard-accounts">
-                <h2>11. ผังบัญชีมาตรฐานจาก standard_thai_account.csv</h2>
-                <p>ตารางนี้ฝังข้อมูลจากไฟล์ <code>e:\AI\manual_accounting\standard_thai_account.csv</code> เพื่อใช้เป็นคู่มืออ้างอิงในการตั้งค่าผังบัญชีหรือนำเข้า Account master ในระบบ</p>
+                <h2>11. ผังบัญชีมาตรฐานไทย (พร้อมบัญชีคุม)</h2>
+                <p>ตารางนี้มาจากไฟล์ใหม่ <code>media/chart_of_accounts/standard_thai_account.xlsx</code>
+                (และ <code>standard_thai_account.csv</code>) สำหรับใช้เป็นผังอ้างอิงมาตรฐานไทย อัปโหลดเข้าแอป / Qdrant
+                และเป็น fallback ของ AI เมื่อค้นหาบัญชี</p>
+                <div class="notice">
+                    <strong>โครงสร้างบัญชีคุม:</strong>
+                    กลุ่มหลัก <code>10/20/30/40/50/60</code> → บัญชีคุมกลาง
+                    <code>11/12, 21/22, 31, 41/42, 51, 61-64</code> → บัญชีลงรายการรหัส 4 หลัก
+                    และมีรหัส <code>x000</code> เช่น <code>1000, 1100, 1200, 2000, 2100, 4000, 6000</code>
+                    เป็นบัญชีคุมสำรองให้ระบบ/AI อ้างอิง โดยไม่ทับรหัส leaf ของมาตรฐานไทย
+                </div>
+                <p>รวม <strong>129</strong> บัญชี
+                (บัญชีคุม <strong>29</strong> · ลงรายการได้ <strong>100</strong>)
+                — สร้างซ้ำได้ด้วย <code>python scripts/build_standard_thai_coa_with_controls.py</code></p>
                 <div class="table-wrap">
                     <table>
                         <thead>
@@ -1245,109 +1366,139 @@
                                 <th>parent</th>
                                 <th class="right">opening_balance</th>
                                 <th>is_active</th>
+                                <th>role</th>
                             </tr>
                         </thead>
                         <tbody>
-                            <tr><td>1101</td><td>เงินสด</td><td>asset</td><td>debit</td><td>11</td><td class="right">0</td><td>TRUE</td></tr>
-                            <tr><td>1102</td><td>เงินฝากธนาคาร-ออมทรัพย์</td><td>asset</td><td>debit</td><td>11</td><td class="right">0</td><td>TRUE</td></tr>
-                            <tr><td>1103</td><td>เงินฝากธนาคาร-กระแสรายวัน</td><td>asset</td><td>debit</td><td>11</td><td class="right">0</td><td>TRUE</td></tr>
-                            <tr><td>1104</td><td>เงินฝากประจำ</td><td>asset</td><td>debit</td><td>11</td><td class="right">0</td><td>TRUE</td></tr>
-                            <tr><td>1105</td><td>เงินเบิกเกินบัญชีธนาคาร</td><td>asset</td><td>credit</td><td>11</td><td class="right">0</td><td>TRUE</td></tr>
-                            <tr><td>1110</td><td>ลูกหนี้การค้า</td><td>asset</td><td>debit</td><td>11</td><td class="right">0</td><td>TRUE</td></tr>
-                            <tr><td>1111</td><td>ค่าเผื่อหนี้สงสัยจะสูญ</td><td>asset</td><td>credit</td><td>11</td><td class="right">0</td><td>TRUE</td></tr>
-                            <tr><td>1112</td><td>ตั๋วเงินรับ</td><td>asset</td><td>debit</td><td>11</td><td class="right">0</td><td>TRUE</td></tr>
-                            <tr><td>1113</td><td>ลูกหนี้อื่น</td><td>asset</td><td>debit</td><td>11</td><td class="right">0</td><td>TRUE</td></tr>
-                            <tr><td>1120</td><td>สินค้าคงเหลือ</td><td>asset</td><td>debit</td><td>11</td><td class="right">0</td><td>TRUE</td></tr>
-                            <tr><td>1121</td><td>วัตถุดิบ</td><td>asset</td><td>debit</td><td>11</td><td class="right">0</td><td>TRUE</td></tr>
-                            <tr><td>1122</td><td>งานระหว่างทำ</td><td>asset</td><td>debit</td><td>11</td><td class="right">0</td><td>TRUE</td></tr>
-                            <tr><td>1123</td><td>สินค้าสำเร็จรูป</td><td>asset</td><td>debit</td><td>11</td><td class="right">0</td><td>TRUE</td></tr>
-                            <tr><td>1124</td><td>วัสดุสิ้นเปลือง</td><td>asset</td><td>debit</td><td>11</td><td class="right">0</td><td>TRUE</td></tr>
-                            <tr><td>1130</td><td>เงินทดรองจ่าย</td><td>asset</td><td>debit</td><td>11</td><td class="right">0</td><td>TRUE</td></tr>
-                            <tr><td>1131</td><td>รายได้ค้างรับ</td><td>asset</td><td>debit</td><td>11</td><td class="right">0</td><td>TRUE</td></tr>
-                            <tr><td>1132</td><td>ค่าใช้จ่ายจ่ายล่วงหน้า</td><td>asset</td><td>debit</td><td>11</td><td class="right">0</td><td>TRUE</td></tr>
-                            <tr><td>1133</td><td>ภาษีมูลค่าเพิ่มซื้อ (VAT Input)</td><td>asset</td><td>debit</td><td>11</td><td class="right">0</td><td>TRUE</td></tr>
-                            <tr><td>1134</td><td>ภาษีหัก ณ ที่จ่ายถูกหัก</td><td>asset</td><td>debit</td><td>11</td><td class="right">0</td><td>TRUE</td></tr>
-                            <tr><td>1201</td><td>ที่ดิน</td><td>asset</td><td>debit</td><td>12</td><td class="right">0</td><td>TRUE</td></tr>
-                            <tr><td>1202</td><td>อาคาร</td><td>asset</td><td>debit</td><td>12</td><td class="right">0</td><td>TRUE</td></tr>
-                            <tr><td>1203</td><td>ค่าเสื่อมราคาสะสม-อาคาร</td><td>asset</td><td>credit</td><td>12</td><td class="right">0</td><td>TRUE</td></tr>
-                            <tr><td>1204</td><td>เครื่องจักรและอุปกรณ์</td><td>asset</td><td>debit</td><td>12</td><td class="right">0</td><td>TRUE</td></tr>
-                            <tr><td>1205</td><td>ค่าเสื่อมราคาสะสม-เครื่องจักร</td><td>asset</td><td>credit</td><td>12</td><td class="right">0</td><td>TRUE</td></tr>
-                            <tr><td>1206</td><td>ยานพาหนะ</td><td>asset</td><td>debit</td><td>12</td><td class="right">0</td><td>TRUE</td></tr>
-                            <tr><td>1207</td><td>ค่าเสื่อมราคาสะสม-ยานพาหนะ</td><td>asset</td><td>credit</td><td>12</td><td class="right">0</td><td>TRUE</td></tr>
-                            <tr><td>1208</td><td>เฟอร์นิเจอร์และอุปกรณ์สำนักงาน</td><td>asset</td><td>debit</td><td>12</td><td class="right">0</td><td>TRUE</td></tr>
-                            <tr><td>1209</td><td>ค่าเสื่อมราคาสะสม-เฟอร์นิเจอร์</td><td>asset</td><td>credit</td><td>12</td><td class="right">0</td><td>TRUE</td></tr>
-                            <tr><td>1210</td><td>คอมพิวเตอร์และอุปกรณ์ IT</td><td>asset</td><td>debit</td><td>12</td><td class="right">0</td><td>TRUE</td></tr>
-                            <tr><td>1211</td><td>ค่าเสื่อมราคาสะสม-คอมพิวเตอร์</td><td>asset</td><td>credit</td><td>12</td><td class="right">0</td><td>TRUE</td></tr>
-                            <tr><td>1220</td><td>สินทรัพย์ไม่มีตัวตน</td><td>asset</td><td>debit</td><td>12</td><td class="right">0</td><td>TRUE</td></tr>
-                            <tr><td>1221</td><td>ค่าตัดจำหน่ายสะสม-สินทรัพย์ไม่มีตัวตน</td><td>asset</td><td>credit</td><td>12</td><td class="right">0</td><td>TRUE</td></tr>
-                            <tr><td>1230</td><td>เงินลงทุนระยะยาว</td><td>asset</td><td>debit</td><td>12</td><td class="right">0</td><td>TRUE</td></tr>
-                            <tr><td>1240</td><td>เงินมัดจำและเงินประกัน</td><td>asset</td><td>debit</td><td>12</td><td class="right">0</td><td>TRUE</td></tr>
-                            <tr><td>2101</td><td>เจ้าหนี้การค้า</td><td>liability</td><td>credit</td><td>21</td><td class="right">0</td><td>TRUE</td></tr>
-                            <tr><td>2102</td><td>ตั๋วเงินจ่าย</td><td>liability</td><td>credit</td><td>21</td><td class="right">0</td><td>TRUE</td></tr>
-                            <tr><td>2103</td><td>เจ้าหนี้อื่น</td><td>liability</td><td>credit</td><td>21</td><td class="right">0</td><td>TRUE</td></tr>
-                            <tr><td>2104</td><td>เงินกู้ยืมระยะสั้น</td><td>liability</td><td>credit</td><td>21</td><td class="right">0</td><td>TRUE</td></tr>
-                            <tr><td>2105</td><td>ส่วนของเงินกู้ระยะยาวที่ถึงกำหนดชำระภายใน 1 ปี</td><td>liability</td><td>credit</td><td>21</td><td class="right">0</td><td>TRUE</td></tr>
-                            <tr><td>2110</td><td>ค่าใช้จ่ายค้างจ่าย</td><td>liability</td><td>credit</td><td>21</td><td class="right">0</td><td>TRUE</td></tr>
-                            <tr><td>2111</td><td>เงินเดือนค้างจ่าย</td><td>liability</td><td>credit</td><td>21</td><td class="right">0</td><td>TRUE</td></tr>
-                            <tr><td>2112</td><td>ดอกเบี้ยค้างจ่าย</td><td>liability</td><td>credit</td><td>21</td><td class="right">0</td><td>TRUE</td></tr>
-                            <tr><td>2113</td><td>รายได้รับล่วงหน้า</td><td>liability</td><td>credit</td><td>21</td><td class="right">0</td><td>TRUE</td></tr>
-                            <tr><td>2120</td><td>ภาษีมูลค่าเพิ่มขาย (VAT Output)</td><td>liability</td><td>credit</td><td>21</td><td class="right">0</td><td>TRUE</td></tr>
-                            <tr><td>2121</td><td>ภาษีหัก ณ ที่จ่ายนำส่ง</td><td>liability</td><td>credit</td><td>21</td><td class="right">0</td><td>TRUE</td></tr>
-                            <tr><td>2122</td><td>ภาษีเงินได้นิติบุคคลค้างจ่าย</td><td>liability</td><td>credit</td><td>21</td><td class="right">0</td><td>TRUE</td></tr>
-                            <tr><td>2123</td><td>ประกันสังคมค้างจ่าย</td><td>liability</td><td>credit</td><td>21</td><td class="right">0</td><td>TRUE</td></tr>
-                            <tr><td>2201</td><td>เงินกู้ยืมระยะยาว</td><td>liability</td><td>credit</td><td>22</td><td class="right">0</td><td>TRUE</td></tr>
-                            <tr><td>2202</td><td>หุ้นกู้</td><td>liability</td><td>credit</td><td>22</td><td class="right">0</td><td>TRUE</td></tr>
-                            <tr><td>2203</td><td>ภาระผูกพันผลประโยชน์พนักงาน</td><td>liability</td><td>credit</td><td>22</td><td class="right">0</td><td>TRUE</td></tr>
-                            <tr><td>2204</td><td>เงินประกันผลงาน</td><td>liability</td><td>credit</td><td>22</td><td class="right">0</td><td>TRUE</td></tr>
-                            <tr><td>3101</td><td>ทุนจดทะเบียน</td><td>equity</td><td>credit</td><td>31</td><td class="right">0</td><td>TRUE</td></tr>
-                            <tr><td>3102</td><td>ทุนที่ออกและชำระแล้ว</td><td>equity</td><td>credit</td><td>31</td><td class="right">0</td><td>TRUE</td></tr>
-                            <tr><td>3103</td><td>ส่วนเกินมูลค่าหุ้น</td><td>equity</td><td>credit</td><td>31</td><td class="right">0</td><td>TRUE</td></tr>
-                            <tr><td>3110</td><td>กำไรสะสม</td><td>equity</td><td>credit</td><td>31</td><td class="right">0</td><td>TRUE</td></tr>
-                            <tr><td>3111</td><td>กำไร(ขาดทุน)สะสม-ยกมา</td><td>equity</td><td>credit</td><td>31</td><td class="right">0</td><td>TRUE</td></tr>
-                            <tr><td>3112</td><td>กำไร(ขาดทุน)สุทธิประจำปี</td><td>equity</td><td>credit</td><td>31</td><td class="right">0</td><td>TRUE</td></tr>
-                            <tr><td>3120</td><td>สำรองตามกฎหมาย</td><td>equity</td><td>credit</td><td>31</td><td class="right">0</td><td>TRUE</td></tr>
-                            <tr><td>3130</td><td>เงินถอน (สำหรับห้างฯ)</td><td>equity</td><td>credit</td><td>31</td><td class="right">0</td><td>TRUE</td></tr>
-                            <tr><td>4101</td><td>รายได้จากการขายสินค้า</td><td>revenue</td><td>credit</td><td>41</td><td class="right">0</td><td>TRUE</td></tr>
-                            <tr><td>4102</td><td>รายได้จากการให้บริการ</td><td>revenue</td><td>credit</td><td>41</td><td class="right">0</td><td>TRUE</td></tr>
-                            <tr><td>4103</td><td>รายได้จากสัญญา</td><td>revenue</td><td>credit</td><td>41</td><td class="right">0</td><td>TRUE</td></tr>
-                            <tr><td>4110</td><td>ส่วนลดการค้าให้ลูกค้า (Dr)</td><td>revenue</td><td>debit</td><td>41</td><td class="right">0</td><td>TRUE</td></tr>
-                            <tr><td>4111</td><td>สินค้าที่ลูกค้าส่งคืน (Dr)</td><td>revenue</td><td>debit</td><td>41</td><td class="right">0</td><td>TRUE</td></tr>
-                            <tr><td>4201</td><td>ดอกเบี้ยรับ</td><td>revenue</td><td>credit</td><td>42</td><td class="right">0</td><td>TRUE</td></tr>
-                            <tr><td>4202</td><td>เงินปันผลรับ</td><td>revenue</td><td>credit</td><td>42</td><td class="right">0</td><td>TRUE</td></tr>
-                            <tr><td>4203</td><td>กำไรจากการจำหน่ายสินทรัพย์</td><td>revenue</td><td>credit</td><td>42</td><td class="right">0</td><td>TRUE</td></tr>
-                            <tr><td>4204</td><td>รายได้อื่น</td><td>revenue</td><td>credit</td><td>42</td><td class="right">0</td><td>TRUE</td></tr>
-                            <tr><td>5101</td><td>ต้นทุนสินค้าขาย</td><td>cogs</td><td>debit</td><td>51</td><td class="right">0</td><td>TRUE</td></tr>
-                            <tr><td>5102</td><td>ต้นทุนวัตถุดิบ</td><td>cogs</td><td>debit</td><td>51</td><td class="right">0</td><td>TRUE</td></tr>
-                            <tr><td>5103</td><td>ค่าแรงทางตรง</td><td>cogs</td><td>debit</td><td>51</td><td class="right">0</td><td>TRUE</td></tr>
-                            <tr><td>5104</td><td>ค่าโสหุ้ยการผลิต</td><td>cogs</td><td>debit</td><td>51</td><td class="right">0</td><td>TRUE</td></tr>
-                            <tr><td>5105</td><td>ต้นทุนการให้บริการ</td><td>cogs</td><td>debit</td><td>51</td><td class="right">0</td><td>TRUE</td></tr>
-                            <tr><td>6101</td><td>เงินเดือนพนักงานขาย</td><td>expense</td><td>debit</td><td>61</td><td class="right">0</td><td>TRUE</td></tr>
-                            <tr><td>6102</td><td>ค่านายหน้า</td><td>expense</td><td>debit</td><td>61</td><td class="right">0</td><td>TRUE</td></tr>
-                            <tr><td>6103</td><td>ค่าโฆษณาและส่งเสริมการขาย</td><td>expense</td><td>debit</td><td>61</td><td class="right">0</td><td>TRUE</td></tr>
-                            <tr><td>6104</td><td>ค่าขนส่งสินค้าออก</td><td>expense</td><td>debit</td><td>61</td><td class="right">0</td><td>TRUE</td></tr>
-                            <tr><td>6105</td><td>ค่าบรรจุภัณฑ์</td><td>expense</td><td>debit</td><td>61</td><td class="right">0</td><td>TRUE</td></tr>
-                            <tr><td>6201</td><td>เงินเดือนผู้บริหารและพนักงานสำนักงาน</td><td>expense</td><td>debit</td><td>62</td><td class="right">0</td><td>TRUE</td></tr>
-                            <tr><td>6202</td><td>โบนัสและค่าตอบแทนพิเศษ</td><td>expense</td><td>debit</td><td>62</td><td class="right">0</td><td>TRUE</td></tr>
-                            <tr><td>6203</td><td>ประกันสังคม (ส่วนนายจ้าง)</td><td>expense</td><td>debit</td><td>62</td><td class="right">0</td><td>TRUE</td></tr>
-                            <tr><td>6204</td><td>กองทุนสำรองเลี้ยงชีพ (ส่วนนายจ้าง)</td><td>expense</td><td>debit</td><td>62</td><td class="right">0</td><td>TRUE</td></tr>
-                            <tr><td>6205</td><td>ค่าเช่า</td><td>expense</td><td>debit</td><td>62</td><td class="right">0</td><td>TRUE</td></tr>
-                            <tr><td>6206</td><td>ค่าสาธารณูปโภค (ไฟฟ้า น้ำ โทรศัพท์)</td><td>expense</td><td>debit</td><td>62</td><td class="right">0</td><td>TRUE</td></tr>
-                            <tr><td>6207</td><td>ค่าซ่อมแซมและบำรุงรักษา</td><td>expense</td><td>debit</td><td>62</td><td class="right">0</td><td>TRUE</td></tr>
-                            <tr><td>6208</td><td>ค่าเสื่อมราคา</td><td>expense</td><td>debit</td><td>62</td><td class="right">0</td><td>TRUE</td></tr>
-                            <tr><td>6209</td><td>ค่าตัดจำหน่าย</td><td>expense</td><td>debit</td><td>62</td><td class="right">0</td><td>TRUE</td></tr>
-                            <tr><td>6210</td><td>ค่าเบี้ยประกันภัย</td><td>expense</td><td>debit</td><td>62</td><td class="right">0</td><td>TRUE</td></tr>
-                            <tr><td>6211</td><td>ค่าวัสดุสำนักงาน</td><td>expense</td><td>debit</td><td>62</td><td class="right">0</td><td>TRUE</td></tr>
-                            <tr><td>6212</td><td>ค่าเดินทางและพาหนะ</td><td>expense</td><td>debit</td><td>62</td><td class="right">0</td><td>TRUE</td></tr>
-                            <tr><td>6213</td><td>ค่าอาหารและบันเทิง</td><td>expense</td><td>debit</td><td>62</td><td class="right">0</td><td>TRUE</td></tr>
-                            <tr><td>6214</td><td>ค่าธรรมเนียมวิชาชีพ (บัญชี/กฎหมาย)</td><td>expense</td><td>debit</td><td>62</td><td class="right">0</td><td>TRUE</td></tr>
-                            <tr><td>6215</td><td>ค่าที่ปรึกษา</td><td>expense</td><td>debit</td><td>62</td><td class="right">0</td><td>TRUE</td></tr>
-                            <tr><td>6216</td><td>หนี้สูญและหนี้สงสัยจะสูญ</td><td>expense</td><td>debit</td><td>62</td><td class="right">0</td><td>TRUE</td></tr>
-                            <tr><td>6217</td><td>ค่าใช้จ่ายอื่น</td><td>expense</td><td>debit</td><td>62</td><td class="right">0</td><td>TRUE</td></tr>
-                            <tr><td>6301</td><td>ดอกเบี้ยจ่าย</td><td>expense</td><td>debit</td><td>63</td><td class="right">0</td><td>TRUE</td></tr>
-                            <tr><td>6302</td><td>ค่าธรรมเนียมธนาคาร</td><td>expense</td><td>debit</td><td>63</td><td class="right">0</td><td>TRUE</td></tr>
-                            <tr><td>6303</td><td>ขาดทุนจากอัตราแลกเปลี่ยน</td><td>expense</td><td>debit</td><td>63</td><td class="right">0</td><td>TRUE</td></tr>
-                            <tr><td>6304</td><td>ขาดทุนจากการจำหน่ายสินทรัพย์</td><td>expense</td><td>debit</td><td>63</td><td class="right">0</td><td>TRUE</td></tr>
-                            <tr><td>6401</td><td>ภาษีเงินได้นิติบุคคล</td><td>expense</td><td>debit</td><td>64</td><td class="right">0</td><td>TRUE</td></tr>
+                            <tr><td>10</td><td>สินทรัพย์</td><td>asset</td><td>debit</td><td></td><td class="right">0</td><td>TRUE</td><td>บัญชีคุม</td></tr>
+                            <tr><td>11</td><td>สินทรัพย์หมุนเวียน</td><td>asset</td><td>debit</td><td>10</td><td class="right">0</td><td>TRUE</td><td>บัญชีคุม</td></tr>
+                            <tr><td>12</td><td>สินทรัพย์ไม่หมุนเวียน</td><td>asset</td><td>debit</td><td>10</td><td class="right">0</td><td>TRUE</td><td>บัญชีคุม</td></tr>
+                            <tr><td>20</td><td>หนี้สิน</td><td>liability</td><td>credit</td><td></td><td class="right">0</td><td>TRUE</td><td>บัญชีคุม</td></tr>
+                            <tr><td>21</td><td>หนี้สินหมุนเวียน</td><td>liability</td><td>credit</td><td>20</td><td class="right">0</td><td>TRUE</td><td>บัญชีคุม</td></tr>
+                            <tr><td>22</td><td>หนี้สินไม่หมุนเวียน</td><td>liability</td><td>credit</td><td>20</td><td class="right">0</td><td>TRUE</td><td>บัญชีคุม</td></tr>
+                            <tr><td>30</td><td>ส่วนของผู้ถือหุ้น</td><td>equity</td><td>credit</td><td></td><td class="right">0</td><td>TRUE</td><td>บัญชีคุม</td></tr>
+                            <tr><td>31</td><td>ทุนและส่วนเกิน / กำไรสะสม</td><td>equity</td><td>credit</td><td>30</td><td class="right">0</td><td>TRUE</td><td>บัญชีคุม</td></tr>
+                            <tr><td>40</td><td>รายได้</td><td>revenue</td><td>credit</td><td></td><td class="right">0</td><td>TRUE</td><td>บัญชีคุม</td></tr>
+                            <tr><td>41</td><td>รายได้จากการดำเนินงาน</td><td>revenue</td><td>credit</td><td>40</td><td class="right">0</td><td>TRUE</td><td>บัญชีคุม</td></tr>
+                            <tr><td>42</td><td>รายได้อื่น</td><td>revenue</td><td>credit</td><td>40</td><td class="right">0</td><td>TRUE</td><td>บัญชีคุม</td></tr>
+                            <tr><td>50</td><td>ต้นทุน</td><td>cogs</td><td>debit</td><td></td><td class="right">0</td><td>TRUE</td><td>บัญชีคุม</td></tr>
+                            <tr><td>51</td><td>ต้นทุนขายและบริการ</td><td>cogs</td><td>debit</td><td>50</td><td class="right">0</td><td>TRUE</td><td>บัญชีคุม</td></tr>
+                            <tr><td>60</td><td>ค่าใช้จ่าย</td><td>expense</td><td>debit</td><td></td><td class="right">0</td><td>TRUE</td><td>บัญชีคุม</td></tr>
+                            <tr><td>61</td><td>ค่าใช้จ่ายในการขาย</td><td>expense</td><td>debit</td><td>60</td><td class="right">0</td><td>TRUE</td><td>บัญชีคุม</td></tr>
+                            <tr><td>62</td><td>ค่าใช้จ่ายในการบริหาร</td><td>expense</td><td>debit</td><td>60</td><td class="right">0</td><td>TRUE</td><td>บัญชีคุม</td></tr>
+                            <tr><td>63</td><td>ค่าใช้จ่ายทางการเงิน</td><td>expense</td><td>debit</td><td>60</td><td class="right">0</td><td>TRUE</td><td>บัญชีคุม</td></tr>
+                            <tr><td>64</td><td>ภาษีเงินได้</td><td>expense</td><td>debit</td><td>60</td><td class="right">0</td><td>TRUE</td><td>บัญชีคุม</td></tr>
+                            <tr><td>1000</td><td>สินทรัพย์ (บัญชีคุม)</td><td>asset</td><td>debit</td><td></td><td class="right">0</td><td>TRUE</td><td>บัญชีคุม</td></tr>
+                            <tr><td>1100</td><td>สินทรัพย์หมุนเวียน (บัญชีคุม)</td><td>asset</td><td>debit</td><td>1000</td><td class="right">0</td><td>TRUE</td><td>บัญชีคุม</td></tr>
+                            <tr><td>1101</td><td>เงินสด</td><td>asset</td><td>debit</td><td>11</td><td class="right">0</td><td>TRUE</td><td>ลงรายการได้</td></tr>
+                            <tr><td>1102</td><td>เงินฝากธนาคาร-ออมทรัพย์</td><td>asset</td><td>debit</td><td>11</td><td class="right">0</td><td>TRUE</td><td>ลงรายการได้</td></tr>
+                            <tr><td>1103</td><td>เงินฝากธนาคาร-กระแสรายวัน</td><td>asset</td><td>debit</td><td>11</td><td class="right">0</td><td>TRUE</td><td>ลงรายการได้</td></tr>
+                            <tr><td>1104</td><td>เงินฝากประจำ</td><td>asset</td><td>debit</td><td>11</td><td class="right">0</td><td>TRUE</td><td>ลงรายการได้</td></tr>
+                            <tr><td>1105</td><td>เงินเบิกเกินบัญชีธนาคาร</td><td>asset</td><td>credit</td><td>11</td><td class="right">0</td><td>TRUE</td><td>ลงรายการได้</td></tr>
+                            <tr><td>1110</td><td>ลูกหนี้การค้า</td><td>asset</td><td>debit</td><td>11</td><td class="right">0</td><td>TRUE</td><td>ลงรายการได้</td></tr>
+                            <tr><td>1111</td><td>ค่าเผื่อหนี้สงสัยจะสูญ</td><td>asset</td><td>credit</td><td>11</td><td class="right">0</td><td>TRUE</td><td>ลงรายการได้</td></tr>
+                            <tr><td>1112</td><td>ตั๋วเงินรับ</td><td>asset</td><td>debit</td><td>11</td><td class="right">0</td><td>TRUE</td><td>ลงรายการได้</td></tr>
+                            <tr><td>1113</td><td>ลูกหนี้อื่น</td><td>asset</td><td>debit</td><td>11</td><td class="right">0</td><td>TRUE</td><td>ลงรายการได้</td></tr>
+                            <tr><td>1120</td><td>สินค้าคงเหลือ</td><td>asset</td><td>debit</td><td>11</td><td class="right">0</td><td>TRUE</td><td>ลงรายการได้</td></tr>
+                            <tr><td>1121</td><td>วัตถุดิบ</td><td>asset</td><td>debit</td><td>11</td><td class="right">0</td><td>TRUE</td><td>ลงรายการได้</td></tr>
+                            <tr><td>1122</td><td>งานระหว่างทำ</td><td>asset</td><td>debit</td><td>11</td><td class="right">0</td><td>TRUE</td><td>ลงรายการได้</td></tr>
+                            <tr><td>1123</td><td>สินค้าสำเร็จรูป</td><td>asset</td><td>debit</td><td>11</td><td class="right">0</td><td>TRUE</td><td>ลงรายการได้</td></tr>
+                            <tr><td>1124</td><td>วัสดุสิ้นเปลือง</td><td>asset</td><td>debit</td><td>11</td><td class="right">0</td><td>TRUE</td><td>ลงรายการได้</td></tr>
+                            <tr><td>1130</td><td>เงินทดรองจ่าย</td><td>asset</td><td>debit</td><td>11</td><td class="right">0</td><td>TRUE</td><td>ลงรายการได้</td></tr>
+                            <tr><td>1131</td><td>รายได้ค้างรับ</td><td>asset</td><td>debit</td><td>11</td><td class="right">0</td><td>TRUE</td><td>ลงรายการได้</td></tr>
+                            <tr><td>1132</td><td>ค่าใช้จ่ายจ่ายล่วงหน้า</td><td>asset</td><td>debit</td><td>11</td><td class="right">0</td><td>TRUE</td><td>ลงรายการได้</td></tr>
+                            <tr><td>1133</td><td>ภาษีมูลค่าเพิ่มซื้อ (VAT Input)</td><td>asset</td><td>debit</td><td>11</td><td class="right">0</td><td>TRUE</td><td>ลงรายการได้</td></tr>
+                            <tr><td>1134</td><td>ภาษีหัก ณ ที่จ่ายถูกหัก</td><td>asset</td><td>debit</td><td>11</td><td class="right">0</td><td>TRUE</td><td>ลงรายการได้</td></tr>
+                            <tr><td>1200</td><td>สินทรัพย์ไม่หมุนเวียน (บัญชีคุม)</td><td>asset</td><td>debit</td><td>1000</td><td class="right">0</td><td>TRUE</td><td>บัญชีคุม</td></tr>
+                            <tr><td>1201</td><td>ที่ดิน</td><td>asset</td><td>debit</td><td>12</td><td class="right">0</td><td>TRUE</td><td>ลงรายการได้</td></tr>
+                            <tr><td>1202</td><td>อาคาร</td><td>asset</td><td>debit</td><td>12</td><td class="right">0</td><td>TRUE</td><td>ลงรายการได้</td></tr>
+                            <tr><td>1203</td><td>ค่าเสื่อมราคาสะสม-อาคาร</td><td>asset</td><td>credit</td><td>12</td><td class="right">0</td><td>TRUE</td><td>ลงรายการได้</td></tr>
+                            <tr><td>1204</td><td>เครื่องจักรและอุปกรณ์</td><td>asset</td><td>debit</td><td>12</td><td class="right">0</td><td>TRUE</td><td>ลงรายการได้</td></tr>
+                            <tr><td>1205</td><td>ค่าเสื่อมราคาสะสม-เครื่องจักร</td><td>asset</td><td>credit</td><td>12</td><td class="right">0</td><td>TRUE</td><td>ลงรายการได้</td></tr>
+                            <tr><td>1206</td><td>ยานพาหนะ</td><td>asset</td><td>debit</td><td>12</td><td class="right">0</td><td>TRUE</td><td>ลงรายการได้</td></tr>
+                            <tr><td>1207</td><td>ค่าเสื่อมราคาสะสม-ยานพาหนะ</td><td>asset</td><td>credit</td><td>12</td><td class="right">0</td><td>TRUE</td><td>ลงรายการได้</td></tr>
+                            <tr><td>1208</td><td>เฟอร์นิเจอร์และอุปกรณ์สำนักงาน</td><td>asset</td><td>debit</td><td>12</td><td class="right">0</td><td>TRUE</td><td>ลงรายการได้</td></tr>
+                            <tr><td>1209</td><td>ค่าเสื่อมราคาสะสม-เฟอร์นิเจอร์</td><td>asset</td><td>credit</td><td>12</td><td class="right">0</td><td>TRUE</td><td>ลงรายการได้</td></tr>
+                            <tr><td>1210</td><td>คอมพิวเตอร์และอุปกรณ์ IT</td><td>asset</td><td>debit</td><td>12</td><td class="right">0</td><td>TRUE</td><td>ลงรายการได้</td></tr>
+                            <tr><td>1211</td><td>ค่าเสื่อมราคาสะสม-คอมพิวเตอร์</td><td>asset</td><td>credit</td><td>12</td><td class="right">0</td><td>TRUE</td><td>ลงรายการได้</td></tr>
+                            <tr><td>1220</td><td>สินทรัพย์ไม่มีตัวตน</td><td>asset</td><td>debit</td><td>12</td><td class="right">0</td><td>TRUE</td><td>ลงรายการได้</td></tr>
+                            <tr><td>1221</td><td>ค่าตัดจำหน่ายสะสม-สินทรัพย์ไม่มีตัวตน</td><td>asset</td><td>credit</td><td>12</td><td class="right">0</td><td>TRUE</td><td>ลงรายการได้</td></tr>
+                            <tr><td>1230</td><td>เงินลงทุนระยะยาว</td><td>asset</td><td>debit</td><td>12</td><td class="right">0</td><td>TRUE</td><td>ลงรายการได้</td></tr>
+                            <tr><td>1240</td><td>เงินมัดจำและเงินประกัน</td><td>asset</td><td>debit</td><td>12</td><td class="right">0</td><td>TRUE</td><td>ลงรายการได้</td></tr>
+                            <tr><td>2000</td><td>หนี้สิน (บัญชีคุม)</td><td>liability</td><td>credit</td><td></td><td class="right">0</td><td>TRUE</td><td>บัญชีคุม</td></tr>
+                            <tr><td>2100</td><td>หนี้สินหมุนเวียน (บัญชีคุม)</td><td>liability</td><td>credit</td><td>2000</td><td class="right">0</td><td>TRUE</td><td>บัญชีคุม</td></tr>
+                            <tr><td>2101</td><td>เจ้าหนี้การค้า</td><td>liability</td><td>credit</td><td>21</td><td class="right">0</td><td>TRUE</td><td>ลงรายการได้</td></tr>
+                            <tr><td>2102</td><td>ตั๋วเงินจ่าย</td><td>liability</td><td>credit</td><td>21</td><td class="right">0</td><td>TRUE</td><td>ลงรายการได้</td></tr>
+                            <tr><td>2103</td><td>เจ้าหนี้อื่น</td><td>liability</td><td>credit</td><td>21</td><td class="right">0</td><td>TRUE</td><td>ลงรายการได้</td></tr>
+                            <tr><td>2104</td><td>เงินกู้ยืมระยะสั้น</td><td>liability</td><td>credit</td><td>21</td><td class="right">0</td><td>TRUE</td><td>ลงรายการได้</td></tr>
+                            <tr><td>2105</td><td>ส่วนของเงินกู้ระยะยาวที่ถึงกำหนดชำระภายใน 1 ปี</td><td>liability</td><td>credit</td><td>21</td><td class="right">0</td><td>TRUE</td><td>ลงรายการได้</td></tr>
+                            <tr><td>2110</td><td>ค่าใช้จ่ายค้างจ่าย</td><td>liability</td><td>credit</td><td>21</td><td class="right">0</td><td>TRUE</td><td>ลงรายการได้</td></tr>
+                            <tr><td>2111</td><td>เงินเดือนค้างจ่าย</td><td>liability</td><td>credit</td><td>21</td><td class="right">0</td><td>TRUE</td><td>ลงรายการได้</td></tr>
+                            <tr><td>2112</td><td>ดอกเบี้ยค้างจ่าย</td><td>liability</td><td>credit</td><td>21</td><td class="right">0</td><td>TRUE</td><td>ลงรายการได้</td></tr>
+                            <tr><td>2113</td><td>รายได้รับล่วงหน้า</td><td>liability</td><td>credit</td><td>21</td><td class="right">0</td><td>TRUE</td><td>ลงรายการได้</td></tr>
+                            <tr><td>2120</td><td>ภาษีมูลค่าเพิ่มขาย (VAT Output)</td><td>liability</td><td>credit</td><td>21</td><td class="right">0</td><td>TRUE</td><td>ลงรายการได้</td></tr>
+                            <tr><td>2121</td><td>ภาษีหัก ณ ที่จ่ายนำส่ง</td><td>liability</td><td>credit</td><td>21</td><td class="right">0</td><td>TRUE</td><td>ลงรายการได้</td></tr>
+                            <tr><td>2122</td><td>ภาษีเงินได้นิติบุคคลค้างจ่าย</td><td>liability</td><td>credit</td><td>21</td><td class="right">0</td><td>TRUE</td><td>ลงรายการได้</td></tr>
+                            <tr><td>2123</td><td>ประกันสังคมค้างจ่าย</td><td>liability</td><td>credit</td><td>21</td><td class="right">0</td><td>TRUE</td><td>ลงรายการได้</td></tr>
+                            <tr><td>2200</td><td>หนี้สินไม่หมุนเวียน (บัญชีคุม)</td><td>liability</td><td>credit</td><td>2000</td><td class="right">0</td><td>TRUE</td><td>บัญชีคุม</td></tr>
+                            <tr><td>2201</td><td>เงินกู้ยืมระยะยาว</td><td>liability</td><td>credit</td><td>22</td><td class="right">0</td><td>TRUE</td><td>ลงรายการได้</td></tr>
+                            <tr><td>2202</td><td>หุ้นกู้</td><td>liability</td><td>credit</td><td>22</td><td class="right">0</td><td>TRUE</td><td>ลงรายการได้</td></tr>
+                            <tr><td>2203</td><td>ภาระผูกพันผลประโยชน์พนักงาน</td><td>liability</td><td>credit</td><td>22</td><td class="right">0</td><td>TRUE</td><td>ลงรายการได้</td></tr>
+                            <tr><td>2204</td><td>เงินประกันผลงาน</td><td>liability</td><td>credit</td><td>22</td><td class="right">0</td><td>TRUE</td><td>ลงรายการได้</td></tr>
+                            <tr><td>3000</td><td>ส่วนของผู้ถือหุ้น (บัญชีคุม)</td><td>equity</td><td>credit</td><td></td><td class="right">0</td><td>TRUE</td><td>บัญชีคุม</td></tr>
+                            <tr><td>3101</td><td>ทุนจดทะเบียน</td><td>equity</td><td>credit</td><td>31</td><td class="right">0</td><td>TRUE</td><td>ลงรายการได้</td></tr>
+                            <tr><td>3102</td><td>ทุนที่ออกและชำระแล้ว</td><td>equity</td><td>credit</td><td>31</td><td class="right">0</td><td>TRUE</td><td>ลงรายการได้</td></tr>
+                            <tr><td>3103</td><td>ส่วนเกินมูลค่าหุ้น</td><td>equity</td><td>credit</td><td>31</td><td class="right">0</td><td>TRUE</td><td>ลงรายการได้</td></tr>
+                            <tr><td>3110</td><td>กำไรสะสม</td><td>equity</td><td>credit</td><td>31</td><td class="right">0</td><td>TRUE</td><td>ลงรายการได้</td></tr>
+                            <tr><td>3111</td><td>กำไร(ขาดทุน)สะสม-ยกมา</td><td>equity</td><td>credit</td><td>31</td><td class="right">0</td><td>TRUE</td><td>ลงรายการได้</td></tr>
+                            <tr><td>3112</td><td>กำไร(ขาดทุน)สุทธิประจำปี</td><td>equity</td><td>credit</td><td>31</td><td class="right">0</td><td>TRUE</td><td>ลงรายการได้</td></tr>
+                            <tr><td>3120</td><td>สำรองตามกฎหมาย</td><td>equity</td><td>credit</td><td>31</td><td class="right">0</td><td>TRUE</td><td>ลงรายการได้</td></tr>
+                            <tr><td>3130</td><td>เงินถอน (สำหรับห้างฯ)</td><td>equity</td><td>credit</td><td>31</td><td class="right">0</td><td>TRUE</td><td>ลงรายการได้</td></tr>
+                            <tr><td>4000</td><td>รายได้ (บัญชีคุม)</td><td>revenue</td><td>credit</td><td></td><td class="right">0</td><td>TRUE</td><td>บัญชีคุม</td></tr>
+                            <tr><td>4100</td><td>รายได้จากการดำเนินงาน (บัญชีคุม)</td><td>revenue</td><td>credit</td><td>4000</td><td class="right">0</td><td>TRUE</td><td>บัญชีคุม</td></tr>
+                            <tr><td>4101</td><td>รายได้จากการขายสินค้า</td><td>revenue</td><td>credit</td><td>41</td><td class="right">0</td><td>TRUE</td><td>ลงรายการได้</td></tr>
+                            <tr><td>4102</td><td>รายได้จากการให้บริการ</td><td>revenue</td><td>credit</td><td>41</td><td class="right">0</td><td>TRUE</td><td>ลงรายการได้</td></tr>
+                            <tr><td>4103</td><td>รายได้จากสัญญา</td><td>revenue</td><td>credit</td><td>41</td><td class="right">0</td><td>TRUE</td><td>ลงรายการได้</td></tr>
+                            <tr><td>4110</td><td>ส่วนลดการค้าให้ลูกค้า (Dr)</td><td>revenue</td><td>debit</td><td>41</td><td class="right">0</td><td>TRUE</td><td>ลงรายการได้</td></tr>
+                            <tr><td>4111</td><td>สินค้าที่ลูกค้าส่งคืน (Dr)</td><td>revenue</td><td>debit</td><td>41</td><td class="right">0</td><td>TRUE</td><td>ลงรายการได้</td></tr>
+                            <tr><td>4201</td><td>ดอกเบี้ยรับ</td><td>revenue</td><td>credit</td><td>42</td><td class="right">0</td><td>TRUE</td><td>ลงรายการได้</td></tr>
+                            <tr><td>4202</td><td>เงินปันผลรับ</td><td>revenue</td><td>credit</td><td>42</td><td class="right">0</td><td>TRUE</td><td>ลงรายการได้</td></tr>
+                            <tr><td>4203</td><td>กำไรจากการจำหน่ายสินทรัพย์</td><td>revenue</td><td>credit</td><td>42</td><td class="right">0</td><td>TRUE</td><td>ลงรายการได้</td></tr>
+                            <tr><td>4204</td><td>รายได้อื่น</td><td>revenue</td><td>credit</td><td>42</td><td class="right">0</td><td>TRUE</td><td>ลงรายการได้</td></tr>
+                            <tr><td>5000</td><td>ต้นทุน (บัญชีคุม)</td><td>cogs</td><td>debit</td><td></td><td class="right">0</td><td>TRUE</td><td>บัญชีคุม</td></tr>
+                            <tr><td>5101</td><td>ต้นทุนสินค้าขาย</td><td>cogs</td><td>debit</td><td>51</td><td class="right">0</td><td>TRUE</td><td>ลงรายการได้</td></tr>
+                            <tr><td>5102</td><td>ต้นทุนวัตถุดิบ</td><td>cogs</td><td>debit</td><td>51</td><td class="right">0</td><td>TRUE</td><td>ลงรายการได้</td></tr>
+                            <tr><td>5103</td><td>ค่าแรงทางตรง</td><td>cogs</td><td>debit</td><td>51</td><td class="right">0</td><td>TRUE</td><td>ลงรายการได้</td></tr>
+                            <tr><td>5104</td><td>ค่าโสหุ้ยการผลิต</td><td>cogs</td><td>debit</td><td>51</td><td class="right">0</td><td>TRUE</td><td>ลงรายการได้</td></tr>
+                            <tr><td>5105</td><td>ต้นทุนการให้บริการ</td><td>cogs</td><td>debit</td><td>51</td><td class="right">0</td><td>TRUE</td><td>ลงรายการได้</td></tr>
+                            <tr><td>6000</td><td>ค่าใช้จ่าย (บัญชีคุม)</td><td>expense</td><td>debit</td><td></td><td class="right">0</td><td>TRUE</td><td>บัญชีคุม</td></tr>
+                            <tr><td>6101</td><td>เงินเดือนพนักงานขาย</td><td>expense</td><td>debit</td><td>61</td><td class="right">0</td><td>TRUE</td><td>ลงรายการได้</td></tr>
+                            <tr><td>6102</td><td>ค่านายหน้า</td><td>expense</td><td>debit</td><td>61</td><td class="right">0</td><td>TRUE</td><td>ลงรายการได้</td></tr>
+                            <tr><td>6103</td><td>ค่าโฆษณาและส่งเสริมการขาย</td><td>expense</td><td>debit</td><td>61</td><td class="right">0</td><td>TRUE</td><td>ลงรายการได้</td></tr>
+                            <tr><td>6104</td><td>ค่าขนส่งสินค้าออก</td><td>expense</td><td>debit</td><td>61</td><td class="right">0</td><td>TRUE</td><td>ลงรายการได้</td></tr>
+                            <tr><td>6105</td><td>ค่าบรรจุภัณฑ์</td><td>expense</td><td>debit</td><td>61</td><td class="right">0</td><td>TRUE</td><td>ลงรายการได้</td></tr>
+                            <tr><td>6201</td><td>เงินเดือนผู้บริหารและพนักงานสำนักงาน</td><td>expense</td><td>debit</td><td>62</td><td class="right">0</td><td>TRUE</td><td>ลงรายการได้</td></tr>
+                            <tr><td>6202</td><td>โบนัสและค่าตอบแทนพิเศษ</td><td>expense</td><td>debit</td><td>62</td><td class="right">0</td><td>TRUE</td><td>ลงรายการได้</td></tr>
+                            <tr><td>6203</td><td>ประกันสังคม (ส่วนนายจ้าง)</td><td>expense</td><td>debit</td><td>62</td><td class="right">0</td><td>TRUE</td><td>ลงรายการได้</td></tr>
+                            <tr><td>6204</td><td>กองทุนสำรองเลี้ยงชีพ (ส่วนนายจ้าง)</td><td>expense</td><td>debit</td><td>62</td><td class="right">0</td><td>TRUE</td><td>ลงรายการได้</td></tr>
+                            <tr><td>6205</td><td>ค่าเช่า</td><td>expense</td><td>debit</td><td>62</td><td class="right">0</td><td>TRUE</td><td>ลงรายการได้</td></tr>
+                            <tr><td>6206</td><td>ค่าสาธารณูปโภค (ไฟฟ้า น้ำ โทรศัพท์)</td><td>expense</td><td>debit</td><td>62</td><td class="right">0</td><td>TRUE</td><td>ลงรายการได้</td></tr>
+                            <tr><td>6207</td><td>ค่าซ่อมแซมและบำรุงรักษา</td><td>expense</td><td>debit</td><td>62</td><td class="right">0</td><td>TRUE</td><td>ลงรายการได้</td></tr>
+                            <tr><td>6208</td><td>ค่าเสื่อมราคา</td><td>expense</td><td>debit</td><td>62</td><td class="right">0</td><td>TRUE</td><td>ลงรายการได้</td></tr>
+                            <tr><td>6209</td><td>ค่าตัดจำหน่าย</td><td>expense</td><td>debit</td><td>62</td><td class="right">0</td><td>TRUE</td><td>ลงรายการได้</td></tr>
+                            <tr><td>6210</td><td>ค่าเบี้ยประกันภัย</td><td>expense</td><td>debit</td><td>62</td><td class="right">0</td><td>TRUE</td><td>ลงรายการได้</td></tr>
+                            <tr><td>6211</td><td>ค่าวัสดุสำนักงาน</td><td>expense</td><td>debit</td><td>62</td><td class="right">0</td><td>TRUE</td><td>ลงรายการได้</td></tr>
+                            <tr><td>6212</td><td>ค่าเดินทางและพาหนะ</td><td>expense</td><td>debit</td><td>62</td><td class="right">0</td><td>TRUE</td><td>ลงรายการได้</td></tr>
+                            <tr><td>6213</td><td>ค่าอาหารและบันเทิง</td><td>expense</td><td>debit</td><td>62</td><td class="right">0</td><td>TRUE</td><td>ลงรายการได้</td></tr>
+                            <tr><td>6214</td><td>ค่าธรรมเนียมวิชาชีพ (บัญชี/กฎหมาย)</td><td>expense</td><td>debit</td><td>62</td><td class="right">0</td><td>TRUE</td><td>ลงรายการได้</td></tr>
+                            <tr><td>6215</td><td>ค่าที่ปรึกษา</td><td>expense</td><td>debit</td><td>62</td><td class="right">0</td><td>TRUE</td><td>ลงรายการได้</td></tr>
+                            <tr><td>6216</td><td>หนี้สูญและหนี้สงสัยจะสูญ</td><td>expense</td><td>debit</td><td>62</td><td class="right">0</td><td>TRUE</td><td>ลงรายการได้</td></tr>
+                            <tr><td>6217</td><td>ค่าใช้จ่ายอื่น</td><td>expense</td><td>debit</td><td>62</td><td class="right">0</td><td>TRUE</td><td>ลงรายการได้</td></tr>
+                            <tr><td>6301</td><td>ดอกเบี้ยจ่าย</td><td>expense</td><td>debit</td><td>63</td><td class="right">0</td><td>TRUE</td><td>ลงรายการได้</td></tr>
+                            <tr><td>6302</td><td>ค่าธรรมเนียมธนาคาร</td><td>expense</td><td>debit</td><td>63</td><td class="right">0</td><td>TRUE</td><td>ลงรายการได้</td></tr>
+                            <tr><td>6303</td><td>ขาดทุนจากอัตราแลกเปลี่ยน</td><td>expense</td><td>debit</td><td>63</td><td class="right">0</td><td>TRUE</td><td>ลงรายการได้</td></tr>
+                            <tr><td>6304</td><td>ขาดทุนจากการจำหน่ายสินทรัพย์</td><td>expense</td><td>debit</td><td>63</td><td class="right">0</td><td>TRUE</td><td>ลงรายการได้</td></tr>
+                            <tr><td>6401</td><td>ภาษีเงินได้นิติบุคคล</td><td>expense</td><td>debit</td><td>64</td><td class="right">0</td><td>TRUE</td><td>ลงรายการได้</td></tr>
                         </tbody>
                     </table>
                 </div>

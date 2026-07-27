@@ -166,18 +166,25 @@
 <!-- ===== Create Quotation Modal ===== -->
 <div class="modal fade" id="createQuotModal" tabindex="-1" aria-hidden="true">
     <div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable">
-        <div class="modal-content">
+        {# form เป็น modal-content เพื่อให้ modal-dialog-scrollable เลื่อนได้ #}
+        <form method="post" class="modal-content" id="quotForm">
+            {% csrf_token %}
+            <input type="hidden" name="action" value="create_quotation">
             <div class="modal-header bg-primary text-white">
                 <h5 class="modal-title fw-bold">📄 สร้างใบเสนอราคา</h5>
                 <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
             </div>
-            <form method="post" id="quotForm">
-                {% csrf_token %}
-                <input type="hidden" name="action" value="create_quotation">
-                <div class="modal-body px-4">
+            <div class="modal-body px-4">
                     <!-- Header fields -->
                     <div class="row g-3 mb-3">
-                        <div class="col-md-4">
+                        {% if quotation_numbering_mode == 'manual' %}
+                        <div class="col-md-3">
+                            <label class="form-label fw-semibold">เลขที่ใบเสนอราคา <span class="text-danger">*</span></label>
+                            <input type="text" name="quot_no" class="form-control" required maxlength="30" placeholder="เช่น QT-2026-001">
+                            <div class="form-text">โหมดกำหนดเอง — กรอกเลขที่เอกสารเอง</div>
+                        </div>
+                        {% endif %}
+                        <div class="col-md-{% if quotation_numbering_mode == 'manual' %}3{% else %}4{% endif %}">
                             <label class="form-label fw-semibold">ลูกค้า <span class="text-danger">*</span></label>
                             <select name="customer_id" class="form-select" required>
                                 <option value="">-- เลือกลูกค้า --</option>
@@ -194,9 +201,15 @@
                             <label class="form-label fw-semibold">ใช้ได้ถึง</label>
                             <input type="date" name="valid_until" class="form-control">
                         </div>
-                        <div class="col-md-2">
-                            <label class="form-label fw-semibold">ส่วนลดรวม</label>
-                            <input type="number" step="0.01" name="discount" id="qDiscount" class="form-control" value="0">
+                        <div class="col-md-3">
+                            <label class="form-label fw-semibold">ส่วนลด</label>
+                            <div class="input-group">
+                                <input type="number" step="0.01" min="0" name="discount" id="qDiscount" class="form-control" value="0">
+                                <select name="discount_type" id="qDiscountType" class="form-select" style="max-width:5.5rem;">
+                                    <option value="amount" selected>บาท</option>
+                                    <option value="percent">%</option>
+                                </select>
+                            </div>
                         </div>
                         <div class="col-md-2 d-flex align-items-end gap-3 pb-1 flex-wrap">
                             <div class="form-check">
@@ -209,42 +222,81 @@
                             </div>
                             <input type="hidden" name="vat_type" id="qVatType" value="exclusive">
                         </div>
-                        <div class="col-12">
+                        <div class="col-md-4">
+                            <label class="form-label fw-semibold">ชื่อโครงการ</label>
+                            <input type="text" name="project_name" class="form-control" placeholder="ชื่อโครงการ (ถ้ามี)">
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label fw-semibold">หมายเลขอ้างอิง</label>
+                            <input type="text" name="reference_doc" class="form-control" placeholder="เอกสาร/เลขอ้างอิง">
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label fw-semibold">พนักงานขาย</label>
+                            <select name="salesperson_id" class="form-select">
+                                <option value="">-- เลือกพนักงานขาย --</option>
+                                {% for e in employees %}
+                                <option value="{{ e.id }}">{{ e.emp_no }} — {{ e.name }}</option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label fw-semibold">เงื่อนไขชำระเงิน</label>
+                            <textarea name="payment_terms" class="form-control" rows="3" list="paymentTermsSuggestions" placeholder="เช่น เงินสด, เครดิต 30 วัน&#10;กด Enter เพื่อขึ้นบรรทัดใหม่"></textarea>
+                            <div class="form-text">พิมพ์ได้ยาว และกด Enter เพื่อขึ้นบรรทัดใหม่</div>
+                        </div>
+                        <div class="col-md-6">
                             <label class="form-label fw-semibold">หมายเหตุ</label>
                             <input type="text" name="note" class="form-control" placeholder="หมายเหตุ (ถ้ามี)">
                         </div>
+                        <datalist id="paymentTermsSuggestions">
+                            <option value="เงินสด"></option>
+                            <option value="โอนเงิน"></option>
+                            <option value="เครดิต 7 วัน"></option>
+                            <option value="เครดิต 15 วัน"></option>
+                            <option value="เครดิต 30 วัน"></option>
+                            <option value="เครดิต 45 วัน"></option>
+                            <option value="เครดิต 60 วัน"></option>
+                            <option value="มัดจำ 50% / ส่วนที่เหลือเมื่อส่งมอบ"></option>
+                        </datalist>
                     </div>
 
                     <!-- Items table -->
                     <div class="d-flex justify-content-between align-items-center mb-2">
-                        <h6 class="fw-bold mb-0">รายการสินค้า/บริการ</h6>
+                        <div>
+                            <h6 class="fw-bold mb-0">รายการสินค้า/บริการ</h6>
+                            <div class="form-text">เลือก <strong>-- ไม่ผูกสต็อค --</strong> แล้วพิมพ์รายละเอียดเองได้ (ไม่ตัดสต็อค) · ถ้าไม่ใส่ราคา ตอนพิมพ์จะไม่แสดงจำนวนเงิน/บาท</div>
+                        </div>
                         <button type="button" class="btn btn-sm btn-outline-primary" id="qAddRow">+ เพิ่มรายการ</button>
                     </div>
                     <div class="table-responsive">
                         <table class="table table-bordered align-middle" id="qItemsTable">
                             <thead class="table-light">
                                 <tr>
-                                    <th style="width:220px;">สินค้า</th>
+                                    <th style="width:70px;">หัวข้อ</th>
+                                    <th style="width:170px;">สินค้าในคลัง <span class="text-muted fw-normal">(ไม่บังคับ)</span></th>
                                     <th>รายละเอียด</th>
-                                    <th style="width:90px;" class="text-end">จำนวน</th>
-                                    <th style="width:130px;" class="text-end">ราคา/หน่วย</th>
-                                    <th style="width:130px;" class="text-end">รวม</th>
+                                    <th style="width:80px;" class="text-end">จำนวน</th>
+                                    <th style="width:80px;">หน่วย</th>
+                                    <th style="width:110px;" class="text-end">ราคา/หน่วย</th>
+                                    <th style="width:110px;" class="text-end">รวม</th>
                                     <th style="width:50px;"></th>
                                 </tr>
                             </thead>
                             <tbody id="qItemsBody">
                                 {% for _ in line_count %}
                                 <tr class="q-item-row">
+                                    <td><input type="text" name="line_no" class="form-control form-control-sm q-line-no" placeholder="1"></td>
                                     <td>
                                         <select name="product_id" class="form-select form-select-sm q-product-select">
-                                            <option value="">-- เลือกสินค้า --</option>
+                                            <option value="">-- ไม่ผูกสต็อค --</option>
                                             {% for p in products %}
-                                            <option value="{{ p.id }}" data-price="{{ p.price }}">{{ p.code }} — {{ p.name }}</option>
+                                            <option value="{{ p.id }}" data-price="{{ p.price }}" data-unit="{{ p.unit }}" data-name="{{ p.name }}">{{ p.code }} — {{ p.name }}</option>
                                             {% endfor %}
                                         </select>
                                     </td>
-                                    <td><input type="text" name="item_description" class="form-control form-control-sm q-desc"></td>
+                                    <td><input type="text" name="item_description" class="form-control form-control-sm q-desc" placeholder="ระบุรายการเองได้"></td>
                                     <td><input type="number" step="0.01" min="0" name="qty" class="form-control form-control-sm text-end q-qty" value="1"></td>
+                                    <td><input type="text" name="unit" class="form-control form-control-sm q-unit" placeholder="เช่น งาน, ชุด" list="quotUnitSuggestions"></td>
                                     <td><input type="number" step="0.01" min="0" name="unit_price" class="form-control form-control-sm text-end q-price" value="0.00"></td>
                                     <td class="text-end fw-semibold q-row-total">0.00</td>
                                     <td class="text-center"><button type="button" class="btn btn-sm btn-outline-danger q-remove-row">✕</button></td>
@@ -252,6 +304,17 @@
                                 {% endfor %}
                             </tbody>
                         </table>
+                        <datalist id="quotUnitSuggestions">
+                            <option value="งาน"></option>
+                            <option value="ชิ้น"></option>
+                            <option value="ชุด"></option>
+                            <option value="วัน"></option>
+                            <option value="เดือน"></option>
+                            <option value="ชั่วโมง"></option>
+                            <option value="ครั้ง"></option>
+                            <option value="เมตร"></option>
+                            <option value="กก."></option>
+                        </datalist>
                     </div>
 
                     <!-- Totals -->
@@ -269,13 +332,12 @@
                             </table>
                         </div>
                     </div>
-                </div>
-                <div class="modal-footer bg-light">
-                    <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">ยกเลิก</button>
-                    <button type="submit" class="btn btn-primary px-4">💾 บันทึกใบเสนอราคา</button>
-                </div>
-            </form>
-        </div>
+            </div>
+            <div class="modal-footer bg-light">
+                <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">ยกเลิก</button>
+                <button type="submit" class="btn btn-primary px-4">💾 บันทึกใบเสนอราคา</button>
+            </div>
+        </form>
     </div>
 </div>
 {% endblock %}
@@ -315,7 +377,7 @@ document.getElementById('deleteQuotModal').addEventListener('show.bs.modal', fun
 });
 
 // ---- Quotation form calculator ----
-const productOptions = `{% for p in products %}<option value="{{ p.id }}" data-price="{{ p.price }}">{{ p.code }} — {{ p.name }}</option>{% endfor %}`;
+const productOptions = `{% for p in products %}<option value="{{ p.id }}" data-price="{{ p.price }}" data-unit="{{ p.unit }}" data-name="{{ p.name }}">{{ p.code }} — {{ p.name }}</option>{% endfor %}`;
 
 function qRowTotal(row) {
     const qty = parseFloat(row.querySelector('.q-qty').value) || 0;
@@ -331,7 +393,11 @@ function qRecalc() {
         row.querySelector('.q-row-total').textContent = t.toFixed(2);
     });
 
-    const discount   = parseFloat(document.getElementById('qDiscount').value) || 0;
+    const discountType = document.getElementById('qDiscountType').value;
+    const discountInput = parseFloat(document.getElementById('qDiscount').value) || 0;
+    let discount = discountType === 'percent' ? (gross * discountInput / 100) : discountInput;
+    if (discount < 0) discount = 0;
+    if (discount > gross) discount = gross;
     const useVat     = document.getElementById('qUseVat').checked;
     const inclusive  = document.getElementById('qInclusiveVat').checked;
     const afterDiscount = gross - discount;
@@ -339,19 +405,16 @@ function qRecalc() {
     let subtotal, vat, total;
 
     if (useVat && inclusive) {
-        // Inclusive VAT: prices already include VAT
-        // ยอดรวม (ก่อน VAT) = ราคาเสนอ / (100+7) * 100
-        const offeredPrice = afterDiscount;          // ราคาเสนอ = ยอดสุทธิ
-        subtotal = offeredPrice / 1.07;              // ยอดรวม ก่อน VAT
-        vat      = offeredPrice - subtotal;          // VAT portion
-        total    = offeredPrice;                     // ยอดสุทธิ = ราคาเสนอ
+        const offeredPrice = afterDiscount;
+        subtotal = offeredPrice / 1.07;
+        vat      = offeredPrice - subtotal;
+        total    = offeredPrice;
 
         document.getElementById('qGrossRow').style.display = '';
         document.getElementById('qGross').textContent = offeredPrice.toFixed(2);
         document.getElementById('qSubtotalLabel').textContent = 'ยอดรวม (ก่อน VAT)';
         document.getElementById('qVatType').value = 'inclusive';
     } else if (useVat) {
-        // Exclusive VAT
         subtotal = gross;
         vat      = afterDiscount * 0.07;
         total    = afterDiscount + vat;
@@ -370,11 +433,13 @@ function qRecalc() {
     }
 
     document.getElementById('qSubtotal').textContent      = subtotal.toFixed(2);
-    document.getElementById('qDiscountDisplay').textContent = discount.toFixed(2);
+    document.getElementById('qDiscountDisplay').textContent =
+        discountType === 'percent' && discountInput
+            ? discount.toFixed(2) + ' (' + discountInput + '%)'
+            : discount.toFixed(2);
     document.getElementById('qVat').textContent            = vat.toFixed(2);
     document.getElementById('qTotal').textContent          = total.toFixed(2);
 
-    // Show/hide the inclusive checkbox only when VAT is enabled
     document.getElementById('qInclusiveWrap').style.display = useVat ? '' : 'none';
 }
 
@@ -385,9 +450,11 @@ function addQRowListeners(row) {
         const opt = this.options[this.selectedIndex];
         const priceInput = row.querySelector('.q-price');
         const descInput = row.querySelector('.q-desc');
+        const unitInput = row.querySelector('.q-unit');
         if (opt.value) {
             priceInput.value = parseFloat(opt.dataset.price || 0).toFixed(2);
-            if (!descInput.value) descInput.value = opt.textContent.split(' — ')[1] || '';
+            if (!descInput.value) descInput.value = opt.dataset.name || (opt.textContent.split(' — ')[1] || '');
+            if (!unitInput.value) unitInput.value = opt.dataset.unit || '';
         }
         qRecalc();
     });
@@ -402,10 +469,12 @@ document.querySelectorAll('#qItemsBody .q-item-row').forEach(addQRowListeners);
 document.getElementById('qAddRow').addEventListener('click', function () {
     const newRow = document.createElement('tr');
     newRow.className = 'q-item-row';
-    newRow.innerHTML = `<td><select name="product_id" class="form-select form-select-sm q-product-select">
-        <option value="">-- เลือกสินค้า --</option>${productOptions}</select></td>
-        <td><input type="text" name="item_description" class="form-control form-control-sm q-desc"></td>
+    newRow.innerHTML = `<td><input type="text" name="line_no" class="form-control form-control-sm q-line-no" placeholder="1"></td>
+        <td><select name="product_id" class="form-select form-select-sm q-product-select">
+        <option value="">-- ไม่ผูกสต็อค --</option>${productOptions}</select></td>
+        <td><input type="text" name="item_description" class="form-control form-control-sm q-desc" placeholder="ระบุรายการเองได้"></td>
         <td><input type="number" step="0.01" min="0" name="qty" class="form-control form-control-sm text-end q-qty" value="1"></td>
+        <td><input type="text" name="unit" class="form-control form-control-sm q-unit" placeholder="เช่น งาน, ชุด" list="quotUnitSuggestions"></td>
         <td><input type="number" step="0.01" min="0" name="unit_price" class="form-control form-control-sm text-end q-price" value="0.00"></td>
         <td class="text-end fw-semibold q-row-total">0.00</td>
         <td class="text-center"><button type="button" class="btn btn-sm btn-outline-danger q-remove-row">✕</button></td>`;
@@ -414,13 +483,13 @@ document.getElementById('qAddRow').addEventListener('click', function () {
     qRecalc();
 });
 document.getElementById('qDiscount').addEventListener('input', qRecalc);
+document.getElementById('qDiscountType').addEventListener('change', qRecalc);
 document.getElementById('qUseVat').addEventListener('change', function () {
     if (!this.checked) document.getElementById('qInclusiveVat').checked = false;
     qRecalc();
 });
 document.getElementById('qInclusiveVat').addEventListener('change', qRecalc);
 
-// Reset form on modal close
 document.getElementById('createQuotModal').addEventListener('hidden.bs.modal', function () {
     document.getElementById('quotForm').reset();
     qRecalc();

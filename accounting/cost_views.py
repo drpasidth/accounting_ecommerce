@@ -8,6 +8,7 @@ from django.shortcuts import get_object_or_404, render
 
 from .cost_accounting import (
     assign_job_employees,
+    attach_purchase_suppliers_to_costs,
     build_job_cost_detail_report,
     build_job_profitability_report,
     delete_job_cost,
@@ -56,10 +57,10 @@ def _purchase_amounts_for_job(purchase):
     product_subtotal = Decimal('0.00')
     service_subtotal = Decimal('0.00')
     for item in purchase.items.select_related('product'):
-        if item.product and item.product.product_type == 'service':
-            service_subtotal += item.amount
-        else:
+        if item.product and item.product.product_type == 'product':
             product_subtotal += item.amount
+        else:
+            service_subtotal += item.amount
     return product_subtotal, service_subtotal
 
 
@@ -116,7 +117,9 @@ def job_orders_view(request):
         job.save(update_fields=['status'])
         messages.success(request, f'อัปเดตสถานะ {job.job_no} แล้ว')
         return tenant_redirect(request, 'accounting:job_order_detail', job.id)
-    jobs = JobOrder.objects.filter(tenant=tenant).select_related('customer', 'product').prefetch_related('employee_assignments__employee').order_by('-start_date', '-id')
+    jobs = JobOrder.objects.filter(tenant=tenant).select_related('customer', 'product').prefetch_related(
+        'employee_assignments__employee', 'invoices', 'costs',
+    ).order_by('-start_date', '-id')
     employees = Employee.objects.filter(tenant=tenant, is_active=True).order_by('emp_no')
     employee_rate_map = {str(emp.id): str(employee_hourly_rate(emp)) for emp in employees}
     return render(request, 'accounting/job_orders.html', {
@@ -149,12 +152,12 @@ def delete_job_order_view(request, job_id):
     journal_ids = set(
         job.costs.exclude(journal__isnull=True).values_list('journal_id', flat=True)
     )
-    for move in StockMove.objects.filter(
+    moves = list(StockMove.objects.filter(
         tenant=tenant, ref_type='job_issue', ref_id=job_no,
-    ).select_related('product'):
-        move.product.qty += move.qty
-        move.product.save(update_fields=['qty'])
-    StockMove.objects.filter(tenant=tenant, ref_type='job_issue', ref_id=job_no).delete()
+    ).select_related('product', 'warehouse'))
+    from .warehouse_stock import reverse_stock_move
+    for move in moves:
+        reverse_stock_move(move)
     job.delete()
     if journal_ids:
         Journal.objects.filter(pk__in=journal_ids, tenant=tenant).delete()
@@ -268,7 +271,9 @@ def job_order_detail_view(request, job_id):
             except Exception as exc:
                 messages.error(request, str(exc))
         return tenant_redirect(request, 'accounting:job_order_detail', job.id)
-    costs = job.costs.select_related('employee').order_by('-cdate', '-id')
+    costs = attach_purchase_suppliers_to_costs(
+        tenant, job.costs.select_related('employee').order_by('-cdate', '-id'),
+    )
     employees = Employee.objects.filter(tenant=tenant, is_active=True).order_by('emp_no')
     employee_rate_map = {str(emp.id): str(employee_hourly_rate(emp)) for emp in employees}
     assignment_map = {row.employee_id: row for row in job.employee_assignments.all()}
@@ -573,7 +578,9 @@ def job_order_print_view(request, job_id):
         pk=job_id,
         tenant=tenant,
     )
-    costs = job.costs.select_related('employee').order_by('cdate', 'id')
+    costs = attach_purchase_suppliers_to_costs(
+        tenant, job.costs.select_related('employee').order_by('cdate', 'id'),
+    )
     margin_pct = (
         (job.gross_profit / job.revenue * Decimal('100')).quantize(Decimal('0.01'))
         if job.revenue > 0 else Decimal('0.00')

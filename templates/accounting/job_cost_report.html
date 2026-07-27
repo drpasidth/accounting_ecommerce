@@ -70,6 +70,7 @@
                     <th>เลขที่งาน</th>
                     <th>ประเภท</th>
                     <th>รายละเอียด</th>
+                    <th>ผู้จำหน่าย</th>
                     <th>พนักงาน</th>
                     <th class="text-end">จำนวนเงิน</th>
                     <th>อ้างอิง</th>
@@ -85,6 +86,7 @@
                     </td>
                     <td>{{ row.cost.get_cost_type_display }}</td>
                     <td>{{ row.cost.description|default:'—' }}</td>
+                    <td>{{ row.supplier_name|default:'—' }}</td>
                     <td>{{ row.cost.employee.name|default:'—' }}</td>
                     <td class="text-end fw-bold">{{ row.cost.amount|currency }}</td>
                     <td>
@@ -101,13 +103,13 @@
                     </td>
                 </tr>
             {% empty %}
-                <tr><td colspan="8" class="text-center text-muted py-4">ไม่พบรายการต้นทุนในช่วงที่เลือก</td></tr>
+                <tr><td colspan="9" class="text-center text-muted py-4">ไม่พบรายการต้นทุนในช่วงที่เลือก</td></tr>
             {% endfor %}
             </tbody>
             {% if detail_rows %}
             <tfoot class="table-light fw-bold">
                 <tr>
-                    <td colspan="5">รวม {{ detail_rows|length }} รายการ</td>
+                    <td colspan="6">รวม {{ detail_rows|length }} รายการ</td>
                     <td class="text-end">{{ detail_total|currency }}</td>
                     <td colspan="2"></td>
                 </tr>
@@ -145,7 +147,12 @@
                     <td class="text-end">{{ row.overhead|currency }}</td>
                     <td class="text-end">{{ row.other|currency }}</td>
                     <td class="text-end fw-bold">{{ row.total_cost|currency }}</td>
-                    <td class="text-end">{{ row.revenue|currency }}</td>
+                    <td class="text-end">
+                        {{ row.revenue|currency }}
+                        {% if row.revenue_is_estimated %}
+                        <div class="small text-muted">ประมาณการรายได้</div>
+                        {% endif %}
+                    </td>
                     <td class="text-end {% if row.profit >= 0 %}text-success{% else %}text-danger{% endif %}">{{ row.profit|currency }}</td>
                     <td class="text-end">{{ row.margin_pct|floatformat:2 }}%</td>
                     <td><a href="{% tenant_url 'accounting:job_order_detail' row.job.id %}" class="btn btn-sm btn-outline-primary">ดู</a></td>

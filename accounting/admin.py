@@ -7,7 +7,8 @@ from .models import (
     Account, AIChatSetting, AppVersion, Customer, CustomerDeposit, FixedAsset,
     Invoice, InvoiceItem, JobCost, JobOrder, JobOrderEmployee, Journal, JournalLine,
     OverheadPool, Package, Payment, Product, Purchase, PurchaseItem, QuickTutorial,
-    Receipt, StockMove, Supplier, Tenant, UserProfile, VendorDeposit,
+    Receipt, StockBalance, StockMove, Supplier, Tenant, UserProfile, VendorDeposit,
+    Warehouse,
 )
 from .permissions import FEATURES, FEATURE_GROUPS, invalidate_tenant_permissions
 
@@ -133,6 +134,8 @@ admin.site.register(JournalLine)
 admin.site.register(Customer)
 admin.site.register(Supplier)
 admin.site.register(Product)
+admin.site.register(Warehouse)
+admin.site.register(StockBalance)
 admin.site.register(FixedAsset)
 admin.site.register(StockMove)
 admin.site.register(Invoice)

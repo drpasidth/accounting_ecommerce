@@ -10,7 +10,7 @@
 </div>
 
 <div class="card panel p-4">
-    <form method="post">
+    <form method="post" enctype="multipart/form-data">
         {% csrf_token %}
         <div class="row g-3 mb-3">
             <div class="col-md-4">
@@ -40,15 +40,34 @@
             <label class="form-label">หมายเหตุ</label>
             <input type="text" name="note" class="form-control" value="{{ purchase.note }}">
         </div>
+        <div class="mb-3">
+            <label class="form-label fw-semibold" for="purchaseAttachment">แนบไฟล์ใบสั่งซื้อ</label>
+            {% if purchase.attachment %}
+            <div class="mb-2 d-flex flex-wrap align-items-center gap-2">
+                <a href="{{ purchase.attachment.url }}" target="_blank" rel="noopener" class="btn btn-sm btn-outline-secondary">
+                    {% if purchase.attachment_is_image %}🖼️{% elif purchase.attachment_is_pdf %}📄{% else %}📎{% endif %}
+                    {{ purchase.attachment_name|default:'เปิดไฟล์แนบ' }}
+                </a>
+                <div class="form-check mb-0">
+                    <input class="form-check-input" type="checkbox" name="clear_attachment" id="clearAttachment">
+                    <label class="form-check-label" for="clearAttachment">ลบไฟล์แนบ</label>
+                </div>
+            </div>
+            {% endif %}
+            <input type="file" name="attachment" id="purchaseAttachment" class="form-control" accept=".pdf,.jpg,.jpeg,.png,image/jpeg,image/png,application/pdf">
+            <div class="form-text">รองรับ PDF, JPG, PNG — ขนาดไม่เกิน 10 MB{% if purchase.attachment %} (อัปโหลดใหม่จะแทนที่ไฟล์เดิม){% endif %}</div>
+        </div>
 
         <!-- Items Table -->
         <table class="table table-bordered align-middle" id="itemsTable">
             <thead class="table-light">
                 <tr>
                     <th>สินค้า</th>
-                    <th style="width:120px;">จำนวน</th>
-                    <th style="width:140px;">ราคาต่อหน่วย</th>
-                    <th style="width:140px;" class="text-end">รวม</th>
+                    <th>รายละเอียด</th>
+                    <th style="width:100px;">จำนวน</th>
+                    <th style="width:110px;">หน่วย</th>
+                    <th style="width:130px;">ราคาต่อหน่วย</th>
+                    <th style="width:130px;" class="text-end">รวม</th>
                     <th style="width:50px;"></th>
                 </tr>
             </thead>
@@ -57,16 +76,25 @@
                 <tr class="item-row">
                     <td>
                         <select name="product_id" class="form-select form-select-sm product-select">
-                            <option value="">-- เลือกสินค้า --</option>
+                            <option value="">-- ไม่ผูกสต็อค --</option>
                             {% for product in products %}
-                            <option value="{{ product.id }}" data-cost="{{ product.cost }}"
+                            <option value="{{ product.id }}" data-cost="{{ product.cost }}" data-unit="{{ product.unit|default:'' }}" data-name="{{ product.name }}"
                                 {% if product.id == item.product_id %}selected{% endif %}>
                                 {{ product.code }} — {{ product.name }}
                             </option>
                             {% endfor %}
                         </select>
                     </td>
+                    <td><input type="text" name="description" class="form-control form-control-sm description-input" value="{{ item.description }}" placeholder="รายละเอียด"></td>
                     <td><input type="number" step="0.01" min="0.01" name="qty" class="form-control form-control-sm qty-input" value="{{ item.qty }}"></td>
+                    <td>
+                        <select name="unit" class="form-select form-select-sm unit-input" data-saved-unit="{{ item.unit|default:'' }}">
+                            <option value="">-- หน่วย --</option>
+                            {% for u in product_units %}
+                            <option value="{{ u.name }}" {% if item.unit == u.name %}selected{% endif %}>{{ u.name }}</option>
+                            {% endfor %}
+                        </select>
+                    </td>
                     <td><input type="number" step="0.01" min="0" name="cost" class="form-control form-control-sm cost-input" value="{{ item.cost }}"></td>
                     <td class="text-end row-total fw-bold">{{ item.amount }}</td>
                     <td class="text-center"><button type="button" class="btn btn-sm btn-outline-danger remove-row">✕</button></td>
@@ -75,22 +103,22 @@
             </tbody>
             <tfoot>
                 <tr>
-                    <td colspan="5">
+                    <td colspan="7">
                         <button type="button" class="btn btn-sm btn-outline-secondary" id="addRow">+ เพิ่มรายการ</button>
                     </td>
                 </tr>
                 <tr class="table-light">
-                    <td colspan="3" class="text-end">ยอดก่อน VAT</td>
+                    <td colspan="5" class="text-end">ยอดก่อน VAT</td>
                     <td class="text-end fw-bold" id="subtotalDisplay">{{ purchase.subtotal }}</td>
                     <td></td>
                 </tr>
                 <tr class="table-light">
-                    <td colspan="3" class="text-end">VAT 7%</td>
+                    <td colspan="5" class="text-end">VAT 7%</td>
                     <td class="text-end" id="vatDisplay">{{ purchase.vat }}</td>
                     <td></td>
                 </tr>
                 <tr class="table-success">
-                    <td colspan="3" class="text-end fw-bold">รวมทั้งสิ้น</td>
+                    <td colspan="5" class="text-end fw-bold">รวมทั้งสิ้น</td>
                     <td class="text-end fw-bold" id="totalDisplay">{{ purchase.total }}</td>
                     <td></td>
                 </tr>
@@ -106,7 +134,16 @@
 
 <script>
 (function () {
-    const productOptions = `{% for product in products %}<option value="{{ product.id }}" data-cost="{{ product.cost }}">{{ product.code }} — {{ product.name }}</option>{% endfor %}`;
+    const productOptions = `{% for product in products %}<option value="{{ product.id }}" data-cost="{{ product.cost }}" data-unit="{{ product.unit|default:'' }}" data-name="{{ product.name }}">{{ product.code }} — {{ product.name }}</option>{% endfor %}`;
+    const unitOptions = `{% for u in product_units %}<option value="{{ u.name }}">{{ u.name }}</option>{% endfor %}`;
+
+    function ensureUnitOption(selectEl, unitValue) {
+        if (!selectEl || !unitValue) return;
+        let found = false;
+        Array.from(selectEl.options).forEach(opt => { if (opt.value === unitValue) found = true; });
+        if (!found) selectEl.add(new Option(unitValue, unitValue));
+        selectEl.value = unitValue;
+    }
 
     function rowTotal(row) {
         const qty = parseFloat(row.querySelector('.qty-input').value) || 0;
@@ -131,7 +168,13 @@
     function addRowListeners(row) {
         row.querySelector('.product-select').addEventListener('change', function () {
             const opt = this.selectedOptions[0];
-            row.querySelector('.cost-input').value = opt.dataset.cost || '';
+            const descInput = row.querySelector('.description-input');
+            const unitSelect = row.querySelector('.unit-input');
+            if (opt && opt.value) {
+                row.querySelector('.cost-input').value = opt.dataset.cost || '';
+                if (descInput && !descInput.value) descInput.value = opt.dataset.name || '';
+                ensureUnitOption(unitSelect, opt.dataset.unit || '');
+            }
             recalc();
         });
         row.querySelector('.qty-input').addEventListener('input', recalc);
@@ -141,14 +184,21 @@
         });
     }
 
-    document.querySelectorAll('.item-row').forEach(addRowListeners);
+    document.querySelectorAll('.item-row').forEach(row => {
+        const unitSelect = row.querySelector('.unit-input');
+        const saved = unitSelect ? (unitSelect.getAttribute('data-saved-unit') || '') : '';
+        if (saved) ensureUnitOption(unitSelect, saved);
+        addRowListeners(row);
+    });
     recalc();
 
     document.getElementById('addRow').addEventListener('click', function () {
         const newRow = document.createElement('tr');
         newRow.className = 'item-row';
-        newRow.innerHTML = `<td><select name="product_id" class="form-select form-select-sm product-select"><option value="">-- เลือกสินค้า --</option>${productOptions}</select></td>
+        newRow.innerHTML = `<td><select name="product_id" class="form-select form-select-sm product-select"><option value="">-- ไม่ผูกสต็อค --</option>${productOptions}</select></td>
+            <td><input type="text" name="description" class="form-control form-control-sm description-input" placeholder="รายละเอียด"></td>
             <td><input type="number" step="0.01" min="0.01" name="qty" class="form-control form-control-sm qty-input" value="1"></td>
+            <td><select name="unit" class="form-select form-select-sm unit-input"><option value="">-- หน่วย --</option>${unitOptions}</select></td>
             <td><input type="number" step="0.01" min="0" name="cost" class="form-control form-control-sm cost-input" value="0.00"></td>
             <td class="text-end row-total fw-bold">0.00</td>
             <td class="text-center"><button type="button" class="btn btn-sm btn-outline-danger remove-row">✕</button></td>`;
