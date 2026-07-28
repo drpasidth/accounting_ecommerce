@@ -1684,12 +1684,13 @@ def export_wht_certificate_pdf(certificate, template_path=None):
     text_at(*layout['certificate_no'], certificate.certificate_no or '', size=9)
     text_at(*layout['payer_name'], _clip_text(certificate.payer_name, 55), size=9)
     if certificate.payer_address:
-        text_at(*layout['payer_address'], _clip_text(certificate.payer_address, 70), size=8)
+        # Keep address on one line; allow at least 100 characters.
+        text_at(*layout['payer_address'], _clip_text(certificate.payer_address, 100), size=7.5)
     tax_id_at(layout['payer_tax_id_xs'], layout['payer_tax_id_y'], certificate.payer_tax_id)
 
     text_at(*layout['payee_name'], _clip_text(certificate.payee_name, 55), size=9)
     if certificate.payee_address:
-        text_at(*layout['payee_address'], _clip_text(certificate.payee_address, 70), size=8)
+        text_at(*layout['payee_address'], _clip_text(certificate.payee_address, 100), size=7.5)
     tax_id_at(layout['payee_tax_id_xs'], layout['payee_tax_id_y'], certificate.payee_tax_id)
 
     text_at(*layout['seq_no'], certificate.id or '', size=9, center=True)

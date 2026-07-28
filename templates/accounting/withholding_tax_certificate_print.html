@@ -36,6 +36,10 @@
           .footer-box { border: 1px solid #111827; padding: 4px 6px; }
           .signature-box { border: 1px solid #111827; min-height: 72px; padding: 6px; }
           .small-text { font-size: 10.5px; line-height: 1.2; }
+          .address-field {
+              display: inline;
+              white-space: nowrap;
+          }
           .signature-row { display: flex; gap: 4px; }
           .signature-col { flex: 1 1 0; min-width: 0; }
           .section-box, .income-table, .footer-box, .signature-box, .row, .document { break-inside: avoid; page-break-inside: avoid; }
@@ -88,7 +92,7 @@
                       <span class="line-field line-sm">{{ certificate.payer_branch_code|default:'00000' }}</span>
                   </div>
               </div>
-              <div class="mt-1 small-text">ที่อยู่ <span class="line-field line-wide">{{ certificate.payer_address }}</span></div>
+              <div class="mt-1 small-text">ที่อยู่ <span class="line-field line-wide address-field">{{ certificate.payer_address }}</span></div>
           </div>
 
           <div class="section-box">
@@ -102,7 +106,7 @@
                       <span class="line-field line-sm">{{ certificate.payee_branch_code|default:'00000' }}</span>
                   </div>
               </div>
-              <div class="mt-1 small-text">ที่อยู่ <span class="line-field line-wide">{{ certificate.payee_address }}</span></div>
+              <div class="mt-1 small-text">ที่อยู่ <span class="line-field line-wide address-field">{{ certificate.payee_address }}</span></div>
           </div>
 
           <div class="section-box">
