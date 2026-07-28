@@ -1,0 +1,28 @@
+{% load accounting_extras %}
+<article class="product-card">
+    <div class="product-media">
+        {% if product.image %}
+        <a href="{% tenant_url 'accounting:online_product_detail' product.id %}">
+            <img src="{{ product.image.url }}" alt="{{ product.name }}">
+        </a>
+        {% else %}
+        <div class="ph">No image</div>
+        {% endif %}
+        <form class="quick-add" method="post" action="{% tenant_url 'accounting:online_add_to_cart' %}">
+            {% csrf_token %}
+            <input type="hidden" name="product_id" value="{{ product.id }}">
+            <input type="hidden" name="qty" value="1">
+            <button type="submit" class="btn block">Add to cart</button>
+        </form>
+    </div>
+    <div class="product-meta">
+        <p class="code">{{ product.code }}</p>
+        <h3><a href="{% tenant_url 'accounting:online_product_detail' product.id %}">{{ product.name }}</a></h3>
+        <div class="price">
+            {{ product.online_display_price|currency }}
+            {% if has_promo_price and product.promo_price and product.promo_price > 0 and product.promo_price < product.price %}
+            <span class="old-price">{{ product.normal_display_price|currency }}</span>
+            {% endif %}
+        </div>
+    </div>
+</article>

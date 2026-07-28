@@ -1,0 +1,223 @@
+{% extends 'accounting/base.html' %}
+{% load accounting_extras %}
+{% block content %}
+<div class="d-flex justify-content-between align-items-start mb-3 flex-wrap gap-2">
+    <div>
+        <h1 class="mb-0">🛒 รายงานการขาย Ecommerce</h1>
+        <small class="text-muted">
+            {% if view_mode == 'product' %}ยอดขายตามสินค้า
+            {% elif view_mode == 'customer' %}ยอดขายตามลูกค้า
+            {% elif view_mode == 'matrix' %}ตารางสินค้า × เดือน
+            {% else %}ภาพรวมการขายออนไลน์{% endif %}
+            {% if current_fy %} — ปีงบประมาณ {{ current_fy.year_label }}{% endif %}
+        </small>
+    </div>
+</div>
+
+<div class="card panel p-3 mb-4">
+    <form method="get" class="row g-3 align-items-end">
+        <div class="col-md-3">
+            <label class="form-label">รายงาน</label>
+            <select name="view" class="form-select">
+                <option value="overview" {% if view_mode == 'overview' %}selected{% endif %}>ภาพรวมการขาย Ecommerce</option>
+                <option value="product" {% if view_mode == 'product' %}selected{% endif %}>ยอดขายตามสินค้า</option>
+                <option value="customer" {% if view_mode == 'customer' %}selected{% endif %}>ยอดขายตามลูกค้า</option>
+                <option value="matrix" {% if view_mode == 'matrix' %}selected{% endif %}>ตารางสินค้า × เดือน</option>
+            </select>
+        </div>
+        <div class="col-md-2">
+            <label class="form-label">วันที่เริ่ม</label>
+            <input type="date" name="start_date" class="form-control" value="{{ start_date|date:'Y-m-d' }}">
+        </div>
+        <div class="col-md-2">
+            <label class="form-label">วันที่สิ้นสุด</label>
+            <input type="date" name="end_date" class="form-control" value="{{ end_date|date:'Y-m-d' }}">
+        </div>
+        <div class="col-md-2">
+            <button type="submit" class="btn btn-primary w-100">แสดงรายงาน</button>
+        </div>
+        <div class="col-md-2">
+            <a href="{% tenant_url 'accounting:ecommerce_sales_report' %}" class="btn btn-outline-secondary w-100">ล้างตัวกรอง</a>
+        </div>
+    </form>
+</div>
+
+{% if view_mode == 'overview' and summary %}
+<div class="row g-3 mb-4">
+    <div class="col-6 col-md-3">
+        <div class="card panel h-100 p-3">
+            <div class="text-muted small">ยอดขาย Ecommerce</div>
+            <div class="fs-5 fw-bold mt-1 text-success">{{ summary.total|currency }}</div>
+        </div>
+    </div>
+    <div class="col-6 col-md-3">
+        <div class="card panel h-100 p-3">
+            <div class="text-muted small">จำนวนใบขาย</div>
+            <div class="fs-5 fw-bold mt-1">{{ summary.invoice_count }}</div>
+        </div>
+    </div>
+    <div class="col-6 col-md-3">
+        <div class="card panel h-100 p-3">
+            <div class="text-muted small">VAT</div>
+            <div class="fs-5 fw-bold mt-1">{{ summary.vat|currency }}</div>
+        </div>
+    </div>
+    <div class="col-6 col-md-3">
+        <div class="card panel h-100 p-3">
+            <div class="text-muted small">ออเดอร์รออนุมัติ</div>
+            <div class="fs-5 fw-bold mt-1">{{ summary.pending_orders }}</div>
+        </div>
+    </div>
+</div>
+
+<div class="row g-3 mb-4">
+    <div class="col-md-6">
+        <div class="card panel p-3">
+            <div class="fw-semibold mb-2">สินค้าขายดี (Top 10)</div>
+            <div class="table-responsive">
+                <table class="table table-sm table-hover mb-0">
+                    <thead><tr><th>รหัส</th><th>สินค้า</th><th class="text-end">จำนวน</th><th class="text-end">ยอดขาย</th></tr></thead>
+                    <tbody>
+                    {% for row in summary.top_products %}
+                        <tr>
+                            <td>{{ row.code }}</td>
+                            <td>{{ row.name }}</td>
+                            <td class="text-end">{{ row.qty }}</td>
+                            <td class="text-end">{{ row.total|currency }}</td>
+                        </tr>
+                    {% empty %}
+                        <tr><td colspan="4" class="text-muted text-center">ไม่มีข้อมูล</td></tr>
+                    {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-6">
+        <div class="card panel p-3">
+            <div class="fw-semibold mb-2">ลูกค้าออนไลน์ (Top 10)</div>
+            <div class="table-responsive">
+                <table class="table table-sm table-hover mb-0">
+                    <thead><tr><th>รหัส</th><th>ลูกค้า</th><th class="text-end">ใบ</th><th class="text-end">ยอดขาย</th></tr></thead>
+                    <tbody>
+                    {% for row in summary.top_customers %}
+                        <tr>
+                            <td>{{ row.code }}</td>
+                            <td>{{ row.name }}</td>
+                            <td class="text-end">{{ row.invoice_count }}</td>
+                            <td class="text-end">{{ row.total|currency }}</td>
+                        </tr>
+                    {% empty %}
+                        <tr><td colspan="4" class="text-muted text-center">ไม่มีข้อมูล</td></tr>
+                    {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+{% endif %}
+
+{% if view_mode == 'matrix' %}
+<div class="card panel p-0">
+    <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0 table-sm">
+            <thead class="table-dark">
+                <tr>
+                    <th>รหัส</th>
+                    <th>สินค้า</th>
+                    <th class="text-end">จำนวน</th>
+                    {% for col in matrix.columns %}
+                    <th class="text-end">{{ col.label }}</th>
+                    {% endfor %}
+                    <th class="text-end">รวม</th>
+                </tr>
+            </thead>
+            <tbody>
+            {% for row in matrix.rows %}
+                <tr>
+                    <td>{{ row.code }}</td>
+                    <td>{{ row.name }}</td>
+                    <td class="text-end">{{ row.qty }}</td>
+                    {% for cell in row.cells %}
+                    <td class="text-end">{% if cell %}{{ cell|currency }}{% else %}—{% endif %}</td>
+                    {% endfor %}
+                    <td class="text-end fw-semibold">{{ row.total|currency }}</td>
+                </tr>
+            {% empty %}
+                <tr><td colspan="{{ matrix.columns|length|add:4 }}" class="text-center text-muted py-4">ไม่มีข้อมูลยอดขาย Ecommerce ในช่วงที่เลือก</td></tr>
+            {% endfor %}
+            </tbody>
+            {% if matrix.rows %}
+            <tfoot class="table-light">
+                <tr>
+                    <th colspan="3" class="text-end">รวมทั้งสิ้น</th>
+                    {% for total in matrix.column_totals %}
+                    <th class="text-end">{{ total|currency }}</th>
+                    {% endfor %}
+                    <th class="text-end">{{ matrix.grand_total|currency }}</th>
+                </tr>
+            </tfoot>
+            {% endif %}
+        </table>
+    </div>
+</div>
+{% else %}
+<div class="card panel p-0">
+    <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0">
+            <thead class="table-dark">
+                <tr>
+                    {% if view_mode == 'overview' %}
+                    <th>เดือน</th>
+                    <th class="text-end">จำนวนใบ</th>
+                    <th class="text-end">ยอดขาย</th>
+                    {% elif view_mode == 'product' %}
+                    <th>รหัส</th>
+                    <th>สินค้า</th>
+                    <th class="text-end">จำนวน</th>
+                    <th class="text-end">ยอดขาย</th>
+                    {% else %}
+                    <th>รหัส</th>
+                    <th>ลูกค้า</th>
+                    <th class="text-end">จำนวนใบ</th>
+                    <th class="text-end">ยอดขาย</th>
+                    {% endif %}
+                </tr>
+            </thead>
+            <tbody>
+            {% for row in rows %}
+                <tr>
+                    {% if view_mode == 'overview' %}
+                    <td>{{ row.label }}</td>
+                    <td class="text-end">{{ row.invoice_count }}</td>
+                    <td class="text-end">{{ row.total|currency }}</td>
+                    {% elif view_mode == 'product' %}
+                    <td>{{ row.code }}</td>
+                    <td>{{ row.name }}</td>
+                    <td class="text-end">{{ row.qty }}</td>
+                    <td class="text-end">{{ row.total|currency }}</td>
+                    {% else %}
+                    <td>{{ row.code }}</td>
+                    <td>{{ row.name }}</td>
+                    <td class="text-end">{{ row.invoice_count }}</td>
+                    <td class="text-end">{{ row.total|currency }}</td>
+                    {% endif %}
+                </tr>
+            {% empty %}
+                <tr><td colspan="4" class="text-center text-muted py-4">ไม่มีข้อมูลยอดขาย Ecommerce ในช่วงที่เลือก</td></tr>
+            {% endfor %}
+            </tbody>
+            {% if rows %}
+            <tfoot class="table-light">
+                <tr>
+                    <th colspan="{% if view_mode == 'product' %}3{% else %}2{% endif %}" class="text-end">รวมทั้งสิ้น</th>
+                    <th class="text-end">{{ grand_total|currency }}</th>
+                </tr>
+            </tfoot>
+            {% endif %}
+        </table>
+    </div>
+</div>
+{% endif %}
+{% endblock %}

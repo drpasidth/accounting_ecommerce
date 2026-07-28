@@ -13,15 +13,16 @@ from urllib.parse import urlencode
 from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth import authenticate, login as auth_login, logout as auth_logout
-from django.db import ProgrammingError
+from django.db import ProgrammingError, connection
 from django.db.models import ProtectedError
 from django.db import transaction
 from django.db.models import Max, Q, Sum
 from django.db.models.functions import TruncMonth
-from django.http import FileResponse, HttpResponse, JsonResponse
+from django.http import FileResponse, HttpResponse, HttpResponseForbidden, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.cache import never_cache
 from django.utils.text import get_valid_filename
+from django.utils import timezone
 from .models import Tenant
 
 
@@ -312,6 +313,133 @@ def tenants_view(request):
         'packages': packages,
     })
 
+
+def tenant_export_sql_view(request, tenant_id):
+    """Download a full SQL backup for one tenant (superuser). Filename: {name}{ddmmyyyy}.sql"""
+    if not request.user.is_authenticated or not request.user.is_superuser:
+        return redirect('login')
+    tenant = get_object_or_404(Tenant, pk=tenant_id)
+    from .tenant_sql_backup import TenantBackupError, export_tenant_sql_response_bytes
+    try:
+        filename, payload = export_tenant_sql_response_bytes(tenant)
+    except TenantBackupError as exc:
+        messages.error(request, f'Export ไม่สำเร็จ: {exc}')
+        return redirect('tenants')
+    except Exception as exc:
+        messages.error(request, f'Export ไม่สำเร็จ: {exc}')
+        return redirect('tenants')
+    response = HttpResponse(payload, content_type='application/sql; charset=utf-8')
+    response['Content-Disposition'] = f'attachment; filename="{filename}"'
+    return response
+
+
+def tenant_import_sql_view(request, tenant_id):
+    """Upload and restore a tenant SQL backup into this tenant (superuser)."""
+    if not request.user.is_authenticated or not request.user.is_superuser:
+        return redirect('login')
+    tenant = get_object_or_404(Tenant, pk=tenant_id)
+    if request.method != 'POST':
+        return redirect('tenants')
+
+    upload = request.FILES.get('sql_file')
+    if not upload:
+        messages.error(request, 'กรุณาเลือกไฟล์ .sql')
+        return redirect('tenants')
+    name = (upload.name or '').lower()
+    if not name.endswith('.sql'):
+        messages.error(request, 'รองรับเฉพาะไฟล์ .sql')
+        return redirect('tenants')
+
+    from .tenant_sql_backup import TenantBackupError, import_tenant_sql
+    try:
+        raw = upload.read()
+        try:
+            sql_text = raw.decode('utf-8')
+        except UnicodeDecodeError:
+            sql_text = raw.decode('utf-8-sig')
+        confirm = (request.POST.get('confirm_slug') or '').strip()
+        if confirm != tenant.slug:
+            messages.error(
+                request,
+                f'ยืนยันไม่ถูกต้อง — พิมพ์ slug "{tenant.slug}" เพื่อยืนยันการนำเข้า (ข้อมูลเดิมจะถูกลบก่อน)',
+            )
+            return redirect('tenants')
+        result = import_tenant_sql(tenant, sql_text, wipe_first=True)
+        messages.success(
+            request,
+            f'นำเข้า SQL เข้า Tenant {tenant.name} สำเร็จ '
+            f'({result["inserted_rows"]} แถว จาก backup '
+            f'{result.get("source_name") or result.get("source_slug") or result["source_tenant_id"]})',
+        )
+    except TenantBackupError as exc:
+        messages.error(request, f'Import ไม่สำเร็จ: {exc}')
+    except Exception as exc:
+        messages.error(request, f'Import ไม่สำเร็จ: {exc}')
+    return redirect('tenants')
+
+
+def company_settings_export_sql_view(request):
+    """Download SQL backup for current tenant (tenant admin/superuser)."""
+    tenant = getattr(request, 'tenant', None)
+    if not tenant:
+        return HttpResponse('Tenant not found', status=404)
+    if not is_tenant_admin_user(request.user, tenant):
+        return HttpResponseForbidden('เฉพาะ Tenant Admin เท่านั้น')
+    from .tenant_sql_backup import TenantBackupError, export_tenant_sql_response_bytes
+    try:
+        filename, payload = export_tenant_sql_response_bytes(tenant)
+    except TenantBackupError as exc:
+        messages.error(request, f'Export ไม่สำเร็จ: {exc}')
+        return tenant_redirect(request, 'accounting:company_settings')
+    except Exception as exc:
+        messages.error(request, f'Export ไม่สำเร็จ: {exc}')
+        return tenant_redirect(request, 'accounting:company_settings')
+    response = HttpResponse(payload, content_type='application/sql; charset=utf-8')
+    response['Content-Disposition'] = f'attachment; filename="{filename}"'
+    return response
+
+
+def company_settings_import_sql_view(request):
+    """Upload and restore current tenant SQL backup (tenant admin/superuser)."""
+    tenant = getattr(request, 'tenant', None)
+    if not tenant:
+        return HttpResponse('Tenant not found', status=404)
+    if not is_tenant_admin_user(request.user, tenant):
+        return HttpResponseForbidden('เฉพาะ Tenant Admin เท่านั้น')
+    if request.method != 'POST':
+        return tenant_redirect(request, 'accounting:company_settings')
+    upload = request.FILES.get('sql_file')
+    if not upload:
+        messages.error(request, 'กรุณาเลือกไฟล์ .sql')
+        return tenant_redirect(request, 'accounting:company_settings')
+    name = (upload.name or '').lower()
+    if not name.endswith('.sql'):
+        messages.error(request, 'รองรับเฉพาะไฟล์ .sql')
+        return tenant_redirect(request, 'accounting:company_settings')
+    from .tenant_sql_backup import TenantBackupError, import_tenant_sql
+    try:
+        raw = upload.read()
+        try:
+            sql_text = raw.decode('utf-8')
+        except UnicodeDecodeError:
+            sql_text = raw.decode('utf-8-sig')
+        confirm = (request.POST.get('confirm_slug') or '').strip()
+        if confirm != tenant.slug:
+            messages.error(request, f'ยืนยันไม่ถูกต้อง — พิมพ์ slug "{tenant.slug}" เพื่อยืนยันการนำเข้า')
+            return tenant_redirect(request, 'accounting:company_settings')
+        result = import_tenant_sql(tenant, sql_text, wipe_first=True)
+        messages.success(
+            request,
+            f'นำเข้า SQL สำเร็จ ({result["inserted_rows"]} แถว จาก backup '
+            f'{result.get("source_name") or result.get("source_slug") or result["source_tenant_id"]})',
+        )
+    except TenantBackupError as exc:
+        messages.error(request, f'Import ไม่สำเร็จ: {exc}')
+    except Exception as exc:
+        messages.error(request, f'Import ไม่สำเร็จ: {exc}')
+    return tenant_redirect(request, 'accounting:company_settings')
+
+
 from .account_picker import account_field, pick_account_code
 from .exports import VAT_FORM_LAYOUTS, export_account_ledger_excel, export_account_ledger_pdf, export_account_ledgers_excel, export_account_ledgers_pdf, export_balance_sheet_excel, export_cash_flow_excel, export_electricity_bill_pdf, export_electricity_bills_pdf, export_income_statement_excel, export_journal_entries_excel, export_journal_entries_pdf, export_journal_entry_excel, export_journal_entry_pdf, export_monthly_vat_excel, export_rd_prep_vat_csv, export_rd_prep_vat_summary_txt, export_rd_prep_vat_txt, export_rd_prep_vat_zip, export_simple_statement_pdf, export_stock_moves_excel, export_trial_balance_excel, export_trial_balance_pdf, export_vat_form_pdf
 from .wht_exports import (
@@ -326,8 +454,9 @@ from .wht_exports import (
     export_rd_prep_wht_zip,
 )
 from .activity_log import CAT_DOCUMENT, log_activity
-from .forms import AccountForm, AppSettingForm, ApplyCustomerDepositForm, ApplyVendorDepositForm, CompanySettingForm, CustomerDepositForm, CustomerForm, FixedAssetForm, JournalHeaderForm, PaymentForm, ProductForm, QuickCashEntryForm, ReceiptForm, RefundCustomerDepositForm, RefundVendorDepositForm, StockAdjustmentForm, SupplierForm, VendorDepositForm, WithholdingTaxCertificateForm
-from .models import Account, AIChatSetting, AppVersion, Budget, CompanySetting, CreditDebitNote, CreditDebitNoteItem, Customer, CustomerDeposit, CustomerDepositApplication, DEFAULT_PRODUCT_UNITS, ElectricityBill, Employee, FinancialStatementMapping, FiscalYear, FixedAsset, FIXED_ASSET_DEFAULT_LIFE_YEARS, Invoice, InvoiceItem, Journal, JournalAttachment, JournalLine, Payment, PayrollPayment, PayrollPeriod, PayrollRecord, Product, ProductUnit, Purchase, PurchaseItem, Quotation, QuotationItem, Receipt, StockBalance, StockMove, Supplier, VAT_RATE, VendorDeposit, VendorDepositApplication, Warehouse, WithholdingTaxCertificate
+from .forms import AccountForm, AppSettingForm, ApplyCustomerDepositForm, ApplyVendorDepositForm, CompanySettingForm, CustomerDepositForm, CustomerForm, EcommerceSettingForm, FixedAssetForm, JournalHeaderForm, PaymentForm, ProductForm, QuickCashEntryForm, ReceiptForm, RefundCustomerDepositForm, RefundVendorDepositForm, StockAdjustmentForm, SupplierForm, VendorDepositForm, WithholdingTaxCertificateForm
+from .models import Account, AIChatSetting, AppVersion, Budget, CompanySetting, CreditDebitNote, CreditDebitNoteItem, Customer, CustomerDeposit, CustomerDepositApplication, DEFAULT_PRODUCT_UNITS, EcommerceSetting, ElectricityBill, Employee, FinancialStatementMapping, FiscalYear, FixedAsset, FIXED_ASSET_DEFAULT_LIFE_YEARS, Invoice, InvoiceItem, JobOrder, Journal, JournalAttachment, JournalLine, OnlineOrder, OnlineOrderItem, Payment, PayrollPayment, PayrollPeriod, PayrollRecord, Product, ProductImage, ProductUnit, Purchase, PurchaseItem, Quotation, QuotationItem, Receipt, StockBalance, StockMove, Supplier, VAT_RATE, VendorDeposit, VendorDepositApplication, Warehouse, WithholdingTaxCertificate
+from .promptpay import promptpay_qr_data_uri
 from .services import (
     _fy_filter, account_balance, dashboard_metrics, get_balances, next_no,
     get_numbering_mode, resolve_doc_no,
@@ -360,6 +489,261 @@ def _reverse_ref_stock_moves(tenant, ref_type, ref_id):
     )
     for move in moves:
         reverse_stock_move(move)
+
+
+def _get_cart_session_key():
+    return 'online_cart'
+
+
+def _load_online_cart(request):
+    return request.session.get(_get_cart_session_key(), {})
+
+
+def _save_online_cart(request, cart):
+    request.session[_get_cart_session_key()] = cart
+    request.session.modified = True
+
+
+def _clear_online_cart(request):
+    if _get_cart_session_key() in request.session:
+        del request.session[_get_cart_session_key()]
+        request.session.modified = True
+
+
+def _online_cart_count(request):
+    cart = _load_online_cart(request)
+    total = Decimal('0')
+    for qty_text in cart.values():
+        try:
+            total += Decimal(str(qty_text or '0'))
+        except Exception:
+            continue
+    if total <= 0:
+        return 0
+    if total == total.to_integral_value():
+        return int(total)
+    return total
+
+
+def _online_storefront_context(request, tenant, **extra):
+    ctx = {
+        'ecommerce_setting': get_ecommerce_setting_safe(tenant),
+        'cart_count': _online_cart_count(request),
+        'thb': thb,
+    }
+    ctx.update(extra)
+    return ctx
+
+
+_TABLE_EXISTS_CACHE = {}
+_TABLE_COLUMNS_CACHE = {}
+
+
+def _db_table_exists(table_name):
+    cached = _TABLE_EXISTS_CACHE.get(table_name)
+    if cached is not None:
+        return cached
+    exists = table_name in connection.introspection.table_names()
+    _TABLE_EXISTS_CACHE[table_name] = exists
+    return exists
+
+
+def _db_table_has_column(table_name, column_name):
+    cache_key = (table_name, column_name)
+    cached = _TABLE_COLUMNS_CACHE.get(cache_key)
+    if cached is not None:
+        return cached
+    if not _db_table_exists(table_name):
+        _TABLE_COLUMNS_CACHE[cache_key] = False
+        return False
+    with connection.cursor() as cursor:
+        columns = {col.name for col in connection.introspection.get_table_description(cursor, table_name)}
+    has_col = column_name in columns
+    _TABLE_COLUMNS_CACHE[cache_key] = has_col
+    return has_col
+
+
+def _online_feature_flags():
+    product_table = Product._meta.db_table
+    return {
+        'has_promo_price': _db_table_has_column(product_table, 'promo_price'),
+        'has_specs': _db_table_has_column(product_table, 'specs'),
+        'has_online_visible': _db_table_has_column(product_table, 'online_visible'),
+        'has_gallery': _db_table_exists(ProductImage._meta.db_table),
+    }
+
+
+def get_ecommerce_setting_safe(tenant):
+    try:
+        return EcommerceSetting.objects.filter(tenant=tenant).first()
+    except ProgrammingError:
+        return None
+
+
+def _resolve_promptpay_for_online_payment(tenant):
+    ecommerce_setting = get_ecommerce_setting_safe(tenant)
+    if ecommerce_setting:
+        mobile = (getattr(ecommerce_setting, 'promptpay_mobile', '') or '').strip()
+        if mobile:
+            return mobile, 'PromptPay Mobile'
+
+    billing = get_company_setting_safe(tenant)
+    promptpay_id = ''
+    promptpay_account_name = ''
+    if billing:
+        promptpay_id = (getattr(billing, 'promptpay_id', '') or '').strip()
+        promptpay_account_name = (getattr(billing, 'promptpay_account_name', '') or '').strip()
+    if not promptpay_id:
+        try:
+            app = AppSetting.get_singleton()
+            promptpay_id = (getattr(app, 'promptpay_id', '') or '').strip()
+            promptpay_account_name = promptpay_account_name or (getattr(app, 'promptpay_account_name', '') or '').strip()
+        except Exception:
+            pass
+    return promptpay_id, promptpay_account_name
+
+
+def _get_ecommerce_vat_rate(tenant):
+    setting = get_ecommerce_setting_safe(tenant)
+    if setting and getattr(setting, 'ecommerce_vat_rate_percent', None) is not None:
+        try:
+            percent = Decimal(str(setting.ecommerce_vat_rate_percent or '0.00'))
+            if percent < 0:
+                percent = Decimal('0.00')
+            return (percent / Decimal('100')).quantize(Decimal('0.0001'))
+        except Exception:
+            pass
+    return get_tenant_vat_rate(tenant)
+
+
+def _online_products_queryset(tenant, *, include_gallery=False):
+    flags = _online_feature_flags()
+    qs = Product.objects.filter(tenant=tenant, is_active=True, product_type='product')
+    if flags['has_online_visible']:
+        qs = qs.filter(online_visible=True)
+    only_fields = [
+        'id', 'code', 'name', 'unit', 'cost', 'price', 'qty', 'description', 'image', 'product_type',
+    ]
+    if flags['has_promo_price']:
+        only_fields.append('promo_price')
+    if flags['has_specs']:
+        only_fields.append('specs')
+    qs = qs.only(*only_fields)
+    if include_gallery and flags['has_gallery']:
+        qs = qs.prefetch_related('gallery_images')
+    return qs
+
+
+def _online_product_unit_price(product):
+    flags = _online_feature_flags()
+    if flags['has_promo_price']:
+        return Decimal(product.online_price() or Decimal('0.00'))
+    return Decimal(product.price or Decimal('0.00'))
+
+
+def _get_ecommerce_vat_mode(tenant):
+    setting = get_ecommerce_setting_safe(tenant)
+    mode = (getattr(setting, 'ecommerce_vat_mode', '') or 'inclusive').strip().lower()
+    return mode if mode in {'inclusive', 'exclusive'} else 'inclusive'
+
+
+def _online_price_breakdown(unit_price, qty, vat_rate, vat_mode):
+    unit_price = Decimal(str(unit_price or '0.00'))
+    qty = Decimal(str(qty or '0'))
+    vat_rate = Decimal(str(vat_rate or '0'))
+    if qty <= 0:
+        zero = Decimal('0.00')
+        return {
+            'unit_ex_vat': zero,
+            'unit_vat': zero,
+            'unit_total': zero,
+            'line_ex_vat': zero,
+            'line_vat': zero,
+            'line_total': zero,
+        }
+
+    if vat_mode == 'exclusive':
+        unit_ex_vat = unit_price.quantize(Decimal('0.01'))
+        unit_vat = (unit_ex_vat * vat_rate).quantize(Decimal('0.01'))
+        unit_total = (unit_ex_vat + unit_vat).quantize(Decimal('0.01'))
+        line_ex_vat = (unit_ex_vat * qty).quantize(Decimal('0.01'))
+        line_vat = (line_ex_vat * vat_rate).quantize(Decimal('0.01'))
+        line_total = (line_ex_vat + line_vat).quantize(Decimal('0.01'))
+    else:
+        unit_total = unit_price.quantize(Decimal('0.01'))
+        if vat_rate > 0:
+            unit_ex_vat = (unit_total / (Decimal('1.00') + vat_rate)).quantize(Decimal('0.01'))
+        else:
+            unit_ex_vat = unit_total
+        unit_vat = (unit_total - unit_ex_vat).quantize(Decimal('0.01'))
+        line_total = (unit_total * qty).quantize(Decimal('0.01'))
+        if vat_rate > 0:
+            line_ex_vat = (line_total / (Decimal('1.00') + vat_rate)).quantize(Decimal('0.01'))
+        else:
+            line_ex_vat = line_total
+        line_vat = (line_total - line_ex_vat).quantize(Decimal('0.01'))
+
+    return {
+        'unit_ex_vat': unit_ex_vat,
+        'unit_vat': unit_vat,
+        'unit_total': unit_total,
+        'line_ex_vat': line_ex_vat,
+        'line_vat': line_vat,
+        'line_total': line_total,
+    }
+
+
+def _online_product_images(product):
+    images = []
+    if product.image:
+        images.append(product.image)
+    if _online_feature_flags()['has_gallery']:
+        for item in product.gallery_images.all()[:5]:
+            if item.image:
+                images.append(item.image)
+    return images[:5]
+
+
+def _build_cart_rows(tenant, cart):
+    rows = []
+    total = Decimal('0.00')
+    if not cart:
+        return rows, total
+    vat_mode = _get_ecommerce_vat_mode(tenant)
+    vat_rate = _get_ecommerce_vat_rate(tenant)
+    product_map = {p.id: p for p in _online_products_queryset(tenant).filter(pk__in=cart.keys())}
+    for product_id_text, qty_text in cart.items():
+        try:
+            product_id = int(product_id_text)
+            qty = Decimal(str(qty_text or '0'))
+        except (ValueError, ArithmeticError):
+            continue
+        if qty <= 0:
+            continue
+        product = product_map.get(product_id)
+        if not product:
+            continue
+        pricing = _online_price_breakdown(_online_product_unit_price(product), qty, vat_rate, vat_mode)
+        unit_price = pricing['unit_total']
+        amount = pricing['line_total']
+        total += amount
+        promo_price = Decimal('0.00')
+        if _online_feature_flags()['has_promo_price']:
+            promo_price = Decimal(product.promo_price or Decimal('0.00'))
+        normal_pricing = _online_price_breakdown(Decimal(product.price or Decimal('0.00')), Decimal('1'), vat_rate, vat_mode)
+        rows.append({
+            'product': product,
+            'qty': qty,
+            'normal_price': normal_pricing['unit_total'],
+            'promo_price': promo_price,
+            'unit_price': unit_price,
+            'unit_ex_vat': pricing['unit_ex_vat'],
+            'unit_vat': pricing['unit_vat'],
+            'line_ex_vat': pricing['line_ex_vat'],
+            'line_vat': pricing['line_vat'],
+            'amount': amount,
+        })
+    return rows, total.quantize(Decimal('0.01'))
 
 
 def home_view(request):
@@ -2594,6 +2978,25 @@ def build_reverse_journal_preview(journal_id, tenant=None):
     }
 
 
+def _void_journal_with_reverse(tenant, journal, reverse_date=None):
+    """สร้างรายการกลับเพื่อยกเลิก journal เดิม (เก็บ audit trail แทนการลบ)"""
+    if not journal:
+        return None
+    preview = build_reverse_journal_preview(journal.id, tenant=tenant)
+    lines = [
+        (row['account'].code, row['description'], row['debit'], row['credit'])
+        for row in preview['lines']
+    ]
+    return post_journal(
+        reverse_date or date.today(),
+        preview['description'],
+        lines,
+        'reverse_entry',
+        str(journal.id),
+        tenant=tenant,
+    )
+
+
 def create_sales_invoice(request):
     customer = get_object_or_404(Customer, pk=request.POST.get('customer_id'))
     sale_date = request.POST.get('idate')
@@ -4077,6 +4480,20 @@ def dashboard_charts_api(request):
         return [result[b] for b in buckets]
 
     sales = bucket_sum(Invoice.objects.filter(tenant=tenant), 'idate', 'total')
+    from .analysis_services import online_invoice_id_set
+    online_ids = online_invoice_id_set(tenant)
+    online_sales = bucket_sum(
+        Invoice.objects.filter(tenant=tenant, pk__in=online_ids),
+        'idate',
+        'total',
+    )
+    offline_sales = bucket_sum(
+        Invoice.objects.filter(tenant=tenant).exclude(pk__in=online_ids),
+        'idate',
+        'total',
+    )
+    online_total = sum(online_sales)
+    offline_total = sum(offline_sales)
     cashflow_in = bucket_sum(Receipt.objects.filter(tenant=tenant), 'rdate', 'amount')
     cashflow_out = bucket_sum(Payment.objects.filter(tenant=tenant), 'pdate', 'amount')
 
@@ -4094,6 +4511,10 @@ def dashboard_charts_api(request):
     return JsonResponse({
         'labels': labels,
         'sales': sales,
+        'online_sales': online_sales,
+        'offline_sales': offline_sales,
+        'online_total': online_total,
+        'offline_total': offline_total,
         'cashflow_in': cashflow_in,
         'cashflow_out': cashflow_out,
         'collections': cashflow_in,
@@ -5496,6 +5917,13 @@ def inventory_view(request):
             product = product_form.save(commit=False)
             product.tenant = tenant
             product.save()
+            for idx, uploaded in enumerate((request.FILES.getlist('images') or [])[:5]):
+                ProductImage.objects.create(
+                    tenant=tenant,
+                    product=product,
+                    image=uploaded,
+                    sort_order=idx,
+                )
             messages.success(request, 'เพิ่มสินค้าแล้ว')
             return tenant_redirect(request, 'accounting:inventory')
         if request.POST.get('action') == 'edit_product':
@@ -5504,14 +5932,29 @@ def inventory_view(request):
             product.unit = request.POST.get('unit', product.unit)
             product.cost = Decimal(request.POST.get('cost') or product.cost)
             product.price = Decimal(request.POST.get('price') or product.price)
+            product.promo_price = Decimal(request.POST.get('promo_price') or product.promo_price or Decimal('0.00'))
             product.min_qty = Decimal(request.POST.get('min_qty') or product.min_qty)
             product.description = request.POST.get('description', product.description)
+            product.specs = request.POST.get('specs', product.specs)
             product.storage_location = request.POST.get('storage_location', product.storage_location)
             product.barcode = request.POST.get('barcode', product.barcode)
             product.product_type = request.POST.get('product_type', product.product_type)
+            product.online_visible = request.POST.get('online_visible') == 'on'
             if request.FILES.get('image'):
                 product.image = request.FILES['image']
             product.save()
+            if request.POST.get('clear_gallery') == 'on':
+                product.gallery_images.all().delete()
+            gallery_files = (request.FILES.getlist('images') or [])[:5]
+            if gallery_files:
+                product.gallery_images.all().delete()
+                for idx, uploaded in enumerate(gallery_files):
+                    ProductImage.objects.create(
+                        tenant=tenant,
+                        product=product,
+                        image=uploaded,
+                        sort_order=idx,
+                    )
             messages.success(request, f'แก้ไขสินค้า {product.code} แล้ว')
             return tenant_redirect(request, 'accounting:inventory')
         if request.POST.get('action') == 'adjust_stock' and adjustment_form.is_valid():
@@ -5568,7 +6011,7 @@ def inventory_view(request):
             return tenant_redirect(request, 'accounting:inventory')
     context = {
         'section': 'inventory',
-        'products': Product.objects.filter(tenant=tenant, is_active=True).order_by('code'),
+        'products': Product.objects.filter(tenant=tenant, is_active=True).prefetch_related('gallery_images').order_by('code'),
         'moves': moves_qs[:moves_limit] if show_moves_modal else [],
         'suppliers': Supplier.objects.filter(tenant=tenant).order_by('name'),
         'product_form': product_form,
@@ -5761,12 +6204,12 @@ def edit_purchase_view(request, purchase_id):
         units = request.POST.getlist('unit')
         # Reverse old stock (inventory products only)
         _reverse_ref_stock_moves(tenant, 'purchase', purchase.pur_no)
-        # Delete old journal
+        # กลับรายการบัญชีเดิมแทนการลบ — เก็บ audit trail และไม่ให้รายการกลับค้างโดยไม่มีต้นทาง
         old_journal = purchase.journal
         if old_journal:
             purchase.journal = None
             purchase.save(update_fields=['journal'])
-            old_journal.delete()
+            _void_journal_with_reverse(tenant, old_journal, reverse_date=date.today())
         # Delete old items
         purchase.items.all().delete()
         # Build new items
@@ -5796,13 +6239,30 @@ def edit_purchase_view(request, purchase_id):
             return tenant_redirect(request, 'accounting:edit_purchase', purchase_id=purchase.id)
         vat = subtotal * vat_rate if use_vat else Decimal('0.00')
         total = subtotal + vat
+        doc_kind = (request.POST.get('doc_kind') or 'purchase').strip()
+        if doc_kind not in ('purchase', 'hire'):
+            doc_kind = 'purchase'
+        withholding_tax = Decimal('0.00')
+        if doc_kind == 'hire':
+            post = request.POST.copy()
+            post['use_wht'] = 'on'
+            try:
+                withholding_tax, _ = _parse_sales_withholding(post, subtotal)
+            except ValueError as exc:
+                messages.error(request, str(exc))
+                return tenant_redirect(request, 'accounting:edit_purchase', purchase_id=purchase.id)
+            if withholding_tax > total:
+                messages.error(request, 'ภาษีหัก ณ ที่จ่ายต้องไม่เกินยอดรวม')
+                return tenant_redirect(request, 'accounting:edit_purchase', purchase_id=purchase.id)
         # Update purchase record
         purchase.supplier = supplier
         purchase.pdate = pdate
         purchase.due_date = due_date
+        purchase.doc_kind = doc_kind
         purchase.subtotal = subtotal
         purchase.vat = vat
         purchase.total = total
+        purchase.withholding_tax = withholding_tax
         purchase.note = note
         uploaded_attachment = request.FILES.get('attachment')
         clear_attachment = request.POST.get('clear_attachment') == 'on'
@@ -6088,11 +6548,25 @@ def purchases_view(request):
         else:
             vat = Decimal('0.00')
             total = subtotal
+        doc_kind = (request.POST.get('doc_kind') or 'purchase').strip()
+        if doc_kind not in ('purchase', 'hire'):
+            doc_kind = 'purchase'
+        withholding_tax = Decimal('0.00')
+        if doc_kind == 'hire':
+            post = request.POST.copy()
+            post['use_wht'] = 'on'
+            try:
+                withholding_tax, _ = _parse_sales_withholding(post, subtotal)
+            except ValueError as exc:
+                messages.error(request, str(exc))
+                return tenant_redirect(request, 'accounting:purchases')
+            if withholding_tax > total:
+                messages.error(request, 'ภาษีหัก ณ ที่จ่ายต้องไม่เกินยอดรวม')
+                return tenant_redirect(request, 'accounting:purchases')
         is_immediate = payment_type != 'credit'
         job_order = None
         job_order_id = request.POST.get('job_order_id')
         if job_order_id:
-            from .models import JobOrder
             job_order = JobOrder.objects.filter(pk=job_order_id, tenant=tenant).first()
         uploaded_attachment = request.FILES.get('attachment')
         if uploaded_attachment:
@@ -6104,7 +6578,10 @@ def purchases_view(request):
             tenant=tenant, pur_no=next_no('PO', Purchase, 'pur_no', tenant),
             pdate=pdate, due_date=due_date, supplier=supplier,
             job_order=job_order,
-            subtotal=subtotal, vat=vat, total=total, vat_type=vat_type,
+            doc_kind=doc_kind,
+            subtotal=subtotal, vat=vat, total=total,
+            withholding_tax=withholding_tax,
+            vat_type=vat_type,
             status='paid' if is_immediate else 'issued',
             payment_date=pdate if is_immediate else None,
             note=note,
@@ -6143,8 +6620,10 @@ def purchases_view(request):
             wht_dict[c['purchase_id']] = c['withheld_amount']
     purchases = list(Purchase.objects.filter(tenant=tenant).select_related('supplier', 'journal').prefetch_related('items__product').order_by('-id'))
     for p in purchases:
-        p.wht_amount = wht_dict.get(p.id, Decimal('0.00'))
-        p.net_payment = p.total - p.wht_amount
+        booked_wht = Decimal(str(p.withholding_tax or 0))
+        cert_wht = wht_dict.get(p.id, Decimal('0.00'))
+        p.wht_amount = booked_wht if booked_wht > 0 else cert_wht
+        p.net_payment = (p.total - p.wht_amount).quantize(Decimal('0.01'))
     from .cost_accounting import get_open_job_orders, employee_hourly_rate
     pending_purchase = None
     pending_journal_roles = []
@@ -6220,7 +6699,9 @@ def delete_purchase_view(request, purchase_id):
         pur_no = purchase.pur_no
         _reverse_ref_stock_moves(tenant, 'purchase', pur_no)
         if purchase.journal:
-            purchase.journal.delete()
+            _void_journal_with_reverse(tenant, purchase.journal, reverse_date=date.today())
+            purchase.journal = None
+            purchase.save(update_fields=['journal'])
         if purchase.attachment:
             purchase.attachment.delete(save=False)
         purchase.delete()
@@ -6443,6 +6924,10 @@ def _purchase_form_account_fields(tenant):
         account_field(tenant, 'journal_expense_account', 'ค่าใช้จ่าย / บริการ (เดบิต)', ['expense'], _resolve_purchase_expense_account, 'service'),
         account_field(tenant, 'journal_vat_input_account', 'ภาษีซื้อ (เดบิต)', ['asset'], _resolve_vat_input_account, 'vat'),
         account_field(tenant, 'journal_credit_account', 'เจ้าหนี้ / จ่ายเงิน (เครดิต)', ['asset', 'liability'], _resolve_ap_account, 'credit'),
+        account_field(
+            tenant, 'journal_wht_payable_account', 'ภาษีหัก ณ ที่จ่ายค้างจ่าย (เครดิต)',
+            ['liability'], _resolve_wht_payable_account, 'wht', required=False,
+        ),
     ]
 
 
@@ -6552,6 +7037,7 @@ def _account_values_from_post(tenant, fields, post_data):
         'journal_credit_account': _resolve_ap_account,
         'journal_ar_account': _resolve_ar_account,
         'journal_ap_account': _resolve_ap_account,
+        'journal_wht_payable_account': _resolve_wht_payable_account,
         'journal_wht_receivable_account': _resolve_wht_receivable_account,
         'journal_other_expense_account': _resolve_other_expense_account,
     }
@@ -6575,9 +7061,15 @@ def _purchase_amounts(purchase):
     return product_subtotal, service_subtotal
 
 
+def _purchase_wht_amount(purchase):
+    return Decimal(str(getattr(purchase, 'withholding_tax', 0) or 0)).quantize(Decimal('0.01'))
+
+
 def _get_purchase_journal_plan(purchase):
     product_subtotal, service_subtotal = _purchase_amounts(purchase)
     is_immediate = purchase.status == 'paid'
+    wht = _purchase_wht_amount(purchase)
+    credit_amount = (Decimal(str(purchase.total or 0)) - wht).quantize(Decimal('0.01'))
     roles = []
     if product_subtotal > 0:
         roles.append({
@@ -6606,10 +7098,18 @@ def _get_purchase_journal_plan(purchase):
     roles.append({
         'key': 'credit',
         'label': 'เงินสด / ธนาคาร (เครดิต)' if is_immediate else 'เจ้าหนี้การค้า (เครดิต)',
-        'amount': purchase.total,
+        'amount': credit_amount,
         'account_types': ['asset'] if is_immediate else ['liability'],
         'field_name': 'journal_credit_account',
     })
+    if wht > 0:
+        roles.append({
+            'key': 'wht_payable',
+            'label': 'ภาษีหัก ณ ที่จ่ายค้างจ่าย (เครดิต)',
+            'amount': wht,
+            'account_types': ['liability'],
+            'field_name': 'journal_wht_payable_account',
+        })
     return roles
 
 
@@ -6636,6 +7136,8 @@ def _try_resolve_role_account(tenant, role_key, purchase=None, cash_account_code
             if purchase and purchase.status == 'paid':
                 return cash_account_code or _resolve_cash_account('เงินสด', tenant)
             return _resolve_ap_account(tenant)
+        if role_key == 'wht_payable':
+            return _resolve_wht_payable_account(tenant)
     except ValueError:
         return None
     return None
@@ -6666,6 +7168,8 @@ def _resolve_purchase_journal_codes(tenant, purchase, post_data=None, cash_accou
 
 def _build_purchase_journal_lines(purchase, codes):
     product_subtotal, service_subtotal = _purchase_amounts(purchase)
+    wht = _purchase_wht_amount(purchase)
+    credit_amount = (Decimal(str(purchase.total or 0)) - wht).quantize(Decimal('0.01'))
     lines = []
     if product_subtotal > 0:
         lines.append((codes['inventory'], f'PO {purchase.pur_no}', product_subtotal, 0))
@@ -6673,7 +7177,9 @@ def _build_purchase_journal_lines(purchase, codes):
         lines.append((codes['expense'], f'PO {purchase.pur_no}', service_subtotal, 0))
     if purchase.vat > 0:
         lines.append((codes['vat_input'], f'VAT {purchase.pur_no}', purchase.vat, 0))
-    lines.append((codes['credit'], f'PO {purchase.pur_no}', 0, purchase.total))
+    lines.append((codes['credit'], f'PO {purchase.pur_no}', 0, credit_amount))
+    if wht > 0:
+        lines.append((codes['wht_payable'], f'WHT {purchase.pur_no}', 0, wht))
     return lines
 
 
@@ -6693,9 +7199,10 @@ def _post_purchase_journal(tenant, purchase, post_data=None, cash_account_code=N
     if missing_roles:
         return {'ok': False, 'roles': roles, 'purchase': purchase}
     lines = _build_purchase_journal_lines(purchase, codes)
+    doc_label = 'สั่งจ้าง' if getattr(purchase, 'doc_kind', '') == 'hire' else 'ซื้อ'
     journal = post_journal(
         purchase.pdate,
-        f'ซื้อ: {purchase.supplier.name} | {purchase.pur_no}',
+        f'{doc_label}: {purchase.supplier.name} | {purchase.pur_no}',
         lines,
         'purchase',
         purchase.pur_no,
@@ -6897,8 +7404,12 @@ def _repost_payment_journal(tenant, payment):
         (cash_account, payment.pay_no, Decimal('0.00'), amount),
     ]
     if payment.purchase_id:
-        wht_cert = payment.purchase.withholdingtaxcertificate_set.first()
-        wht_amt = wht_cert.withheld_amount if wht_cert else Decimal('0.00')
+        # ข้ามถ้าลง WHT ค้างจ่ายตอนสร้างใบสั่งจ้างแล้ว
+        if Decimal(str(payment.purchase.withholding_tax or 0)) > 0:
+            wht_amt = Decimal('0.00')
+        else:
+            wht_cert = payment.purchase.withholdingtaxcertificate_set.first()
+            wht_amt = wht_cert.withheld_amount if wht_cert else Decimal('0.00')
         if wht_amt > 0:
             lines.append((_resolve_wht_payable_account(tenant), payment.pay_no, wht_amt, Decimal('0.00')))
             lines.append((_resolve_wht_receivable_account(tenant), payment.pay_no, Decimal('0.00'), wht_amt))
@@ -7135,7 +7646,8 @@ def _mark_purchase_paid_if_deposit_covers(purchase, payment_date=None):
     if purchase.status != 'issued':
         return False
     applied_total = _purchase_deposit_applied_total(purchase)
-    if applied_total >= purchase.total:
+    payable = Decimal(str(getattr(purchase, 'net_payable', None) or purchase.total or 0))
+    if applied_total >= payable:
         purchase.status = 'paid'
         purchase.payment_date = payment_date or date.today()
         purchase.save(update_fields=['status', 'payment_date'])
@@ -7192,8 +7704,9 @@ def vendor_deposits_view(request):
                 messages.error(request, f'ยอดนำไปหักเกินยอดมัดจำคงเหลือ ({deposit.balance:,.2f} บาท)')
                 return tenant_redirect(request, 'accounting:vendor_deposits')
             already_applied = _purchase_deposit_applied_total(purchase)
-            if already_applied + apply_amount > purchase.total:
-                remaining = (purchase.total - already_applied).quantize(Decimal('0.01'))
+            payable = Decimal(str(getattr(purchase, 'net_payable', None) or purchase.total or 0))
+            if already_applied + apply_amount > payable:
+                remaining = (payable - already_applied).quantize(Decimal('0.01'))
                 messages.error(request, f'ยอดนำไปหักเกินยอดใบซื้อคงเหลือ ({remaining:,.2f} บาท)')
                 return tenant_redirect(request, 'accounting:vendor_deposits')
             ap_account = pick_account_code(tenant, 'journal_ap_account', request.POST, _resolve_ap_account, ['liability']) or '2101'
@@ -7417,6 +7930,9 @@ def payments_view(request):
                     raise ValueError('กรุณาเลือกบัญชีเจ้าหนี้การค้า')
                 _wht_cert = purchase.withholdingtaxcertificate_set.first()
                 _wht_amt = _wht_cert.withheld_amount if _wht_cert else Decimal('0.00')
+                # ถ้าลง WHT ค้างจ่ายตอนสร้างใบสั่งจ้างแล้ว ไม่ต้องลงซ้ำตอนจ่ายชำระ
+                if Decimal(str(purchase.withholding_tax or 0)) > 0:
+                    _wht_amt = Decimal('0.00')
                 _pay_lines = [
                     (ap_account, payment.pay_no, payment.amount, Decimal('0.00')),
                     (cash_account, payment.pay_no, Decimal('0.00'), payment.amount),
@@ -8615,6 +9131,855 @@ def sales_view(request):
     return render(request, 'accounting/sales.html', context)
 
 
+def online_products_view(request):
+    if not hasattr(request, 'tenant') or not request.tenant:
+        return HttpResponse('Tenant not found', status=404)
+    tenant = request.tenant
+    products = list(_online_products_queryset(tenant, include_gallery=True).order_by('-id'))
+    has_promo_price = _online_feature_flags()['has_promo_price']
+    ecommerce_setting = get_ecommerce_setting_safe(tenant)
+    vat_mode = _get_ecommerce_vat_mode(tenant)
+    vat_rate = _get_ecommerce_vat_rate(tenant)
+    for product in products:
+        base_unit_price = _online_product_unit_price(product)
+        product.online_display_price = _online_price_breakdown(base_unit_price, Decimal('1'), vat_rate, vat_mode)['unit_total']
+        product.normal_display_price = _online_price_breakdown(Decimal(product.price or Decimal('0.00')), Decimal('1'), vat_rate, vat_mode)['unit_total']
+        product.has_promo_price = has_promo_price
+
+    new_in_products = products[:4]
+    featured_products = products
+
+    hero_image_url = ''
+    if ecommerce_setting and getattr(ecommerce_setting, 'hero_image', None):
+        try:
+            if ecommerce_setting.hero_image:
+                hero_image_url = ecommerce_setting.hero_image.url
+        except Exception:
+            hero_image_url = ''
+    if not hero_image_url:
+        for product in products:
+            if product.image:
+                hero_image_url = product.image.url
+                break
+
+    category_banners = []
+    if ecommerce_setting and hasattr(ecommerce_setting, 'get_category_banners'):
+        category_banners = ecommerce_setting.get_category_banners()
+
+    promo_tiles = []
+    if ecommerce_setting:
+        for idx in (1, 2):
+            title = (getattr(ecommerce_setting, f'promo_{idx}_title', '') or '').strip()
+            eyebrow = (getattr(ecommerce_setting, f'promo_{idx}_eyebrow', '') or '').strip() or f'Collection {idx}'
+            image_field = getattr(ecommerce_setting, f'promo_{idx}_image', None)
+            image_url = ''
+            try:
+                if image_field:
+                    image_url = image_field.url
+            except Exception:
+                image_url = ''
+            if not image_url:
+                candidates = [p for p in products if p.image]
+                if len(candidates) >= idx:
+                    image_url = candidates[idx - 1].image.url
+                    if not title:
+                        title = candidates[idx - 1].name
+            if title or image_url:
+                promo_tiles.append({
+                    'eyebrow': eyebrow,
+                    'title': title or eyebrow,
+                    'image_url': image_url,
+                })
+
+    world_image_url = ''
+    if ecommerce_setting and getattr(ecommerce_setting, 'world_image', None):
+        try:
+            if ecommerce_setting.world_image:
+                world_image_url = ecommerce_setting.world_image.url
+        except Exception:
+            world_image_url = ''
+
+    services = []
+    if ecommerce_setting and hasattr(ecommerce_setting, 'get_services'):
+        services = ecommerce_setting.get_services()
+
+    return render(request, 'accounting/online_products.html', _online_storefront_context(
+        request,
+        tenant,
+        section='online_products',
+        products=products,
+        new_in_products=new_in_products,
+        featured_products=featured_products,
+        hero_image_url=hero_image_url,
+        category_banners=category_banners,
+        promo_tiles=promo_tiles,
+        world_image_url=world_image_url,
+        services=services,
+        has_promo_price=has_promo_price,
+        ecommerce_vat_mode=vat_mode,
+        ecommerce_vat_rate_percent=(vat_rate * Decimal('100')).quantize(Decimal('0.01')),
+    ))
+
+
+def online_product_detail_view(request, product_id):
+    if not hasattr(request, 'tenant') or not request.tenant:
+        return HttpResponse('Tenant not found', status=404)
+    tenant = request.tenant
+    product = get_object_or_404(_online_products_queryset(tenant, include_gallery=True), pk=product_id)
+    has_promo_price = _online_feature_flags()['has_promo_price']
+    has_specs = _online_feature_flags()['has_specs']
+    vat_mode = _get_ecommerce_vat_mode(tenant)
+    vat_rate = _get_ecommerce_vat_rate(tenant)
+    unit_breakdown = _online_price_breakdown(_online_product_unit_price(product), Decimal('1'), vat_rate, vat_mode)
+    product.online_display_price = unit_breakdown['unit_total']
+    product.normal_display_price = _online_price_breakdown(Decimal(product.price or Decimal('0.00')), Decimal('1'), vat_rate, vat_mode)['unit_total']
+    return render(request, 'accounting/online_product_detail.html', _online_storefront_context(
+        request,
+        tenant,
+        section='online_products',
+        product=product,
+        images=_online_product_images(product),
+        has_promo_price=has_promo_price,
+        product_specs=(product.specs if has_specs else ''),
+        product_unit_ex_vat=unit_breakdown['unit_ex_vat'],
+        product_unit_vat=unit_breakdown['unit_vat'],
+        ecommerce_vat_mode=vat_mode,
+        ecommerce_vat_rate_percent=(vat_rate * Decimal('100')).quantize(Decimal('0.01')),
+    ))
+
+
+def online_add_to_cart_view(request):
+    if request.method != 'POST':
+        return redirect('home')
+    if not hasattr(request, 'tenant') or not request.tenant:
+        return HttpResponse('Tenant not found', status=404)
+    tenant = request.tenant
+    product = get_object_or_404(_online_products_queryset(tenant), pk=request.POST.get('product_id'))
+    qty = Decimal(request.POST.get('qty', '1') or '1')
+    if qty <= 0:
+        qty = Decimal('1')
+    cart = _load_online_cart(request)
+    current = Decimal(str(cart.get(str(product.id), '0') or '0'))
+    cart[str(product.id)] = str((current + qty).quantize(Decimal('0.01')))
+    _save_online_cart(request, cart)
+    messages.success(request, f'เพิ่ม {product.name} ลงตะกร้าแล้ว')
+    return tenant_redirect(request, 'accounting:online_cart')
+
+
+def online_cart_view(request):
+    if not hasattr(request, 'tenant') or not request.tenant:
+        return HttpResponse('Tenant not found', status=404)
+    tenant = request.tenant
+    if request.method == 'POST':
+        action = (request.POST.get('action') or '').strip()
+        cart = _load_online_cart(request)
+        if action == 'update':
+            remove_pid = (request.POST.get('remove_pid') or '').strip()
+            if remove_pid and remove_pid in cart:
+                del cart[remove_pid]
+            for key, value in request.POST.items():
+                if not key.startswith('qty_'):
+                    continue
+                pid = key.replace('qty_', '')
+                if remove_pid and pid == remove_pid:
+                    continue
+                try:
+                    qty = Decimal(value or '0')
+                except Exception:
+                    qty = Decimal('0')
+                if qty > 0:
+                    cart[pid] = str(qty.quantize(Decimal('0.01')))
+                elif pid in cart:
+                    del cart[pid]
+            _save_online_cart(request, cart)
+            messages.success(request, 'อัปเดตตะกร้าเรียบร้อย')
+        elif action == 'clear':
+            _clear_online_cart(request)
+            messages.success(request, 'ล้างตะกร้าแล้ว')
+        return tenant_redirect(request, 'accounting:online_cart')
+    cart_rows, total = _build_cart_rows(tenant, _load_online_cart(request))
+    subtotal_ex_vat = sum((row.get('line_ex_vat', Decimal('0.00')) for row in cart_rows), Decimal('0.00')).quantize(Decimal('0.01'))
+    total_vat = sum((row.get('line_vat', Decimal('0.00')) for row in cart_rows), Decimal('0.00')).quantize(Decimal('0.01'))
+    vat_mode = _get_ecommerce_vat_mode(tenant)
+    vat_rate = _get_ecommerce_vat_rate(tenant)
+    return render(request, 'accounting/online_cart.html', _online_storefront_context(
+        request,
+        tenant,
+        section='online_products',
+        rows=cart_rows,
+        total=total,
+        subtotal_ex_vat=subtotal_ex_vat,
+        total_vat=total_vat,
+        ecommerce_vat_mode=vat_mode,
+        ecommerce_vat_rate_percent=(vat_rate * Decimal('100')).quantize(Decimal('0.01')),
+    ))
+
+
+@transaction.atomic
+def online_checkout_view(request):
+    if not hasattr(request, 'tenant') or not request.tenant:
+        return HttpResponse('Tenant not found', status=404)
+    tenant = request.tenant
+    cart_rows, total = _build_cart_rows(tenant, _load_online_cart(request))
+    subtotal_ex_vat = sum((row.get('line_ex_vat', Decimal('0.00')) for row in cart_rows), Decimal('0.00')).quantize(Decimal('0.01'))
+    total_vat = sum((row.get('line_vat', Decimal('0.00')) for row in cart_rows), Decimal('0.00')).quantize(Decimal('0.01'))
+    vat_mode = _get_ecommerce_vat_mode(tenant)
+    vat_rate = _get_ecommerce_vat_rate(tenant)
+    if not cart_rows:
+        messages.warning(request, 'ยังไม่มีสินค้าในตะกร้า')
+        return tenant_redirect(request, 'accounting:online_products')
+    if request.method == 'POST':
+        customer_name = (request.POST.get('customer_name') or '').strip()
+        customer_phone = (request.POST.get('customer_phone') or '').strip()
+        customer_address = (request.POST.get('customer_address') or '').strip()
+        note = (request.POST.get('note') or '').strip()
+        if not customer_name:
+            messages.error(request, 'กรุณาระบุชื่อลูกค้า')
+            return tenant_redirect(request, 'accounting:online_checkout')
+        order = OnlineOrder.objects.create(
+            tenant=tenant,
+            order_no=next_no('ONL', OnlineOrder, 'order_no', tenant),
+            customer_name=customer_name,
+            customer_phone=customer_phone,
+            customer_address=customer_address,
+            note=note,
+            subtotal=total,
+            total=total,
+            status=OnlineOrder.STATUS_PENDING,
+        )
+        for row in cart_rows:
+            product = row['product']
+            OnlineOrderItem.objects.create(
+                order=order,
+                product=product,
+                product_code=product.code,
+                product_name=product.name,
+                unit=product.unit,
+                qty=row['qty'],
+                normal_price=row['normal_price'],
+                promo_price=row['promo_price'],
+                unit_price=row['unit_price'],
+                amount=row['amount'],
+            )
+        _clear_online_cart(request)
+        return tenant_redirect(request, 'accounting:online_payment', order_id=order.id)
+    return render(request, 'accounting/online_checkout.html', _online_storefront_context(
+        request,
+        tenant,
+        section='online_products',
+        rows=cart_rows,
+        total=total,
+        subtotal_ex_vat=subtotal_ex_vat,
+        total_vat=total_vat,
+        ecommerce_vat_mode=vat_mode,
+        ecommerce_vat_rate_percent=(vat_rate * Decimal('100')).quantize(Decimal('0.01')),
+    ))
+
+
+def _online_order_amount_breakdown(order, tenant):
+    """Split online order total into revenue (ex VAT) and output VAT."""
+    vat_mode = _get_ecommerce_vat_mode(tenant)
+    vat_rate = _get_ecommerce_vat_rate(tenant)
+    payment_total = Decimal(order.total or Decimal('0.00')).quantize(Decimal('0.01'))
+    subtotal_ex_vat = Decimal('0.00')
+    payment_vat = Decimal('0.00')
+    for order_item in order.items.all():
+        bd = _online_price_breakdown(order_item.unit_price, order_item.qty, vat_rate, vat_mode)
+        subtotal_ex_vat += bd['line_ex_vat']
+        payment_vat += bd['line_vat']
+    subtotal_ex_vat = subtotal_ex_vat.quantize(Decimal('0.01'))
+    payment_vat = payment_vat.quantize(Decimal('0.01'))
+    # Keep cash = order.total; absorb rounding into revenue so journal balances.
+    if (subtotal_ex_vat + payment_vat) != payment_total:
+        subtotal_ex_vat = (payment_total - payment_vat).quantize(Decimal('0.01'))
+    return {
+        'vat_mode': vat_mode,
+        'vat_rate': vat_rate,
+        'vat_rate_percent': (vat_rate * Decimal('100')).quantize(Decimal('0.01')),
+        'payment_subtotal_ex_vat': subtotal_ex_vat,
+        'payment_vat': payment_vat,
+        'payment_total': payment_total,
+    }
+
+
+def _online_sale_account_fields(tenant, *, include_vat=False, include_cogs=False):
+    fields = [
+        account_field(
+            tenant,
+            'journal_debit_account',
+            'รับเงิน / ธนาคาร (เดบิต)',
+            ['asset'],
+            lambda t: _resolve_cash_account('โอนเงิน', t),
+            'debit',
+        ),
+        account_field(
+            tenant,
+            'journal_revenue_account',
+            'รายได้ (เครดิต)',
+            ['revenue'],
+            _resolve_revenue_account,
+            'revenue',
+        ),
+    ]
+    if include_vat:
+        fields.append(
+            account_field(
+                tenant,
+                'journal_vat_output_account',
+                'ภาษีขาย (เครดิต)',
+                ['liability'],
+                _resolve_vat_output_account,
+                'vat',
+            )
+        )
+    if include_cogs:
+        fields.extend([
+            account_field(
+                tenant,
+                'journal_cogs_account',
+                'ต้นทุนขาย (เดบิต)',
+                ['cogs'],
+                _resolve_cogs_account,
+                'cogs',
+                required=False,
+            ),
+            account_field(
+                tenant,
+                'journal_inventory_cogs_account',
+                'สินค้าคงเหลือ — COGS (เครดิต)',
+                ['asset'],
+                _resolve_inventory_account,
+                'cogs_inv',
+                required=False,
+            ),
+        ])
+    return fields
+
+
+def _pick_online_sale_accounts(tenant, post_data, *, include_vat=False, include_cogs=False):
+    cash_code = pick_account_code(
+        tenant,
+        'journal_debit_account',
+        post_data,
+        lambda t: _resolve_cash_account('โอนเงิน', t),
+        ['asset'],
+    )
+    revenue_code = pick_account_code(
+        tenant, 'journal_revenue_account', post_data, _resolve_revenue_account, ['revenue'],
+    )
+    if not cash_code or not revenue_code:
+        raise ValueError('กรุณาเลือกบัญชีรับเงิน และบัญชีรายได้')
+    vat_code = None
+    if include_vat:
+        vat_code = pick_account_code(
+            tenant, 'journal_vat_output_account', post_data, _resolve_vat_output_account, ['liability'],
+        )
+        if not vat_code:
+            raise ValueError('กรุณาเลือกบัญชีภาษีขาย')
+    cogs_code = None
+    inventory_code = None
+    if include_cogs:
+        cogs_code = pick_account_code(
+            tenant, 'journal_cogs_account', post_data, _resolve_cogs_account, ['cogs'],
+        )
+        inventory_code = pick_account_code(
+            tenant, 'journal_inventory_cogs_account', post_data, _resolve_inventory_account, ['asset'],
+        )
+        if not cogs_code or not inventory_code:
+            raise ValueError('กรุณาเลือกบัญชีต้นทุนขาย และสินค้าคงเหลือ')
+    return {
+        'cash_code': cash_code,
+        'revenue_code': revenue_code,
+        'vat_code': vat_code,
+        'cogs_code': cogs_code,
+        'inventory_code': inventory_code,
+    }
+
+
+def _build_online_sale_journal_lines(order, amounts, accounts, stock_total_cost):
+    lines = [
+        (accounts['cash_code'], 'รับชำระออนไลน์', amounts['payment_total'], Decimal('0.00')),
+        (accounts['revenue_code'], f'รายได้ {order.order_no}', Decimal('0.00'), amounts['payment_subtotal_ex_vat']),
+    ]
+    if amounts['payment_vat'] > 0 and accounts.get('vat_code'):
+        lines.append(
+            (accounts['vat_code'], f'VAT {order.order_no}', Decimal('0.00'), amounts['payment_vat'])
+        )
+    if stock_total_cost > 0 and accounts.get('cogs_code') and accounts.get('inventory_code'):
+        lines.extend([
+            (accounts['cogs_code'], f'ต้นทุน {order.order_no}', stock_total_cost, Decimal('0.00')),
+            (accounts['inventory_code'], f'ตัดสต็อก {order.order_no}', Decimal('0.00'), stock_total_cost),
+        ])
+    return lines
+
+
+def _online_order_stock_preview(order):
+    stock_total_cost = Decimal('0.00')
+    item_rows = []
+    stock_rows = []
+    for order_item in order.items.all():
+        item_rows.append({
+            'product_code': order_item.product_code,
+            'product_name': order_item.product_name,
+            'qty': order_item.qty,
+            'unit': order_item.unit,
+            'unit_price': order_item.unit_price,
+            'amount': order_item.amount,
+        })
+        product = order_item.product
+        if product and product.product_type == 'product':
+            qty_value = Decimal(order_item.qty or 0)
+            before_qty = product.qty or Decimal('0.00')
+            stock_rows.append({
+                'product': product,
+                'qty': qty_value,
+                'before_qty': before_qty,
+                'after_qty': before_qty - qty_value,
+            })
+            stock_total_cost += (
+                qty_value * Decimal(product.cost or Decimal('0.00'))
+            ).quantize(Decimal('0.01'))
+    return item_rows, stock_rows, stock_total_cost
+
+
+def _journal_lines_for_display(tenant, lines_raw):
+    journal_lines = []
+    for code, desc, dr, cr in lines_raw:
+        acc = Account.objects.filter(tenant=tenant, code=code).first()
+        journal_lines.append({
+            'account_code': code,
+            'account_name': acc.name if acc else code,
+            'description': desc,
+            'debit': dr,
+            'credit': cr,
+        })
+    return journal_lines
+
+
+@transaction.atomic
+def _post_approved_online_order(order, tenant, user, post_data=None):
+    """Create invoice, receipt, journal, and stock moves for an approved online order."""
+    if order.status == OnlineOrder.STATUS_APPROVED and order.approved_invoice_id:
+        return order.approved_invoice
+    amounts = _online_order_amount_breakdown(order, tenant)
+    _item_rows, _stock_rows, stock_total_cost = _online_order_stock_preview(order)
+    include_vat = amounts['payment_vat'] > 0
+    include_cogs = stock_total_cost > 0
+    accounts = _pick_online_sale_accounts(
+        tenant, post_data, include_vat=include_vat, include_cogs=include_cogs,
+    )
+    customer_code = f'ONL-{Customer.objects.filter(tenant=tenant).count() + 1:04d}'
+    customer = Customer.objects.create(
+        tenant=tenant,
+        code=customer_code,
+        name=order.customer_name[:255] or 'Online Customer',
+        phone=order.customer_phone,
+        address=order.customer_address,
+    )
+    today = date.today()
+    invoice = Invoice.objects.create(
+        tenant=tenant,
+        inv_no=next_no('INV', Invoice, 'inv_no', tenant),
+        idate=today,
+        due_date=today,
+        customer=customer,
+        subtotal=amounts['payment_subtotal_ex_vat'],
+        discount=Decimal('0.00'),
+        vat=amounts['payment_vat'],
+        total=amounts['payment_total'],
+        status='paid',
+        note=f'Online order {order.order_no}',
+    )
+    for order_item in order.items.all():
+        InvoiceItem.objects.create(
+            invoice=invoice,
+            product=order_item.product,
+            description=order_item.product_name,
+            unit=order_item.unit or (order_item.product.unit if order_item.product_id else ''),
+            qty=order_item.qty,
+            price=order_item.unit_price,
+            amount=order_item.amount,
+            line_no='',
+        )
+        if order_item.product.product_type == 'product':
+            _stock_out(
+                tenant,
+                order_item.product,
+                order_item.qty,
+                today,
+                cost=order_item.product.cost or Decimal('0.00'),
+                ref_type='online_sale',
+                ref_id=order.order_no,
+                note=f'Online sale {order.order_no}',
+                allow_negative=True,
+            )
+    receipt = Receipt.objects.create(
+        tenant=tenant,
+        rec_no=next_no('REC', Receipt, 'rec_no', tenant),
+        rdate=today,
+        invoice=invoice,
+        customer=customer,
+        amount=amounts['payment_total'],
+        method='โอนเงิน',
+        note=f'รับชำระออนไลน์ {order.order_no}',
+    )
+    journal_lines = _build_online_sale_journal_lines(order, amounts, accounts, stock_total_cost)
+    journal = post_journal(
+        today,
+        f'ขายออนไลน์ {order.order_no}',
+        journal_lines,
+        'online_sale',
+        order.order_no,
+        tenant=tenant,
+    )
+    if order.payment_slip:
+        _attach_online_payment_slip_to_journal(journal, order)
+    invoice.journal = journal
+    invoice.save(update_fields=['journal'])
+    receipt.journal = journal
+    receipt.save(update_fields=['journal'])
+    order.status = OnlineOrder.STATUS_APPROVED
+    order.approved_at = timezone.now()
+    order.approved_by = user if user and user.is_authenticated else None
+    order.approved_invoice = invoice
+    order.save(update_fields=['status', 'approved_at', 'approved_by', 'approved_invoice'])
+    return invoice
+
+
+def _attach_online_payment_slip_to_journal(journal, order):
+    """Copy online-order transfer slip onto the posted journal as the attachment."""
+    from django.core.files.base import ContentFile
+
+    slip = order.payment_slip
+    if not slip:
+        return None
+    original_name = Path(slip.name).name
+    safe_name = get_valid_filename(original_name) or f'slip_{order.order_no}.jpg'
+    # Prefer a clear transfer-slip filename on the journal attachment.
+    stem = Path(safe_name).stem
+    suffix = Path(safe_name).suffix.lower() or '.jpg'
+    attach_name = f'สลิปโอนเงิน_{order.order_no}_{stem}{suffix}'
+    content_type = ''
+    lower = suffix.lower()
+    if lower in {'.jpg', '.jpeg'}:
+        content_type = 'image/jpeg'
+    elif lower == '.png':
+        content_type = 'image/png'
+    elif lower == '.gif':
+        content_type = 'image/gif'
+    elif lower == '.webp':
+        content_type = 'image/webp'
+    elif lower == '.pdf':
+        content_type = 'application/pdf'
+    slip.open('rb')
+    try:
+        file_bytes = slip.read()
+    finally:
+        slip.close()
+    attachment = JournalAttachment(
+        journal=journal,
+        original_name=attach_name,
+        content_type=content_type,
+    )
+    attachment.file.save(attach_name, ContentFile(file_bytes), save=True)
+    return attachment
+
+
+def build_online_order_approve_preview(order, tenant, post_data=None):
+    """Build journal/stock preview before posting an online sale."""
+    today = date.today()
+    amounts = _online_order_amount_breakdown(order, tenant)
+    item_rows, stock_rows, stock_total_cost = _online_order_stock_preview(order)
+    include_vat = amounts['payment_vat'] > 0
+    include_cogs = stock_total_cost > 0
+    account_fields = _online_sale_account_fields(
+        tenant, include_vat=include_vat, include_cogs=include_cogs,
+    )
+    if post_data:
+        for field in account_fields:
+            selected = (post_data.get(field['field_name']) or '').strip()
+            if selected:
+                field['suggested_code'] = selected
+    accounts = _pick_online_sale_accounts(
+        tenant, post_data, include_vat=include_vat, include_cogs=include_cogs,
+    )
+    lines_raw = _build_online_sale_journal_lines(order, amounts, accounts, stock_total_cost)
+    payment_slip_url = ''
+    payment_slip_name = ''
+    if order.payment_slip:
+        try:
+            payment_slip_url = order.payment_slip.url
+            payment_slip_name = Path(order.payment_slip.name).name
+        except Exception:
+            payment_slip_url = ''
+            payment_slip_name = ''
+    return {
+        'order': order,
+        'post_date': today,
+        'items': item_rows,
+        'stock_rows': stock_rows,
+        'journal_lines': _journal_lines_for_display(tenant, lines_raw),
+        'account_fields': account_fields,
+        'stock_total_cost': stock_total_cost,
+        'payment_subtotal_ex_vat': amounts['payment_subtotal_ex_vat'],
+        'payment_vat': amounts['payment_vat'],
+        'payment_total': amounts['payment_total'],
+        'vat_mode': amounts['vat_mode'],
+        'vat_rate_percent': amounts['vat_rate_percent'],
+        'journal_description': f'ขายออนไลน์ {order.order_no}',
+        'payment_slip_url': payment_slip_url,
+        'payment_slip_name': payment_slip_name,
+        'has_payment_slip': bool(payment_slip_url),
+    }
+
+
+@transaction.atomic
+def online_payment_view(request, order_id):
+    if not hasattr(request, 'tenant') or not request.tenant:
+        return HttpResponse('Tenant not found', status=404)
+    tenant = request.tenant
+    order = get_object_or_404(
+        OnlineOrder.objects.prefetch_related('items__product'),
+        pk=order_id,
+        tenant=tenant,
+    )
+    approve_preview = None
+    if request.method == 'POST':
+        action = (request.POST.get('action') or '').strip()
+        if action == 'mark_for_approval':
+            order.status = OnlineOrder.STATUS_PENDING_APPROVAL
+            order.payment_note = (request.POST.get('payment_note') or '').strip()
+            order.save(update_fields=['status', 'payment_note'])
+            messages.success(request, 'ส่งรายการเพื่อรออนุมัติแล้ว')
+            return tenant_redirect(request, 'accounting:online_payment', order_id=order.id)
+        if action == 'upload_payment_slip':
+            slip = request.FILES.get('payment_slip')
+            if not slip:
+                messages.error(request, 'กรุณาเลือกไฟล์สลิปโอนเงิน')
+                return tenant_redirect(request, 'accounting:online_payment', order_id=order.id)
+            order.payment_slip = slip
+            payment_note = (request.POST.get('payment_note') or '').strip()
+            if payment_note:
+                order.payment_note = payment_note
+            if order.status == OnlineOrder.STATUS_PENDING:
+                order.status = OnlineOrder.STATUS_PENDING_APPROVAL
+            order.save(update_fields=['payment_slip', 'payment_note', 'status'])
+            messages.success(request, 'อัพโหลดสลิปโอนเงินแล้ว')
+            return tenant_redirect(request, 'accounting:online_payment', order_id=order.id)
+        if action in ('approve_order_preview', 'approve_order'):
+            if not is_tenant_admin_user(request.user, tenant):
+                messages.error(request, 'เฉพาะ Tenant Admin เท่านั้นที่อนุมัติและบันทึกขายได้')
+                return tenant_redirect(request, 'accounting:online_payment', order_id=order.id)
+            if order.status == OnlineOrder.STATUS_APPROVED and order.approved_invoice_id:
+                messages.info(request, f'อนุมัติแล้ว (ใบกำกับ {order.approved_invoice.inv_no})')
+                return tenant_redirect(request, 'accounting:online_payment', order_id=order.id)
+            try:
+                approve_preview = build_online_order_approve_preview(order, tenant, request.POST)
+            except ValueError as exc:
+                messages.error(request, str(exc))
+                return tenant_redirect(request, 'accounting:online_payment', order_id=order.id)
+        if action == 'approve_order_confirm':
+            if not is_tenant_admin_user(request.user, tenant):
+                messages.error(request, 'เฉพาะ Tenant Admin เท่านั้นที่อนุมัติและบันทึกขายได้')
+                return tenant_redirect(request, 'accounting:online_payment', order_id=order.id)
+            if order.status == OnlineOrder.STATUS_APPROVED and order.approved_invoice_id:
+                messages.info(request, f'อนุมัติแล้ว (ใบกำกับ {order.approved_invoice.inv_no})')
+                return tenant_redirect(request, 'accounting:online_payment', order_id=order.id)
+            try:
+                invoice = _post_approved_online_order(order, tenant, request.user, request.POST)
+            except ValueError as exc:
+                messages.error(request, str(exc))
+                try:
+                    approve_preview = build_online_order_approve_preview(order, tenant, request.POST)
+                except ValueError:
+                    approve_preview = None
+                # Fall through to re-render modal with selected accounts
+            else:
+                messages.success(request, f'อนุมัติออเดอร์แล้ว และบันทึกขายเป็น {invoice.inv_no}')
+                return tenant_redirect(request, 'accounting:online_payment', order_id=order.id)
+    amounts = _online_order_amount_breakdown(order, tenant)
+    vat_mode = amounts['vat_mode']
+    vat_rate = amounts['vat_rate']
+    payment_total = amounts['payment_total']
+    payment_subtotal_ex_vat = amounts['payment_subtotal_ex_vat']
+    payment_vat = amounts['payment_vat']
+
+    qr_data_uri = ''
+    qr_image_url = ''
+    qr_error = ''
+    ecommerce_setting = get_ecommerce_setting_safe(tenant)
+    if ecommerce_setting and getattr(ecommerce_setting, 'promptpay_qr_image', None):
+        try:
+            if ecommerce_setting.promptpay_qr_image:
+                qr_image_url = ecommerce_setting.promptpay_qr_image.url
+        except Exception:
+            qr_image_url = ''
+    promptpay_id, promptpay_account_name = _resolve_promptpay_for_online_payment(tenant)
+    if qr_image_url:
+        pass
+    elif promptpay_id and order.total > 0:
+        try:
+            qr_data_uri = promptpay_qr_data_uri(promptpay_id, order.total)
+        except Exception as exc:
+            qr_error = str(exc)
+    else:
+        qr_error = 'ยังไม่ได้ตั้งค่า PromptPay Mobile/QR ใน Ecommerce Settings'
+    return render(request, 'accounting/online_payment.html', _online_storefront_context(
+        request,
+        tenant,
+        section='online_products',
+        order=order,
+        qr_data_uri=qr_data_uri,
+        qr_image_url=qr_image_url,
+        qr_error=qr_error,
+        promptpay_account_name=promptpay_account_name,
+        ecommerce_vat_mode=vat_mode,
+        ecommerce_vat_rate_percent=(vat_rate * Decimal('100')).quantize(Decimal('0.01')),
+        payment_subtotal_ex_vat=payment_subtotal_ex_vat,
+        payment_vat=payment_vat,
+        payment_total=payment_total,
+        approve_preview=approve_preview,
+    ))
+
+
+def ecommerce_settings_view(request):
+    if not hasattr(request, 'tenant') or not request.tenant:
+        return HttpResponse('Tenant not found', status=404)
+    tenant = request.tenant
+    setting = EcommerceSetting.objects.filter(tenant=tenant).first()
+    if setting is None:
+        setting = EcommerceSetting(tenant=tenant)
+    form = EcommerceSettingForm(request.POST or None, request.FILES or None, instance=setting)
+    if request.method == 'POST':
+        if form.is_valid():
+            obj = form.save(commit=False)
+            obj.tenant = tenant
+            obj.save()
+            messages.success(request, 'บันทึกตั้งค่า Ecommerce แล้ว')
+            return tenant_redirect(request, 'accounting:ecommerce_settings')
+        messages.error(request, 'บันทึกไม่สำเร็จ กรุณาตรวจสอบข้อมูล')
+    return render(request, 'accounting/ecommerce_settings.html', {
+        'section': 'ecommerce_settings',
+        'form': form,
+    })
+
+
+def ecommerce_products_manage_view(request):
+    if not hasattr(request, 'tenant') or not request.tenant:
+        return HttpResponse('Tenant not found', status=404)
+    tenant = request.tenant
+    flags = _online_feature_flags()
+
+    def _to_decimal(value, default='0'):
+        try:
+            return Decimal(str(value or default))
+        except Exception:
+            return Decimal(default)
+
+    if request.method == 'POST':
+        action = (request.POST.get('action') or '').strip()
+        if action == 'create_product':
+            code = (request.POST.get('code') or '').strip()
+            if not code:
+                code = f"EP{Product.objects.filter(tenant=tenant).count() + 1:04d}"
+            existing = Product.objects.filter(tenant=tenant, code=code).first()
+            if existing:
+                product = existing
+            else:
+                product = Product(
+                    tenant=tenant,
+                    code=code,
+                    product_type='product',
+                    cost=Decimal('0.00'),
+                    qty=Decimal('0.00'),
+                    online_visible=True if flags['has_online_visible'] else getattr(Product, 'online_visible', True),
+                )
+            product.name = (request.POST.get('name') or '').strip()
+            product.description = (request.POST.get('description') or '').strip()
+            product.price = _to_decimal(request.POST.get('price'), '0.00')
+            if flags['has_specs']:
+                product.specs = (request.POST.get('specs') or '').strip()
+            if flags['has_promo_price']:
+                product.promo_price = _to_decimal(request.POST.get('promo_price'), '0.00')
+            if flags['has_online_visible']:
+                # Checked by default on the create form; unchecked means intentionally hidden.
+                product.online_visible = request.POST.get('online_visible') == 'on'
+            image_1 = request.FILES.get('image_1')
+            if image_1:
+                product.image = image_1
+            if not product.name:
+                messages.error(request, 'กรุณาระบุชื่อสินค้า')
+                return tenant_redirect(request, 'accounting:ecommerce_products_manage')
+            try:
+                product.save()
+            except Exception as exc:
+                messages.error(request, f'บันทึกสินค้าไม่สำเร็จ: {exc}')
+                return tenant_redirect(request, 'accounting:ecommerce_products_manage')
+            if flags['has_gallery']:
+                gallery_files = [request.FILES.get('image_2'), request.FILES.get('image_3')]
+                sort_order = 0
+                for uploaded in gallery_files:
+                    if uploaded:
+                        ProductImage.objects.create(
+                            tenant=tenant,
+                            product=product,
+                            image=uploaded,
+                            sort_order=sort_order,
+                        )
+                        sort_order += 1
+            if existing:
+                messages.success(request, f'เขียนทับสินค้า Ecommerce {product.code} แล้ว')
+            else:
+                messages.success(request, f'เพิ่มสินค้า Ecommerce {product.code} แล้ว')
+            return tenant_redirect(request, 'accounting:ecommerce_products_manage')
+        if action == 'update_product':
+            product = get_object_or_404(Product, pk=request.POST.get('product_id'), tenant=tenant)
+            product.name = (request.POST.get('name') or product.name).strip()
+            product.description = (request.POST.get('description') or '').strip()
+            product.price = _to_decimal(request.POST.get('price'), str(product.price or '0.00'))
+            if flags['has_promo_price']:
+                product.promo_price = _to_decimal(request.POST.get('promo_price'), '0.00')
+            if flags['has_specs']:
+                product.specs = (request.POST.get('specs') or '').strip()
+            if flags['has_online_visible']:
+                product.online_visible = request.POST.get('online_visible') == 'on'
+            image_1 = request.FILES.get('image_1')
+            if image_1:
+                product.image = image_1
+            product.save()
+            if flags['has_gallery']:
+                if request.POST.get('reset_images') == 'on':
+                    product.gallery_images.all().delete()
+                gallery_files = [request.FILES.get('image_2'), request.FILES.get('image_3')]
+                if any(gallery_files):
+                    product.gallery_images.all().delete()
+                    for idx, uploaded in enumerate(gallery_files):
+                        if uploaded:
+                            ProductImage.objects.create(
+                                tenant=tenant,
+                                product=product,
+                                image=uploaded,
+                                sort_order=idx,
+                            )
+            messages.success(request, f'อัปเดตสินค้า {product.code} แล้ว')
+            return tenant_redirect(request, 'accounting:ecommerce_products_manage')
+
+    products = _online_products_queryset(tenant, include_gallery=True).order_by('-id')
+    stock_products = Product.objects.filter(tenant=tenant, is_active=True, product_type='product').order_by('code')
+    for product in products:
+        product.online_display_price = _online_product_unit_price(product)
+    return render(request, 'accounting/ecommerce_products_manage.html', {
+        'section': 'ecommerce_products_manage',
+        'products': products,
+        'ecommerce_setting': get_ecommerce_setting_safe(tenant),
+        'has_promo_price': flags['has_promo_price'],
+        'has_specs': flags['has_specs'],
+        'has_online_visible': flags['has_online_visible'],
+        'stock_products': stock_products,
+        'thb': thb,
+    })
+
+
 def sales_history_view(request):
     if not hasattr(request, 'tenant') or not request.tenant:
         return HttpResponse('Tenant not found', status=404)
@@ -8973,7 +10338,7 @@ def withholding_tax_certificate_form_view(request, receipt_id):
     certificate = WithholdingTaxCertificate.objects.filter(receipt=receipt, tenant=tenant).first()
 
     if request.method == 'POST':
-        form = WithholdingTaxCertificateForm(request.POST)
+        form = WithholdingTaxCertificateForm(request.POST, instance=certificate)
         if form.is_valid():
             certificate = form.save(commit=False)
             certificate.tenant = tenant
@@ -8984,6 +10349,7 @@ def withholding_tax_certificate_form_view(request, receipt_id):
             messages.success(request, f'บันทึกใบหัก ณ ที่จ่าย {certificate.certificate_no} สำเร็จ')
             return tenant_redirect(request, 'accounting:sales_history')
     else:
+        cs = get_company_setting_safe(tenant)
         initial = {
             'certificate_date': receipt.rdate,
             'gross_amount': receipt.amount,
@@ -8991,10 +10357,12 @@ def withholding_tax_certificate_form_view(request, receipt_id):
             'payer_name': receipt.customer.name if receipt.customer else '',
             'payer_tax_id': receipt.customer.tax_id if receipt.customer else '',
             'payer_address': receipt.customer.address if receipt.customer else '',
-            'payee_name': get_company_setting_safe().company_name if get_company_setting_safe() else '',
-            'payee_tax_id': get_company_setting_safe().tax_id if get_company_setting_safe() else '',
-            'payee_address': get_company_setting_safe().address if get_company_setting_safe() else '',
+            'payee_name': cs.company_name if cs else '',
+            'payee_tax_id': cs.tax_id if cs else '',
+            'payee_address': cs.address if cs else '',
             'tax_rate': Decimal('3.00') if receipt.amount else Decimal('0.00'),
+            'show_signature': bool(cs and cs.show_signature_on_docs),
+            'show_stamp': bool(cs and cs.show_stamp_on_docs),
         }
         form = WithholdingTaxCertificateForm(instance=certificate, initial=initial if not certificate else None)
 
@@ -9003,6 +10371,7 @@ def withholding_tax_certificate_form_view(request, receipt_id):
         'receipt': receipt,
         'certificate': certificate,
         'form': form,
+        'company_settings': get_company_setting_safe(tenant),
     })
 
 
@@ -9033,7 +10402,7 @@ def purchase_withholding_tax_view(request, purchase_id):
         initial = {
             'certificate_date': purchase.pdate,
             'gross_amount': purchase.total,
-            'withheld_amount': Decimal('0.00'),
+            'withheld_amount': Decimal(str(purchase.withholding_tax or 0)) or Decimal('0.00'),
             'payer_name': cs.company_name if cs else '',
             'payer_tax_id': cs.tax_id if cs else '',
             'payer_address': cs.address if cs else '',
@@ -9041,6 +10410,8 @@ def purchase_withholding_tax_view(request, purchase_id):
             'payee_tax_id': purchase.supplier.tax_id if purchase.supplier.tax_id else '',
             'payee_address': purchase.supplier.address if purchase.supplier.address else '',
             'tax_rate': Decimal('3.00'),
+            'show_signature': bool(cs and cs.show_signature_on_docs),
+            'show_stamp': bool(cs and cs.show_stamp_on_docs),
         }
         form = WithholdingTaxCertificateForm(instance=certificate, initial=initial if not certificate else None)
 
@@ -9049,6 +10420,7 @@ def purchase_withholding_tax_view(request, purchase_id):
         'purchase': purchase,
         'certificate': certificate,
         'form': form,
+        'company_settings': get_company_setting_safe(tenant),
     })
 
 

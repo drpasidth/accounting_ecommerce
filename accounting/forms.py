@@ -1,6 +1,6 @@
 from django import forms
 
-from .models import Account, AppSetting, CompanySetting, Customer, FixedAsset, Product, Supplier, WithholdingTaxCertificate
+from .models import Account, AppSetting, CompanySetting, Customer, EcommerceSetting, FixedAsset, Product, Supplier, WithholdingTaxCertificate
 
 
 class AccountForm(forms.ModelForm):
@@ -80,7 +80,11 @@ class SupplierForm(forms.ModelForm):
 class ProductForm(forms.ModelForm):
     class Meta:
         model = Product
-        fields = ['code', 'name', 'product_type', 'unit', 'cost', 'price', 'min_qty', 'description', 'storage_location', 'barcode', 'image']
+        fields = [
+            'code', 'name', 'product_type', 'unit', 'cost', 'price', 'promo_price',
+            'min_qty', 'description', 'specs', 'storage_location', 'barcode',
+            'online_visible', 'image',
+        ]
         widgets = {
             'code': forms.TextInput(attrs={'class': 'form-control', 'placeholder': 'เช่น P001'}),
             'product_type': forms.Select(attrs={'class': 'form-select'}),
@@ -88,10 +92,13 @@ class ProductForm(forms.ModelForm):
             'unit': forms.Select(attrs={'class': 'form-select'}),
             'cost': forms.NumberInput(attrs={'class': 'form-control', 'step': '0.01'}),
             'price': forms.NumberInput(attrs={'class': 'form-control', 'step': '0.01'}),
+            'promo_price': forms.NumberInput(attrs={'class': 'form-control', 'step': '0.01'}),
             'min_qty': forms.NumberInput(attrs={'class': 'form-control', 'step': '0.01'}),
             'description': forms.Textarea(attrs={'class': 'form-control', 'rows': 3, 'placeholder': 'รายละเอียดสินค้า (ถ้ามี)'}),
+            'specs': forms.Textarea(attrs={'class': 'form-control', 'rows': 3, 'placeholder': 'สเป็กสินค้า เช่น วัสดุ/ขนาด/น้ำหนัก'}),
             'storage_location': forms.TextInput(attrs={'class': 'form-control', 'placeholder': 'เช่น ชั้น A-2'}),
             'barcode': forms.TextInput(attrs={'class': 'form-control', 'placeholder': 'รหัส Barcode'}),
+            'online_visible': forms.CheckboxInput(attrs={'class': 'form-check-input'}),
             'image': forms.FileInput(attrs={'class': 'form-control', 'accept': 'image/*'}),
         }
 
@@ -232,7 +239,7 @@ class WithholdingTaxCertificateForm(forms.ModelForm):
                   'tax_rate', 'gross_amount', 'withheld_amount',
                   'payer_name', 'payer_tax_id', 'payer_branch_code', 'payer_address',
                   'payee_name', 'payee_tax_id', 'payee_branch_code', 'payee_address',
-                  'payer_condition', 'note']
+                  'payer_condition', 'note', 'show_signature', 'show_stamp']
         widgets = {
             'certificate_date': forms.DateInput(attrs={'type': 'date', 'class': 'form-control'}, format='%Y-%m-%d'),
             'payment_date': forms.DateInput(attrs={'type': 'date', 'class': 'form-control'}, format='%Y-%m-%d'),
@@ -259,6 +266,8 @@ class WithholdingTaxCertificateForm(forms.ModelForm):
             'payee_address': forms.Textarea(attrs={'rows': 3, 'class': 'form-control'}),
             'payer_condition': forms.RadioSelect(attrs={'class': 'form-check-input'}),
             'note': forms.Textarea(attrs={'rows': 2, 'class': 'form-control'}),
+            'show_signature': forms.CheckboxInput(attrs={'class': 'form-check-input'}),
+            'show_stamp': forms.CheckboxInput(attrs={'class': 'form-check-input'}),
         }
 
     def clean_payer_tax_id(self):
@@ -408,6 +417,118 @@ class AppSettingForm(forms.ModelForm):
                 'rows': 4,
                 'placeholder': 'ข้อความรับรองซอฟต์แวร์ตามมาตรฐานกรมสรรพากร (แสดงท้ายหน้า Home)',
             }),
+        }
+
+
+class EcommerceSettingForm(forms.ModelForm):
+    class Meta:
+        model = EcommerceSetting
+        fields = [
+            'store_name', 'logo', 'announcement_text', 'ecommerce_vat_mode', 'ecommerce_vat_rate_percent',
+            'promptpay_mobile', 'promptpay_qr_image', 'nav_items',
+            'hero_image', 'hero_eyebrow',
+            'hero_title', 'hero_title_font', 'hero_title_color', 'hero_title_size',
+            'hero_subtitle', 'hero_subtitle_font', 'hero_subtitle_color', 'hero_subtitle_size',
+            'hero_cta_label',
+            'banner_1_title', 'banner_1_title_font', 'banner_1_title_color', 'banner_1_title_size',
+            'banner_1_title_align', 'banner_1_title_valign', 'banner_1_image',
+            'banner_2_title', 'banner_2_title_font', 'banner_2_title_color', 'banner_2_title_size',
+            'banner_2_title_align', 'banner_2_title_valign', 'banner_2_image',
+            'banner_3_title', 'banner_3_title_font', 'banner_3_title_color', 'banner_3_title_size',
+            'banner_3_title_align', 'banner_3_title_valign', 'banner_3_image',
+            'banner_4_title', 'banner_4_title_font', 'banner_4_title_color', 'banner_4_title_size',
+            'banner_4_title_align', 'banner_4_title_valign', 'banner_4_image',
+            'new_in_title', 'featured_eyebrow', 'featured_title',
+            'promo_1_eyebrow', 'promo_1_title', 'promo_1_image',
+            'promo_2_eyebrow', 'promo_2_title', 'promo_2_image',
+            'world_title', 'world_subtitle', 'world_cta_label', 'world_image',
+            'service_1_title', 'service_1_text',
+            'service_2_title', 'service_2_text',
+            'service_3_title', 'service_3_text',
+            'service_4_title', 'service_4_text',
+            'about_title', 'about_text', 'contact_text',
+            'newsletter_title', 'newsletter_text',
+            'footer_note', 'copyright_text',
+        ]
+        widgets = {
+            'store_name': forms.TextInput(attrs={'class': 'form-control', 'placeholder': 'ชื่อร้าน / แบรนด์'}),
+            'logo': forms.ClearableFileInput(attrs={'class': 'form-control', 'accept': 'image/*'}),
+            'announcement_text': forms.TextInput(attrs={'class': 'form-control', 'placeholder': 'แถบประกาศด้านบน'}),
+            'ecommerce_vat_mode': forms.Select(attrs={'class': 'form-select'}),
+            'ecommerce_vat_rate_percent': forms.NumberInput(attrs={'class': 'form-control', 'step': '0.01', 'min': '0', 'max': '100'}),
+            'promptpay_mobile': forms.TextInput(attrs={'class': 'form-control', 'placeholder': 'เช่น 0812345678'}),
+            'promptpay_qr_image': forms.ClearableFileInput(attrs={'class': 'form-control', 'accept': 'image/*'}),
+            'nav_items': forms.Textarea(attrs={
+                'class': 'form-control', 'rows': 4,
+                'placeholder': 'Home|#\nShop|#shop\nNew In|#new-in\nAbout|#about',
+            }),
+            'hero_image': forms.ClearableFileInput(attrs={'class': 'form-control', 'accept': 'image/*'}),
+            'hero_eyebrow': forms.TextInput(attrs={'class': 'form-control'}),
+            'hero_title': forms.TextInput(attrs={'class': 'form-control', 'placeholder': 'หัวข้อใหญ่หน้าร้าน'}),
+            'hero_title_font': forms.Select(attrs={'class': 'form-select'}),
+            'hero_title_color': forms.TextInput(attrs={'class': 'form-control form-control-color', 'type': 'color'}),
+            'hero_title_size': forms.NumberInput(attrs={'class': 'form-control', 'min': 12, 'max': 160}),
+            'hero_subtitle': forms.Textarea(attrs={'class': 'form-control', 'rows': 2}),
+            'hero_subtitle_font': forms.Select(attrs={'class': 'form-select'}),
+            'hero_subtitle_color': forms.TextInput(attrs={'class': 'form-control form-control-color', 'type': 'color'}),
+            'hero_subtitle_size': forms.NumberInput(attrs={'class': 'form-control', 'min': 10, 'max': 64}),
+            'hero_cta_label': forms.TextInput(attrs={'class': 'form-control'}),
+            'banner_1_title': forms.TextInput(attrs={'class': 'form-control'}),
+            'banner_1_title_font': forms.Select(attrs={'class': 'form-select'}),
+            'banner_1_title_color': forms.TextInput(attrs={'class': 'form-control form-control-color', 'type': 'color'}),
+            'banner_1_title_size': forms.NumberInput(attrs={'class': 'form-control', 'min': 12, 'max': 96}),
+            'banner_1_title_align': forms.Select(attrs={'class': 'form-select'}),
+            'banner_1_title_valign': forms.Select(attrs={'class': 'form-select'}),
+            'banner_1_image': forms.ClearableFileInput(attrs={'class': 'form-control', 'accept': 'image/*'}),
+            'banner_2_title': forms.TextInput(attrs={'class': 'form-control'}),
+            'banner_2_title_font': forms.Select(attrs={'class': 'form-select'}),
+            'banner_2_title_color': forms.TextInput(attrs={'class': 'form-control form-control-color', 'type': 'color'}),
+            'banner_2_title_size': forms.NumberInput(attrs={'class': 'form-control', 'min': 12, 'max': 96}),
+            'banner_2_title_align': forms.Select(attrs={'class': 'form-select'}),
+            'banner_2_title_valign': forms.Select(attrs={'class': 'form-select'}),
+            'banner_2_image': forms.ClearableFileInput(attrs={'class': 'form-control', 'accept': 'image/*'}),
+            'banner_3_title': forms.TextInput(attrs={'class': 'form-control'}),
+            'banner_3_title_font': forms.Select(attrs={'class': 'form-select'}),
+            'banner_3_title_color': forms.TextInput(attrs={'class': 'form-control form-control-color', 'type': 'color'}),
+            'banner_3_title_size': forms.NumberInput(attrs={'class': 'form-control', 'min': 12, 'max': 96}),
+            'banner_3_title_align': forms.Select(attrs={'class': 'form-select'}),
+            'banner_3_title_valign': forms.Select(attrs={'class': 'form-select'}),
+            'banner_3_image': forms.ClearableFileInput(attrs={'class': 'form-control', 'accept': 'image/*'}),
+            'banner_4_title': forms.TextInput(attrs={'class': 'form-control'}),
+            'banner_4_title_font': forms.Select(attrs={'class': 'form-select'}),
+            'banner_4_title_color': forms.TextInput(attrs={'class': 'form-control form-control-color', 'type': 'color'}),
+            'banner_4_title_size': forms.NumberInput(attrs={'class': 'form-control', 'min': 12, 'max': 96}),
+            'banner_4_title_align': forms.Select(attrs={'class': 'form-select'}),
+            'banner_4_title_valign': forms.Select(attrs={'class': 'form-select'}),
+            'banner_4_image': forms.ClearableFileInput(attrs={'class': 'form-control', 'accept': 'image/*'}),
+            'new_in_title': forms.TextInput(attrs={'class': 'form-control'}),
+            'featured_eyebrow': forms.TextInput(attrs={'class': 'form-control'}),
+            'featured_title': forms.TextInput(attrs={'class': 'form-control'}),
+            'promo_1_eyebrow': forms.TextInput(attrs={'class': 'form-control'}),
+            'promo_1_title': forms.TextInput(attrs={'class': 'form-control'}),
+            'promo_1_image': forms.ClearableFileInput(attrs={'class': 'form-control', 'accept': 'image/*'}),
+            'promo_2_eyebrow': forms.TextInput(attrs={'class': 'form-control'}),
+            'promo_2_title': forms.TextInput(attrs={'class': 'form-control'}),
+            'promo_2_image': forms.ClearableFileInput(attrs={'class': 'form-control', 'accept': 'image/*'}),
+            'world_title': forms.TextInput(attrs={'class': 'form-control'}),
+            'world_subtitle': forms.Textarea(attrs={'class': 'form-control', 'rows': 2}),
+            'world_cta_label': forms.TextInput(attrs={'class': 'form-control'}),
+            'world_image': forms.ClearableFileInput(attrs={'class': 'form-control', 'accept': 'image/*'}),
+            'service_1_title': forms.TextInput(attrs={'class': 'form-control'}),
+            'service_1_text': forms.TextInput(attrs={'class': 'form-control'}),
+            'service_2_title': forms.TextInput(attrs={'class': 'form-control'}),
+            'service_2_text': forms.TextInput(attrs={'class': 'form-control'}),
+            'service_3_title': forms.TextInput(attrs={'class': 'form-control'}),
+            'service_3_text': forms.TextInput(attrs={'class': 'form-control'}),
+            'service_4_title': forms.TextInput(attrs={'class': 'form-control'}),
+            'service_4_text': forms.TextInput(attrs={'class': 'form-control'}),
+            'about_title': forms.TextInput(attrs={'class': 'form-control'}),
+            'about_text': forms.Textarea(attrs={'class': 'form-control', 'rows': 4}),
+            'contact_text': forms.Textarea(attrs={'class': 'form-control', 'rows': 3}),
+            'newsletter_title': forms.TextInput(attrs={'class': 'form-control'}),
+            'newsletter_text': forms.TextInput(attrs={'class': 'form-control'}),
+            'footer_note': forms.TextInput(attrs={'class': 'form-control'}),
+            'copyright_text': forms.TextInput(attrs={'class': 'form-control', 'placeholder': '© 2026 Brand. All rights reserved.'}),
         }
 
 

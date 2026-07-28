@@ -17,6 +17,7 @@ FEATURES = [
     ('inventory', 'สต็อคสินค้า', 'contacts'),
     ('inventory_reports', 'รายงานสินค้า', 'contacts'),
     ('sales', 'การขาย', 'sales'),
+    ('ecommerce', 'Ecommerce', 'sales'),
     ('purchases', 'การซื้อ', 'purchases'),
     ('electricity_bills', 'ค่าไฟฟ้า', 'purchases'),
     ('payments', 'รับ-จ่ายชำระ', 'finance'),
@@ -44,6 +45,7 @@ DEFAULT_PACKAGE_FEATURES = {
         'dashboard', 'company_settings', 'fiscal_years', 'accounts', 'fixed_assets',
         'journals', 'auto_journal', 'ai_assistant', 'contacts', 'inventory', 'inventory_reports',
         'sales', 'purchases', 'electricity_bills', 'payments', 'customer_deposits',
+        'ecommerce',
         'vendor_deposits', 'payroll', 'finance_hub', 'tax_reports', 'wht_reports', 'audit_trail',
         'reports', 'business_analysis',
     ],
@@ -87,6 +89,15 @@ URL_FEATURE_MAP = {
     'accounting:stock_issue_receive': 'inventory',
     'accounting:inventory_reports': 'inventory_reports',
     'accounting:sales': 'sales',
+    'accounting:ecommerce_settings': 'ecommerce',
+    'accounting:ecommerce_products_manage': 'ecommerce',
+    'accounting:ecommerce_sales_report': 'ecommerce',
+    'accounting:online_products': 'ecommerce',
+    'accounting:online_product_detail': 'ecommerce',
+    'accounting:online_add_to_cart': 'ecommerce',
+    'accounting:online_cart': 'ecommerce',
+    'accounting:online_checkout': 'ecommerce',
+    'accounting:online_payment': 'ecommerce',
     'accounting:sales_receivables': 'sales',
     'accounting:sales_history': 'sales',
     'accounting:edit_invoice': 'sales',
@@ -187,6 +198,8 @@ NAV_FEATURE_MAP = {
     'stock_issue_receive': 'inventory',
     'inventory_reports': 'inventory_reports',
     'sales': 'sales',
+    'ecommerce_settings': 'ecommerce',
+    'ecommerce_sales_report': 'ecommerce',
     'sales_receivables': 'sales',
     'quotations': 'sales',
     'sales_history': 'sales',
@@ -326,6 +339,22 @@ def load_user_permissions(user, tenant):
         return {key: perms for key, perms in cached.items() if key in package_features}
 
     rows = UserFeaturePermission.objects.filter(tenant=tenant, user=user)
+    existing_keys = {row.feature_key for row in rows}
+    missing_keys = [key for key in package_features if key not in existing_keys]
+    if missing_keys:
+        UserFeaturePermission.objects.bulk_create([
+            UserFeaturePermission(
+                tenant=tenant,
+                user=user,
+                feature_key=key,
+                can_view=True,
+                can_create=True,
+                can_update=True,
+                can_delete=True,
+            )
+            for key in missing_keys
+        ])
+        rows = UserFeaturePermission.objects.filter(tenant=tenant, user=user)
     perms = {}
     for row in rows:
         if row.feature_key not in package_features:

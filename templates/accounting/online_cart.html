@@ -1,0 +1,133 @@
+{% extends 'accounting/online_store_base.html' %}
+{% load accounting_extras %}
+
+{% block page_title %}Basket{% endblock %}
+
+{% block extra_head %}
+<style>
+    .cart-item-product {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+    }
+    .cart-item-thumb {
+        width: 56px;
+        height: 56px;
+        object-fit: contain;
+        background: #f4f4f4;
+        border: 1px solid var(--line);
+        flex-shrink: 0;
+    }
+    .cart-item-thumb--empty {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 10px;
+        color: var(--muted);
+        text-transform: uppercase;
+        letter-spacing: .06em;
+    }
+    .cart-remove-btn {
+        width: 28px;
+        height: 28px;
+        border: 1px solid var(--line);
+        background: #fff;
+        color: #666;
+        border-radius: 4px;
+        cursor: pointer;
+        line-height: 1;
+        font-size: 16px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        margin-left: 8px;
+    }
+    .cart-remove-btn:hover {
+        color: #b42318;
+        border-color: #d0b2ad;
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="page" style="padding-top:28px;">
+<div class="stack-between mb-3">
+    <h1 class="section-title">Cart</h1>
+    <a href="{% tenant_url 'accounting:online_products' %}" class="btn secondary">Continue shopping</a>
+</div>
+<p class="muted mb-2">VAT mode: {{ ecommerce_vat_mode|default:'inclusive'|upper }} ({{ ecommerce_vat_rate_percent }}%)</p>
+
+<div class="panel">
+    <form method="post">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="update">
+        <table class="store-table">
+            <thead>
+                <tr>
+                    <th>Product</th>
+                    <th>Price</th>
+                    <th>Sale</th>
+                    <th>Qty</th>
+                    <th class="text-end">Total</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for row in rows %}
+                <tr>
+                    <td>
+                        <div class="cart-item-product">
+                            {% if row.product.image %}
+                            <img src="{{ row.product.image.url }}" alt="{{ row.product.name }}" class="cart-item-thumb">
+                            {% else %}
+                            <div class="cart-item-thumb cart-item-thumb--empty">No image</div>
+                            {% endif %}
+                            <span>{{ row.product.code }} — {{ row.product.name }}</span>
+                            <button
+                                type="submit"
+                                class="cart-remove-btn"
+                                name="remove_pid"
+                                value="{{ row.product.id }}"
+                                title="Remove item"
+                                aria-label="Remove item"
+                            >×</button>
+                        </div>
+                    </td>
+                    <td><span class="old-price" style="margin-left:0;">{{ row.normal_price|currency }}</span></td>
+                    <td>{{ row.unit_price|currency }}</td>
+                    <td>
+                        <input type="number" min="0" step="1" name="qty_{{ row.product.id }}" value="{{ row.qty }}" style="max-width:100px;">
+                    </td>
+                    <td class="text-end">
+                        <strong>{{ row.amount|currency }}</strong>
+                        <div class="small muted">ex VAT {{ row.line_ex_vat|currency }} + VAT {{ row.line_vat|currency }}</div>
+                    </td>
+                </tr>
+                {% empty %}
+                <tr>
+                    <td colspan="5" class="muted">Your cart is empty</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+        <div class="stack-between mt-3">
+            <button type="submit" class="btn secondary">Update cart</button>
+            <div style="font-size:15px;letter-spacing:.04em;text-transform:uppercase;text-align:right;">
+                <div>Subtotal {{ subtotal_ex_vat|currency }}</div>
+                <div>VAT {{ total_vat|currency }}</div>
+                <div style="font-size:18px;">Total {{ total|currency }}</div>
+            </div>
+        </div>
+    </form>
+    <div class="stack-row mt-3">
+        <form method="post">
+            {% csrf_token %}
+            <input type="hidden" name="action" value="clear">
+            <button type="submit" class="btn secondary">Clear</button>
+        </form>
+        {% if rows %}
+        <a href="{% tenant_url 'accounting:online_checkout' %}" class="btn">Checkout</a>
+        {% endif %}
+    </div>
+</div>
+</div>
+{% endblock %}

@@ -1,10 +1,10 @@
 from datetime import date
 from decimal import Decimal
 
-from django.db.models import Count, Sum
+from django.db.models import Count, Q, Sum
 from django.db.models.functions import TruncMonth
 
-from .models import Invoice, InvoiceItem, Purchase
+from .models import Invoice, InvoiceItem, OnlineOrder, Purchase
 
 AGING_BUCKETS = [
     ('current', 'ยังไม่ครบกำหนด'),
@@ -220,6 +220,192 @@ def build_sales_by_month(tenant, fiscal_year=None, start_date=None, end_date=Non
             'total': amount,
         })
     return result, grand_total
+
+
+def _th_month_label(month_date):
+    th_months = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.']
+    return f"{th_months[month_date.month - 1]} {month_date.year + 543}"
+
+
+def online_invoice_id_set(tenant):
+    """Invoice IDs that originated from approved ecommerce orders."""
+    ids = set(
+        OnlineOrder.objects.filter(tenant=tenant, approved_invoice_id__isnull=False)
+        .values_list('approved_invoice_id', flat=True)
+    )
+    extra = Invoice.objects.filter(tenant=tenant).filter(
+        Q(journal__ref_type='online_sale') | Q(note__startswith='Online order ')
+    ).values_list('id', flat=True)
+    ids.update(extra)
+    return ids
+
+
+def _ecommerce_invoice_qs(tenant, fiscal_year=None, start_date=None, end_date=None):
+    online_ids = online_invoice_id_set(tenant)
+    qs = Invoice.objects.filter(tenant=tenant, pk__in=online_ids).select_related('customer')
+    return _invoice_date_filter(qs, start_date, end_date, fiscal_year)
+
+
+def _ecommerce_invoice_item_qs(tenant, fiscal_year=None, start_date=None, end_date=None):
+    online_ids = online_invoice_id_set(tenant)
+    qs = InvoiceItem.objects.filter(
+        invoice__tenant=tenant,
+        invoice_id__in=online_ids,
+    ).select_related('invoice', 'product')
+    if fiscal_year:
+        qs = qs.filter(
+            invoice__idate__gte=fiscal_year.start_date,
+            invoice__idate__lte=fiscal_year.end_date,
+        )
+    if start_date:
+        qs = qs.filter(invoice__idate__gte=start_date)
+    if end_date:
+        qs = qs.filter(invoice__idate__lte=end_date)
+    return qs
+
+
+def build_ecommerce_sales_summary(tenant, fiscal_year=None, start_date=None, end_date=None):
+    invoices = _ecommerce_invoice_qs(tenant, fiscal_year, start_date, end_date)
+    invoice_count = invoices.count()
+    total = invoices.aggregate(s=Sum('total'))['s'] or Decimal('0.00')
+    vat = invoices.aggregate(s=Sum('vat'))['s'] or Decimal('0.00')
+    month_rows, _ = build_ecommerce_sales_by_month(tenant, fiscal_year, start_date, end_date)
+    product_rows, _ = build_ecommerce_sales_by_product(tenant, fiscal_year, start_date, end_date)
+    customer_rows, _ = build_ecommerce_sales_by_customer(tenant, fiscal_year, start_date, end_date)
+    pending_orders = OnlineOrder.objects.filter(
+        tenant=tenant,
+        status__in=[OnlineOrder.STATUS_PENDING, OnlineOrder.STATUS_PENDING_APPROVAL],
+    ).count()
+    return {
+        'invoice_count': invoice_count,
+        'total': total,
+        'vat': vat,
+        'pending_orders': pending_orders,
+        'month_rows': month_rows,
+        'top_products': product_rows[:10],
+        'top_customers': customer_rows[:10],
+    }
+
+
+def build_ecommerce_sales_by_customer(tenant, fiscal_year=None, start_date=None, end_date=None):
+    qs = _ecommerce_invoice_qs(tenant, fiscal_year, start_date, end_date)
+    rows = (
+        qs.values('customer_id', 'customer__name', 'customer__code')
+        .annotate(invoice_count=Count('id'), total=Sum('total'))
+        .order_by('-total')
+    )
+    result = []
+    grand_total = Decimal('0.00')
+    for row in rows:
+        amount = row['total'] or Decimal('0.00')
+        grand_total += amount
+        result.append({
+            'code': row['customer__code'] or '—',
+            'name': row['customer__name'] or '—',
+            'invoice_count': row['invoice_count'],
+            'total': amount,
+        })
+    return result, grand_total
+
+
+def build_ecommerce_sales_by_product(tenant, fiscal_year=None, start_date=None, end_date=None):
+    qs = _ecommerce_invoice_item_qs(tenant, fiscal_year, start_date, end_date)
+    product_rows = {}
+    for item in qs:
+        key = item.product_id or f'desc:{item.description}'
+        if key not in product_rows:
+            product_rows[key] = {
+                'code': item.product.code if item.product else '—',
+                'name': item.product.name if item.product else item.description,
+                'qty': Decimal('0.00'),
+                'total': Decimal('0.00'),
+            }
+        product_rows[key]['qty'] += item.qty
+        product_rows[key]['total'] += item.amount
+    result = sorted(product_rows.values(), key=lambda row: row['total'], reverse=True)
+    grand_total = sum((row['total'] for row in result), Decimal('0.00'))
+    return result, grand_total
+
+
+def build_ecommerce_sales_by_month(tenant, fiscal_year=None, start_date=None, end_date=None):
+    qs = _ecommerce_invoice_qs(tenant, fiscal_year, start_date, end_date)
+    rows = (
+        qs.annotate(month=TruncMonth('idate'))
+        .values('month')
+        .annotate(invoice_count=Count('id'), total=Sum('total'))
+        .order_by('month')
+    )
+    result = []
+    grand_total = Decimal('0.00')
+    for row in rows:
+        month_date = row['month']
+        if not month_date:
+            continue
+        amount = row['total'] or Decimal('0.00')
+        grand_total += amount
+        result.append({
+            'label': _th_month_label(month_date),
+            'month': month_date,
+            'invoice_count': row['invoice_count'],
+            'total': amount,
+        })
+    return result, grand_total
+
+
+def build_ecommerce_sales_product_month_matrix(tenant, fiscal_year=None, start_date=None, end_date=None):
+    """Pivot: product rows × sales month columns."""
+    qs = _ecommerce_invoice_item_qs(tenant, fiscal_year, start_date, end_date)
+    month_keys = []
+    month_labels = {}
+    product_map = {}
+
+    for item in qs.iterator():
+        idate = item.invoice.idate
+        if not idate:
+            continue
+        month_key = (idate.year, idate.month)
+        if month_key not in month_labels:
+            month_date = date(idate.year, idate.month, 1)
+            month_labels[month_key] = _th_month_label(month_date)
+            month_keys.append(month_key)
+        prod_key = item.product_id or f'desc:{item.description}'
+        if prod_key not in product_map:
+            product_map[prod_key] = {
+                'code': item.product.code if item.product else '—',
+                'name': item.product.name if item.product else item.description,
+                'amounts': {},
+                'qty': Decimal('0.00'),
+                'total': Decimal('0.00'),
+            }
+        row = product_map[prod_key]
+        row['amounts'][month_key] = (row['amounts'].get(month_key, Decimal('0.00')) + item.amount)
+        row['qty'] += item.qty
+        row['total'] += item.amount
+
+    month_keys = sorted(month_keys)
+    columns = [{'key': key, 'label': month_labels[key]} for key in month_keys]
+    rows = []
+    for product in sorted(product_map.values(), key=lambda r: r['total'], reverse=True):
+        cells = []
+        for key in month_keys:
+            cells.append(product['amounts'].get(key, Decimal('0.00')))
+        rows.append({
+            'code': product['code'],
+            'name': product['name'],
+            'qty': product['qty'],
+            'cells': cells,
+            'total': product['total'],
+        })
+    column_totals = []
+    for idx in range(len(month_keys)):
+        column_totals.append(sum((row['cells'][idx] for row in rows), Decimal('0.00')))
+    grand_total = sum((row['total'] for row in rows), Decimal('0.00'))
+    return {
+        'columns': columns,
+        'rows': rows,
+        'column_totals': column_totals,
+        'grand_total': grand_total,
+    }
 
 
 def build_analysis_hub_summary(tenant, fiscal_year=None):

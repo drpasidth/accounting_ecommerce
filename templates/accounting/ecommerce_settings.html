@@ -1,0 +1,290 @@
+{% extends 'accounting/base.html' %}
+{% load accounting_extras %}
+
+{% block content %}
+<div class="d-flex align-items-center justify-content-between mb-3">
+    <div>
+        <h1 class="mb-0">🛍️ Ecommerce Settings</h1>
+        <small class="text-muted">ปรับแต่งหน้า E-Shop ได้เกือบทุกส่วน: เมนู, Hero, แบนเนอร์, โปรโมชั่น, บริการ, Footer</small>
+    </div>
+    <div class="d-flex gap-2">
+        <a href="{% tenant_url 'accounting:ecommerce_products_manage' %}" class="btn btn-outline-secondary">จัดการสินค้า</a>
+        <a href="{% tenant_url 'accounting:online_products' %}" class="btn btn-primary" target="_blank" rel="noopener">เปิด E-Shop</a>
+    </div>
+</div>
+
+<form method="post" enctype="multipart/form-data">
+    {% csrf_token %}
+
+    <div class="card panel p-4 mb-3">
+        <h5 class="mb-3">แบรนด์ &amp; เมนู</h5>
+        <div class="row g-3">
+            <div class="col-md-4">
+                <label class="form-label fw-semibold">ชื่อร้าน / แบรนด์</label>
+                {{ form.store_name }}
+            </div>
+            <div class="col-md-4">
+                <label class="form-label fw-semibold">โลโก้</label>
+                {{ form.logo }}
+                {% if form.instance.logo %}<div class="mt-2"><img src="{{ form.instance.logo.url }}" alt="logo" style="height:40px;"></div>{% endif %}
+            </div>
+            <div class="col-md-4">
+                <label class="form-label fw-semibold">แถบประกาศด้านบน</label>
+                {{ form.announcement_text }}
+            </div>
+            <div class="col-md-4">
+                <label class="form-label fw-semibold">VAT Mode (Ecommerce)</label>
+                {{ form.ecommerce_vat_mode }}
+            </div>
+            <div class="col-md-4">
+                <label class="form-label fw-semibold">VAT % (Ecommerce)</label>
+                {{ form.ecommerce_vat_rate_percent }}
+            </div>
+            <div class="col-md-4">
+                <label class="form-label fw-semibold">PromptPay Mobile</label>
+                {{ form.promptpay_mobile }}
+            </div>
+            <div class="col-md-4">
+                <label class="form-label fw-semibold">PromptPay QR Ready Image</label>
+                {{ form.promptpay_qr_image }}
+                {% if form.instance.promptpay_qr_image %}
+                <div class="mt-2"><img src="{{ form.instance.promptpay_qr_image.url }}" alt="PromptPay QR" style="height:80px;"></div>
+                {% endif %}
+            </div>
+            <div class="col-12">
+                <label class="form-label fw-semibold">เมนูนำทาง (หนึ่งบรรทัดต่อเมนู: ชื่อ|ลิงก์)</label>
+                {{ form.nav_items }}
+                <div class="form-text">ตัวอย่าง: <code>Shop|#shop</code> หรือ <code>About|#about</code></div>
+            </div>
+        </div>
+    </div>
+
+    <div class="card panel p-4 mb-3">
+        <h5 class="mb-3">Hero Banner</h5>
+        <div class="row g-3">
+            <div class="col-md-6">
+                <label class="form-label fw-semibold">รูป Hero</label>
+                {{ form.hero_image }}
+                {% if form.instance.hero_image %}<div class="mt-2"><img src="{{ form.instance.hero_image.url }}" alt="hero" style="max-height:120px;"></div>{% endif %}
+            </div>
+            <div class="col-md-3">
+                <label class="form-label fw-semibold">Eyebrow</label>
+                {{ form.hero_eyebrow }}
+            </div>
+            <div class="col-md-3">
+                <label class="form-label fw-semibold">ปุ่ม CTA</label>
+                {{ form.hero_cta_label }}
+            </div>
+            <div class="col-md-6">
+                <label class="form-label fw-semibold">หัวข้อ Hero</label>
+                {{ form.hero_title }}
+                <div class="row g-2 mt-2">
+                    <div class="col-md-5">
+                        <label class="form-label small">ฟอนท์</label>
+                        {{ form.hero_title_font }}
+                    </div>
+                    <div class="col-md-3">
+                        <label class="form-label small">สี</label>
+                        {{ form.hero_title_color }}
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label small">ขนาด (px)</label>
+                        {{ form.hero_title_size }}
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-6">
+                <label class="form-label fw-semibold">คำโปรย Hero</label>
+                {{ form.hero_subtitle }}
+                <div class="row g-2 mt-2">
+                    <div class="col-md-5">
+                        <label class="form-label small">ฟอนท์</label>
+                        {{ form.hero_subtitle_font }}
+                    </div>
+                    <div class="col-md-3">
+                        <label class="form-label small">สี</label>
+                        {{ form.hero_subtitle_color }}
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label small">ขนาด (px)</label>
+                        {{ form.hero_subtitle_size }}
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="card panel p-4 mb-3">
+        <h5 class="mb-3">Category Banners (4 ช่อง แบบ Couture / Sunglasses / Heritage / Bags)</h5>
+        <div class="row g-3">
+            <div class="col-md-6">
+                <div class="border rounded p-3 h-100">
+                    <div class="fw-semibold mb-2">Banner 1</div>
+                    <label class="form-label">หัวข้อ</label>{{ form.banner_1_title }}
+                    <div class="row g-2 mt-2">
+                        <div class="col-md-4"><label class="form-label small">ฟอนท์</label>{{ form.banner_1_title_font }}</div>
+                        <div class="col-md-2"><label class="form-label small">สี</label>{{ form.banner_1_title_color }}</div>
+                        <div class="col-md-3"><label class="form-label small">ขนาด (px)</label>{{ form.banner_1_title_size }}</div>
+                        <div class="col-md-3"><label class="form-label small">แนวนอน</label>{{ form.banner_1_title_align }}</div>
+                        <div class="col-md-3"><label class="form-label small">แนวตั้ง</label>{{ form.banner_1_title_valign }}</div>
+                    </div>
+                    <label class="form-label mt-2">รูป</label>{{ form.banner_1_image }}
+                </div>
+            </div>
+            <div class="col-md-6">
+                <div class="border rounded p-3 h-100">
+                    <div class="fw-semibold mb-2">Banner 2</div>
+                    <label class="form-label">หัวข้อ</label>{{ form.banner_2_title }}
+                    <div class="row g-2 mt-2">
+                        <div class="col-md-4"><label class="form-label small">ฟอนท์</label>{{ form.banner_2_title_font }}</div>
+                        <div class="col-md-2"><label class="form-label small">สี</label>{{ form.banner_2_title_color }}</div>
+                        <div class="col-md-3"><label class="form-label small">ขนาด (px)</label>{{ form.banner_2_title_size }}</div>
+                        <div class="col-md-3"><label class="form-label small">แนวนอน</label>{{ form.banner_2_title_align }}</div>
+                        <div class="col-md-3"><label class="form-label small">แนวตั้ง</label>{{ form.banner_2_title_valign }}</div>
+                    </div>
+                    <label class="form-label mt-2">รูป</label>{{ form.banner_2_image }}
+                </div>
+            </div>
+            <div class="col-md-6">
+                <div class="border rounded p-3 h-100">
+                    <div class="fw-semibold mb-2">Banner 3</div>
+                    <label class="form-label">หัวข้อ</label>{{ form.banner_3_title }}
+                    <div class="row g-2 mt-2">
+                        <div class="col-md-4"><label class="form-label small">ฟอนท์</label>{{ form.banner_3_title_font }}</div>
+                        <div class="col-md-2"><label class="form-label small">สี</label>{{ form.banner_3_title_color }}</div>
+                        <div class="col-md-3"><label class="form-label small">ขนาด (px)</label>{{ form.banner_3_title_size }}</div>
+                        <div class="col-md-3"><label class="form-label small">แนวนอน</label>{{ form.banner_3_title_align }}</div>
+                        <div class="col-md-3"><label class="form-label small">แนวตั้ง</label>{{ form.banner_3_title_valign }}</div>
+                    </div>
+                    <label class="form-label mt-2">รูป</label>{{ form.banner_3_image }}
+                </div>
+            </div>
+            <div class="col-md-6">
+                <div class="border rounded p-3 h-100">
+                    <div class="fw-semibold mb-2">Banner 4</div>
+                    <label class="form-label">หัวข้อ</label>{{ form.banner_4_title }}
+                    <div class="row g-2 mt-2">
+                        <div class="col-md-4"><label class="form-label small">ฟอนท์</label>{{ form.banner_4_title_font }}</div>
+                        <div class="col-md-2"><label class="form-label small">สี</label>{{ form.banner_4_title_color }}</div>
+                        <div class="col-md-3"><label class="form-label small">ขนาด (px)</label>{{ form.banner_4_title_size }}</div>
+                        <div class="col-md-3"><label class="form-label small">แนวนอน</label>{{ form.banner_4_title_align }}</div>
+                        <div class="col-md-3"><label class="form-label small">แนวตั้ง</label>{{ form.banner_4_title_valign }}</div>
+                    </div>
+                    <label class="form-label mt-2">รูป</label>{{ form.banner_4_image }}
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="card panel p-4 mb-3">
+        <h5 class="mb-3">หัวข้อหมวดสินค้า</h5>
+        <div class="row g-3">
+            <div class="col-md-4">
+                <label class="form-label fw-semibold">หัวข้อ New In</label>
+                {{ form.new_in_title }}
+            </div>
+            <div class="col-md-4">
+                <label class="form-label fw-semibold">Eyebrow Featured</label>
+                {{ form.featured_eyebrow }}
+            </div>
+            <div class="col-md-4">
+                <label class="form-label fw-semibold">หัวข้อ Featured</label>
+                {{ form.featured_title }}
+            </div>
+        </div>
+    </div>
+
+    <div class="card panel p-4 mb-3">
+        <h5 class="mb-3">Promo / Collection Tiles</h5>
+        <div class="row g-3">
+            <div class="col-md-6">
+                <div class="border rounded p-3 h-100">
+                    <div class="fw-semibold mb-2">Promo 1</div>
+                    <label class="form-label">Eyebrow</label>{{ form.promo_1_eyebrow }}
+                    <label class="form-label mt-2">หัวข้อ</label>{{ form.promo_1_title }}
+                    <label class="form-label mt-2">รูป</label>{{ form.promo_1_image }}
+                </div>
+            </div>
+            <div class="col-md-6">
+                <div class="border rounded p-3 h-100">
+                    <div class="fw-semibold mb-2">Promo 2</div>
+                    <label class="form-label">Eyebrow</label>{{ form.promo_2_eyebrow }}
+                    <label class="form-label mt-2">หัวข้อ</label>{{ form.promo_2_title }}
+                    <label class="form-label mt-2">รูป</label>{{ form.promo_2_image }}
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="card panel p-4 mb-3">
+        <h5 class="mb-3">World / Brand Story Section</h5>
+        <div class="row g-3">
+            <div class="col-md-4">
+                <label class="form-label fw-semibold">หัวข้อ</label>
+                {{ form.world_title }}
+            </div>
+            <div class="col-md-4">
+                <label class="form-label fw-semibold">ปุ่ม CTA</label>
+                {{ form.world_cta_label }}
+            </div>
+            <div class="col-md-4">
+                <label class="form-label fw-semibold">รูปพื้นหลัง</label>
+                {{ form.world_image }}
+            </div>
+            <div class="col-12">
+                <label class="form-label fw-semibold">คำโปรย</label>
+                {{ form.world_subtitle }}
+            </div>
+        </div>
+    </div>
+
+    <div class="card panel p-4 mb-3">
+        <h5 class="mb-3">บริการ / Trust Badges</h5>
+        <div class="row g-3">
+            <div class="col-md-6"><label class="form-label">1 หัวข้อ</label>{{ form.service_1_title }}<label class="form-label mt-2">รายละเอียด</label>{{ form.service_1_text }}</div>
+            <div class="col-md-6"><label class="form-label">2 หัวข้อ</label>{{ form.service_2_title }}<label class="form-label mt-2">รายละเอียด</label>{{ form.service_2_text }}</div>
+            <div class="col-md-6"><label class="form-label">3 หัวข้อ</label>{{ form.service_3_title }}<label class="form-label mt-2">รายละเอียด</label>{{ form.service_3_text }}</div>
+            <div class="col-md-6"><label class="form-label">4 หัวข้อ</label>{{ form.service_4_title }}<label class="form-label mt-2">รายละเอียด</label>{{ form.service_4_text }}</div>
+        </div>
+    </div>
+
+    <div class="card panel p-4 mb-3">
+        <h5 class="mb-3">About / Contact / Footer</h5>
+        <div class="row g-3">
+            <div class="col-md-6">
+                <label class="form-label fw-semibold">หัวข้อ About</label>
+                {{ form.about_title }}
+            </div>
+            <div class="col-md-6">
+                <label class="form-label fw-semibold">ข้อความท้ายหน้าสั้น</label>
+                {{ form.footer_note }}
+            </div>
+            <div class="col-12">
+                <label class="form-label fw-semibold">เนื้อหา About</label>
+                {{ form.about_text }}
+            </div>
+            <div class="col-12">
+                <label class="form-label fw-semibold">ข้อมูลติดต่อ</label>
+                {{ form.contact_text }}
+            </div>
+            <div class="col-md-4">
+                <label class="form-label fw-semibold">หัวข้อ Newsletter</label>
+                {{ form.newsletter_title }}
+            </div>
+            <div class="col-md-4">
+                <label class="form-label fw-semibold">ข้อความ Newsletter</label>
+                {{ form.newsletter_text }}
+            </div>
+            <div class="col-md-4">
+                <label class="form-label fw-semibold">Copyright</label>
+                {{ form.copyright_text }}
+            </div>
+        </div>
+    </div>
+
+    <div class="d-flex gap-2 mb-4">
+        <button type="submit" class="btn btn-success">💾 บันทึก Ecommerce</button>
+        <a href="{% tenant_url 'accounting:online_products' %}" class="btn btn-outline-primary" target="_blank" rel="noopener">ดูตัวอย่างหน้า E-Shop</a>
+    </div>
+</form>
+{% endblock %}

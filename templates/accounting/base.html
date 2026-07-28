@@ -366,6 +366,21 @@
                     </div>
                 </div>
 
+                {% if nav_can.ecommerce_settings %}
+                <div class="nav-group" data-nav-group="ecommerce">
+                    <button type="button" class="nav-group-toggle" aria-expanded="true">
+                        <span>ECOMMERCE</span>
+                        <span class="nav-group-chevron" aria-hidden="true">▼</span>
+                    </button>
+                    <div class="nav-group-items">
+                        <a href="{% tenant_url 'accounting:ecommerce_settings' %}" class="nav-link {% if section == 'ecommerce_settings' %}active{% endif %}">⚙️ ตั้งค่า Ecommerce</a>
+                        <a href="{% tenant_url 'accounting:ecommerce_products_manage' %}" class="nav-link {% if section == 'ecommerce_products_manage' %}active{% endif %}">📦 จัดการสินค้า Ecommerce</a>
+                        <a href="{% tenant_url 'accounting:ecommerce_sales_report' %}" class="nav-link {% if section == 'ecommerce_sales_report' %}active{% endif %}">📊 รายงานขาย Ecommerce</a>
+                        <a href="{% tenant_url 'accounting:online_products' %}" class="nav-link {% if section == 'online_products' %}active{% endif %}" target="_blank" rel="noopener">🏠 Ecommerce Home</a>
+                    </div>
+                </div>
+                {% endif %}
+
                 <div class="nav-group" data-nav-group="purchases">
                     <button type="button" class="nav-group-toggle" aria-expanded="true">
                         <span>{% ui "nav.group.purchases" %}</span>

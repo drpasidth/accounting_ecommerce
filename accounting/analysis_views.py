@@ -8,6 +8,11 @@ from .analysis_services import (
     build_analysis_hub_summary,
     build_ap_aging_report,
     build_ar_aging_report,
+    build_ecommerce_sales_by_customer,
+    build_ecommerce_sales_by_month,
+    build_ecommerce_sales_by_product,
+    build_ecommerce_sales_product_month_matrix,
+    build_ecommerce_sales_summary,
     build_sales_by_customer,
     build_sales_by_month,
     build_sales_by_product,
@@ -155,3 +160,45 @@ def budget_analysis_view(request):
         'has_budget': any(row['budget'] for row in variance_rows),
     })
     return render(request, 'accounting/budget_analysis.html', ctx)
+
+
+def ecommerce_sales_report_view(request):
+    from decimal import Decimal
+
+    ctx, error = _analysis_context(request, 'ecommerce_sales_report', 'ecommerce_sales_report')
+    if error:
+        return error
+    view_mode = request.GET.get('view', 'overview')
+    if view_mode not in ('overview', 'product', 'customer', 'matrix'):
+        view_mode = 'overview'
+    start_date = _parse_optional_date(request.GET.get('start_date'))
+    end_date = _parse_optional_date(request.GET.get('end_date'))
+    tenant = ctx['tenant']
+    fiscal_year = ctx['current_fy']
+
+    summary = None
+    rows = []
+    grand_total = Decimal('0.00')
+    matrix = None
+
+    if view_mode == 'product':
+        rows, grand_total = build_ecommerce_sales_by_product(tenant, fiscal_year, start_date, end_date)
+    elif view_mode == 'customer':
+        rows, grand_total = build_ecommerce_sales_by_customer(tenant, fiscal_year, start_date, end_date)
+    elif view_mode == 'matrix':
+        matrix = build_ecommerce_sales_product_month_matrix(tenant, fiscal_year, start_date, end_date)
+        grand_total = matrix['grand_total']
+    else:
+        summary = build_ecommerce_sales_summary(tenant, fiscal_year, start_date, end_date)
+        rows, grand_total = build_ecommerce_sales_by_month(tenant, fiscal_year, start_date, end_date)
+
+    ctx.update({
+        'view_mode': view_mode,
+        'start_date': start_date,
+        'end_date': end_date,
+        'rows': rows,
+        'grand_total': grand_total,
+        'summary': summary,
+        'matrix': matrix,
+    })
+    return render(request, 'accounting/ecommerce_sales_report.html', ctx)

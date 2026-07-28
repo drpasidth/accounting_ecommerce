@@ -2,8 +2,17 @@ from django.conf import settings
 from django.conf.urls.static import static
 from django.contrib import admin
 from django.urls import path, include
-from accounting.views import tenants_view, login_view, logout_view, home_view
+from accounting.views import (
+    tenants_view,
+    tenant_export_sql_view,
+    tenant_import_sql_view,
+    login_view,
+    logout_view,
+    home_view,
+)
 from accounting.package_views import packages_view
+from accounting.contact_views import contact_view, contact_messages_admin_view
+from accounting.package_payment_views import package_payments_admin_view
 from accounting.registration_views import (
     register_trial_view,
     register_google_view,
@@ -14,7 +23,12 @@ from accounting.registration_views import (
 urlpatterns = [
     path('admin/', admin.site.urls),
     path('tenants/', tenants_view, name='tenants'),
+    path('tenants/<int:tenant_id>/export-sql/', tenant_export_sql_view, name='tenant_export_sql'),
+    path('tenants/<int:tenant_id>/import-sql/', tenant_import_sql_view, name='tenant_import_sql'),
     path('packages/', packages_view, name='packages'),
+    path('package-payments/', package_payments_admin_view, name='package_payments_admin'),
+    path('contact/', contact_view, name='contact'),
+    path('contact-messages/', contact_messages_admin_view, name='contact_messages_admin'),
     path('login/', login_view, name='login'),
     path('logout/', logout_view, name='logout'),
     path('register/trial/', register_trial_view, name='register_trial'),

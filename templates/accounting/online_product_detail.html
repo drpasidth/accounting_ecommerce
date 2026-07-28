@@ -1,0 +1,70 @@
+{% extends 'accounting/online_store_base.html' %}
+{% load accounting_extras %}
+
+{% block page_title %}{{ product.name }}{% endblock %}
+
+{% block extra_head %}
+<style>
+    .product-detail-gallery img {
+        width: 50%;
+        max-width: 50%;
+        aspect-ratio: 3 / 4;
+        object-fit: contain;
+        background: #f4f4f4;
+    }
+    .product-detail-gallery img + img {
+        margin-top: 12px;
+    }
+    .product-detail-gallery .product-media {
+        width: 50%;
+        max-width: 50%;
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="page" style="padding-top:28px;">
+<a href="{% tenant_url 'accounting:online_products' %}" class="section-link">← Back to shop</a>
+
+<div class="grid-2" style="margin-top:18px;">
+    <div class="product-detail-gallery">
+        {% if images %}
+            {% for img in images %}
+            <img src="{{ img.url }}" alt="{{ product.name }}">
+            {% endfor %}
+        {% else %}
+            <div class="product-media"><div class="ph">No image</div></div>
+        {% endif %}
+    </div>
+    <div>
+        <p class="eyebrow muted">{{ product.code }}</p>
+        <h1 class="section-title" style="text-transform:none;letter-spacing:.02em;">{{ product.name }}</h1>
+        <p class="price" style="font-size:20px;margin:16px 0 18px;">
+            {{ product.online_display_price|currency }}
+            {% if has_promo_price and product.promo_price and product.promo_price > 0 and product.promo_price < product.price %}
+            <span class="old-price">{{ product.normal_display_price|currency }}</span>
+            {% endif %}
+        </p>
+        <div class="small muted" style="margin-top:-10px;margin-bottom:14px;">
+            VAT mode: {{ ecommerce_vat_mode|default:'inclusive'|upper }} ({{ ecommerce_vat_rate_percent }}%) |
+            ex VAT {{ product_unit_ex_vat|currency }} + VAT {{ product_unit_vat|currency }}
+        </div>
+        <p style="line-height:1.7;color:#444;margin-bottom:16px;">{{ product.description|linebreaksbr|default:'-' }}</p>
+        {% if product_specs %}
+        <p class="eyebrow muted">Specs</p>
+        <p style="line-height:1.7;color:#444;margin-bottom:16px;">{{ product_specs|linebreaksbr }}</p>
+        {% endif %}
+        <p class="muted" style="margin-bottom:18px;font-size:13px;">Stock: {{ product.qty }} {{ product.unit }}</p>
+        <form method="post" action="{% tenant_url 'accounting:online_add_to_cart' %}" class="stack-row">
+            {% csrf_token %}
+            <input type="hidden" name="product_id" value="{{ product.id }}">
+            <div>
+                <label for="qty">Qty</label>
+                <input id="qty" type="number" min="1" step="1" name="qty" value="1" style="max-width:100px;">
+            </div>
+            <button type="submit" class="btn" style="align-self:flex-end;">Add to cart</button>
+        </form>
+    </div>
+</div>
+</div>
+{% endblock %}

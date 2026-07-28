@@ -1,0 +1,140 @@
+{% extends 'accounting/online_store_base.html' %}
+{% load accounting_extras %}
+
+{% block page_title %}{% if ecommerce_setting and ecommerce_setting.store_name %}{{ ecommerce_setting.store_name }}{% else %}E-Shop{% endif %}{% endblock %}
+
+{% block content %}
+<section class="hero" style="{% if hero_image_url %}background-image:url('{{ hero_image_url }}');{% endif %}">
+    <div class="hero-inner">
+        <p class="eyebrow">
+            {% if ecommerce_setting and ecommerce_setting.hero_eyebrow %}{{ ecommerce_setting.hero_eyebrow }}{% else %}E-Shop{% endif %}
+        </p>
+        <h1 {% if ecommerce_setting %}style="{{ ecommerce_setting.get_hero_title_style }}"{% endif %}>
+            {% if ecommerce_setting and ecommerce_setting.hero_title %}
+                {{ ecommerce_setting.hero_title }}
+            {% elif ecommerce_setting and ecommerce_setting.store_name %}
+                {{ ecommerce_setting.store_name }}
+            {% else %}
+                Online Boutique
+            {% endif %}
+        </h1>
+        <p {% if ecommerce_setting %}style="margin-top:14px;max-width:520px;{{ ecommerce_setting.get_hero_subtitle_style }}"{% endif %}>
+            {% if ecommerce_setting and ecommerce_setting.hero_subtitle %}
+                {{ ecommerce_setting.hero_subtitle }}
+            {% else %}
+                Discover the latest arrivals and curated collections.
+            {% endif %}
+        </p>
+        <a href="#shop" class="btn ghost-light">
+            {% if ecommerce_setting and ecommerce_setting.hero_cta_label %}{{ ecommerce_setting.hero_cta_label }}{% else %}Shop now{% endif %}
+        </a>
+    </div>
+</section>
+
+<div class="page">
+    {% if category_banners %}
+    <section class="category-grid" aria-label="Categories">
+        {% for banner in category_banners %}
+        <a class="category-tile" href="#shop" style="{% if banner.image %}background-image:url('{{ banner.image.url }}');{% endif %}{{ banner.tile_style }}">
+            <span style="{{ banner.title_style }}">{{ banner.title }}</span>
+        </a>
+        {% endfor %}
+    </section>
+    {% endif %}
+
+    {% if new_in_products %}
+    <section class="section" id="new-in">
+        <div class="section-head">
+            <div>
+                <p class="section-eyebrow">Drop 1</p>
+                <h2 class="section-title">{% if ecommerce_setting and ecommerce_setting.new_in_title %}{{ ecommerce_setting.new_in_title }}{% else %}New In{% endif %}</h2>
+            </div>
+            <a class="section-link" href="#shop">See all</a>
+        </div>
+        <div class="product-grid">
+            {% for product in new_in_products %}
+            {% include 'accounting/_online_product_card.html' with product=product has_promo_price=has_promo_price %}
+            {% endfor %}
+        </div>
+    </section>
+    {% endif %}
+
+    {% if promo_tiles %}
+    <section class="promo-grid" aria-label="Collections">
+        {% for tile in promo_tiles %}
+        <a class="promo-tile" href="#shop" style="{% if tile.image_url %}background-image:url('{{ tile.image_url }}');{% endif %}">
+            <div>
+                <p class="eyebrow">{{ tile.eyebrow }}</p>
+                <h3>{{ tile.title }}</h3>
+            </div>
+        </a>
+        {% endfor %}
+    </section>
+    {% endif %}
+
+    <section class="section" id="shop">
+        <div class="section-head">
+            <div>
+                <p class="section-eyebrow">
+                    {% if ecommerce_setting and ecommerce_setting.featured_eyebrow %}{{ ecommerce_setting.featured_eyebrow }}{% else %}Les Archives{% endif %}
+                </p>
+                <h2 class="section-title">
+                    {% if ecommerce_setting and ecommerce_setting.featured_title %}{{ ecommerce_setting.featured_title }}{% else %}<em>Featured</em>{% endif %}
+                </h2>
+            </div>
+        </div>
+        <div class="product-grid">
+            {% for product in featured_products %}
+            {% include 'accounting/_online_product_card.html' with product=product has_promo_price=has_promo_price %}
+            {% empty %}
+            <div class="panel" style="grid-column:1 / -1;">
+                <p class="muted mb-0">ยังไม่มีสินค้าที่เปิดขายออนไลน์</p>
+            </div>
+            {% endfor %}
+        </div>
+    </section>
+
+    <section class="world-band {% if world_image_url %}has-image{% endif %}" style="{% if world_image_url %}background-image:url('{{ world_image_url }}');{% endif %}">
+        <div>
+            <h2>
+                {% if ecommerce_setting and ecommerce_setting.world_title %}
+                    {{ ecommerce_setting.world_title }}
+                {% else %}
+                    <em>our</em> world
+                {% endif %}
+            </h2>
+            <p>
+                {% if ecommerce_setting and ecommerce_setting.world_subtitle %}
+                    {{ ecommerce_setting.world_subtitle }}
+                {% else %}
+                    Independence, boldness, and creativity.
+                {% endif %}
+            </p>
+            <a href="#about" class="btn ghost-light" style="margin-top:20px;">
+                {% if ecommerce_setting and ecommerce_setting.world_cta_label %}{{ ecommerce_setting.world_cta_label }}{% else %}Join us{% endif %}
+            </a>
+        </div>
+    </section>
+
+    {% if services %}
+    <section class="services" aria-label="Services">
+        {% for service in services %}
+        <article class="service">
+            <h4>{{ service.title }}</h4>
+            <p>{{ service.text }}</p>
+        </article>
+        {% endfor %}
+    </section>
+    {% endif %}
+
+    {% if ecommerce_setting and ecommerce_setting.about_text %}
+    <section class="about-block" id="about">
+        <h2>{% if ecommerce_setting.about_title %}{{ ecommerce_setting.about_title }}{% else %}About{% endif %}</h2>
+        <p>{{ ecommerce_setting.about_text|linebreaksbr }}</p>
+        {% if ecommerce_setting.contact_text %}
+        <p class="muted" style="margin-top:18px;">{{ ecommerce_setting.contact_text|linebreaksbr }}</p>
+        {% endif %}
+    </section>
+    {% endif %}
+</div>
+{% endblock %}

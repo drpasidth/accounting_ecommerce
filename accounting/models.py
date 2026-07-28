@@ -366,13 +366,16 @@ class Product(models.Model):
     unit = models.CharField(max_length=50, default='ชิ้น')
     cost = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal('0.00'))
     price = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal('0.00'))
+    promo_price = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal('0.00'))
     qty = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal('0.00'))
     min_qty = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal('0.00'))
     description = models.TextField(blank=True, default='')
+    specs = models.TextField(blank=True, default='')
     storage_location = models.CharField(max_length=100, blank=True, default='')
     barcode = models.CharField(max_length=100, blank=True, default='')
     image = models.ImageField(upload_to='products/', null=True, blank=True)
     product_type = models.CharField(max_length=10, choices=[('product', 'สินค้า'), ('service', 'บริการ')], default='product')
+    online_visible = models.BooleanField(default=True)
     is_active = models.BooleanField(default=True)
 
     class Meta:
@@ -381,6 +384,365 @@ class Product(models.Model):
 
     def __str__(self):
         return f'{self.code} — {self.name}'
+
+    def online_price(self):
+        promo = Decimal(self.promo_price or Decimal('0.00'))
+        if promo > 0 and promo < (self.price or Decimal('0.00')):
+            return promo
+        return self.price or Decimal('0.00')
+
+
+class ProductImage(models.Model):
+    tenant = models.ForeignKey('Tenant', on_delete=models.CASCADE, related_name='product_images', null=True, blank=True)
+    product = models.ForeignKey(Product, on_delete=models.CASCADE, related_name='gallery_images')
+    image = models.ImageField(upload_to='products/gallery/')
+    sort_order = models.PositiveIntegerField(default=0)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['sort_order', 'id']
+
+
+class OnlineOrder(models.Model):
+    STATUS_PENDING = 'pending'
+    STATUS_PENDING_APPROVAL = 'pending_approval'
+    STATUS_APPROVED = 'approved'
+    STATUS_CHOICES = [
+        (STATUS_PENDING, 'รอชำระเงิน'),
+        (STATUS_PENDING_APPROVAL, 'รออนุมัติ'),
+        (STATUS_APPROVED, 'อนุมัติแล้ว'),
+    ]
+    tenant = models.ForeignKey('Tenant', on_delete=models.CASCADE, related_name='online_orders')
+    order_no = models.CharField(max_length=30, db_index=True)
+    customer_name = models.CharField(max_length=255, blank=True, default='')
+    customer_phone = models.CharField(max_length=50, blank=True, default='')
+    customer_address = models.TextField(blank=True, default='')
+    note = models.TextField(blank=True, default='')
+    subtotal = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal('0.00'))
+    total = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal('0.00'))
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default=STATUS_PENDING)
+    payment_note = models.CharField(max_length=255, blank=True, default='')
+    payment_slip = models.ImageField(upload_to='online_orders/slips/', null=True, blank=True)
+    approved_at = models.DateTimeField(null=True, blank=True)
+    approved_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL,
+        null=True, blank=True, related_name='approved_online_orders',
+    )
+    approved_invoice = models.ForeignKey(
+        'Invoice', on_delete=models.SET_NULL,
+        null=True, blank=True, related_name='source_online_orders',
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-created_at']
+        unique_together = [['tenant', 'order_no']]
+
+    def __str__(self):
+        return f'{self.order_no} ({self.get_status_display()})'
+
+
+class OnlineOrderItem(models.Model):
+    order = models.ForeignKey(OnlineOrder, on_delete=models.CASCADE, related_name='items')
+    product = models.ForeignKey(Product, on_delete=models.PROTECT, related_name='online_order_items')
+    product_code = models.CharField(max_length=50, blank=True, default='')
+    product_name = models.CharField(max_length=255, blank=True, default='')
+    unit = models.CharField(max_length=50, blank=True, default='')
+    qty = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal('0.00'))
+    normal_price = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal('0.00'))
+    promo_price = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal('0.00'))
+    unit_price = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal('0.00'))
+    amount = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal('0.00'))
+
+
+class EcommerceSetting(models.Model):
+    HERO_FONT_CHOICES = [
+        ('Cormorant Garamond', 'Cormorant Garamond'),
+        ('Playfair Display', 'Playfair Display'),
+        ('Inter', 'Inter'),
+        ('Montserrat', 'Montserrat'),
+        ('Lora', 'Lora'),
+        ('Roboto Slab', 'Roboto Slab'),
+        ('Prompt', 'Prompt (ไทย)'),
+        ('Kanit', 'Kanit (ไทย)'),
+        ('Sarabun', 'Sarabun (ไทย)'),
+        ('Noto Sans Thai', 'Noto Sans Thai'),
+    ]
+    TEXT_ALIGN_CHOICES = [
+        ('left', 'ซ้าย'),
+        ('center', 'กลาง'),
+        ('right', 'ขวา'),
+    ]
+    VERTICAL_ALIGN_CHOICES = [
+        ('top', 'บน'),
+        ('center', 'กลาง'),
+        ('bottom', 'ล่าง'),
+    ]
+    VAT_MODE_CHOICES = [
+        ('inclusive', 'VAT Inclusive (รวม VAT ในราคา)'),
+        ('exclusive', 'VAT Exclusive (บวก VAT เพิ่ม)'),
+    ]
+
+    tenant = models.OneToOneField('Tenant', on_delete=models.CASCADE, related_name='ecommerce_setting')
+    store_name = models.CharField(max_length=255, blank=True, default='')
+    logo = models.ImageField(upload_to='ecommerce/', null=True, blank=True)
+    announcement_text = models.CharField(max_length=255, blank=True, default='')
+    ecommerce_vat_mode = models.CharField(
+        max_length=10, blank=True, default='inclusive', choices=VAT_MODE_CHOICES,
+    )
+    ecommerce_vat_rate_percent = models.DecimalField(max_digits=5, decimal_places=2, default=Decimal('7.00'))
+    promptpay_mobile = models.CharField(max_length=20, blank=True, default='')
+    promptpay_qr_image = models.ImageField(upload_to='ecommerce/', null=True, blank=True)
+    nav_items = models.TextField(
+        blank=True,
+        default='Home|#\nShop|#shop\nNew In|#new-in\nAbout|#about',
+        help_text='หนึ่งบรรทัดต่อเมนู เช่น Home|# หรือ Shop|#shop',
+    )
+
+    hero_image = models.ImageField(upload_to='ecommerce/', null=True, blank=True)
+    hero_eyebrow = models.CharField(max_length=120, blank=True, default='E-Shop')
+    hero_title = models.CharField(max_length=255, blank=True, default='')
+    hero_title_font = models.CharField(
+        max_length=80, blank=True, default='Cormorant Garamond', choices=HERO_FONT_CHOICES,
+    )
+    hero_title_color = models.CharField(max_length=20, blank=True, default='#ffffff')
+    hero_title_size = models.PositiveIntegerField(default=64, help_text='ขนาดตัวอักษร (px)')
+    hero_subtitle = models.TextField(blank=True, default='')
+    hero_subtitle_font = models.CharField(
+        max_length=80, blank=True, default='Inter', choices=HERO_FONT_CHOICES,
+    )
+    hero_subtitle_color = models.CharField(max_length=20, blank=True, default='#efefef')
+    hero_subtitle_size = models.PositiveIntegerField(default=15, help_text='ขนาดตัวอักษร (px)')
+    hero_cta_label = models.CharField(max_length=120, blank=True, default='Shop now')
+
+    banner_1_title = models.CharField(max_length=120, blank=True, default='Couture')
+    banner_1_title_font = models.CharField(
+        max_length=80, blank=True, default='Cormorant Garamond', choices=HERO_FONT_CHOICES,
+    )
+    banner_1_title_color = models.CharField(max_length=20, blank=True, default='#ffffff')
+    banner_1_title_size = models.PositiveIntegerField(default=42)
+    banner_1_title_align = models.CharField(
+        max_length=10, blank=True, default='center', choices=TEXT_ALIGN_CHOICES,
+    )
+    banner_1_title_valign = models.CharField(
+        max_length=10, blank=True, default='center', choices=VERTICAL_ALIGN_CHOICES,
+    )
+    banner_1_image = models.ImageField(upload_to='ecommerce/', null=True, blank=True)
+    banner_2_title = models.CharField(max_length=120, blank=True, default='Sunglasses')
+    banner_2_title_font = models.CharField(
+        max_length=80, blank=True, default='Cormorant Garamond', choices=HERO_FONT_CHOICES,
+    )
+    banner_2_title_color = models.CharField(max_length=20, blank=True, default='#ffffff')
+    banner_2_title_size = models.PositiveIntegerField(default=42)
+    banner_2_title_align = models.CharField(
+        max_length=10, blank=True, default='center', choices=TEXT_ALIGN_CHOICES,
+    )
+    banner_2_title_valign = models.CharField(
+        max_length=10, blank=True, default='center', choices=VERTICAL_ALIGN_CHOICES,
+    )
+    banner_2_image = models.ImageField(upload_to='ecommerce/', null=True, blank=True)
+    banner_3_title = models.CharField(max_length=120, blank=True, default='Heritage')
+    banner_3_title_font = models.CharField(
+        max_length=80, blank=True, default='Cormorant Garamond', choices=HERO_FONT_CHOICES,
+    )
+    banner_3_title_color = models.CharField(max_length=20, blank=True, default='#ffffff')
+    banner_3_title_size = models.PositiveIntegerField(default=42)
+    banner_3_title_align = models.CharField(
+        max_length=10, blank=True, default='center', choices=TEXT_ALIGN_CHOICES,
+    )
+    banner_3_title_valign = models.CharField(
+        max_length=10, blank=True, default='center', choices=VERTICAL_ALIGN_CHOICES,
+    )
+    banner_3_image = models.ImageField(upload_to='ecommerce/', null=True, blank=True)
+    banner_4_title = models.CharField(max_length=120, blank=True, default='Bags')
+    banner_4_title_font = models.CharField(
+        max_length=80, blank=True, default='Cormorant Garamond', choices=HERO_FONT_CHOICES,
+    )
+    banner_4_title_color = models.CharField(max_length=20, blank=True, default='#ffffff')
+    banner_4_title_size = models.PositiveIntegerField(default=42)
+    banner_4_title_align = models.CharField(
+        max_length=10, blank=True, default='center', choices=TEXT_ALIGN_CHOICES,
+    )
+    banner_4_title_valign = models.CharField(
+        max_length=10, blank=True, default='center', choices=VERTICAL_ALIGN_CHOICES,
+    )
+    banner_4_image = models.ImageField(upload_to='ecommerce/', null=True, blank=True)
+
+    new_in_title = models.CharField(max_length=120, blank=True, default='New In')
+    featured_title = models.CharField(max_length=120, blank=True, default='Featured')
+    featured_eyebrow = models.CharField(max_length=120, blank=True, default='Les Archives')
+
+    promo_1_eyebrow = models.CharField(max_length=120, blank=True, default='Collection')
+    promo_1_title = models.CharField(max_length=255, blank=True, default='')
+    promo_1_image = models.ImageField(upload_to='ecommerce/', null=True, blank=True)
+    promo_2_eyebrow = models.CharField(max_length=120, blank=True, default='Limited')
+    promo_2_title = models.CharField(max_length=255, blank=True, default='')
+    promo_2_image = models.ImageField(upload_to='ecommerce/', null=True, blank=True)
+
+    world_title = models.CharField(max_length=255, blank=True, default='Our World')
+    world_subtitle = models.TextField(blank=True, default='')
+    world_cta_label = models.CharField(max_length=120, blank=True, default='Join us')
+    world_image = models.ImageField(upload_to='ecommerce/', null=True, blank=True)
+
+    service_1_title = models.CharField(max_length=120, blank=True, default='Secure payment')
+    service_1_text = models.CharField(max_length=255, blank=True, default='3D secure')
+    service_2_title = models.CharField(max_length=120, blank=True, default='Free shipping')
+    service_2_text = models.CharField(max_length=255, blank=True, default='Nationwide delivery')
+    service_3_title = models.CharField(max_length=120, blank=True, default='Return')
+    service_3_text = models.CharField(max_length=255, blank=True, default='14-day return policy')
+    service_4_title = models.CharField(max_length=120, blank=True, default='A question?')
+    service_4_text = models.CharField(max_length=255, blank=True, default='Contact us')
+
+    about_title = models.CharField(max_length=255, blank=True, default='')
+    about_text = models.TextField(blank=True, default='')
+    contact_text = models.TextField(blank=True, default='')
+    newsletter_title = models.CharField(max_length=120, blank=True, default='Newsletter')
+    newsletter_text = models.CharField(max_length=255, blank=True, default='Subscribe for new arrivals')
+    footer_note = models.CharField(max_length=255, blank=True, default='')
+    copyright_text = models.CharField(max_length=255, blank=True, default='')
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = 'ตั้งค่า Ecommerce'
+        verbose_name_plural = 'ตั้งค่า Ecommerce'
+
+    def __str__(self):
+        return self.store_name or f'Ecommerce ({self.tenant.slug})'
+
+    def get_nav_items(self):
+        items = []
+        for raw in (self.nav_items or '').splitlines():
+            line = raw.strip()
+            if not line:
+                continue
+            if '|' in line:
+                label, href = line.split('|', 1)
+                items.append({'label': label.strip(), 'href': (href.strip() or '#shop')})
+            else:
+                items.append({'label': line, 'href': '#shop'})
+        return items
+
+    def get_category_banners(self):
+        banners = []
+        for idx in range(1, 5):
+            title = (getattr(self, f'banner_{idx}_title', '') or '').strip()
+            image = getattr(self, f'banner_{idx}_image', None)
+            if not title and not image:
+                continue
+            banners.append({
+                'title': title or f'Collection {idx}',
+                'title_style': self.get_banner_title_style(idx),
+                'tile_style': self.get_banner_tile_style(idx),
+                'image': image,
+                'href': '#shop',
+            })
+        return banners
+
+    def get_services(self):
+        services = []
+        for idx in range(1, 5):
+            title = (getattr(self, f'service_{idx}_title', '') or '').strip()
+            text = (getattr(self, f'service_{idx}_text', '') or '').strip()
+            if not title and not text:
+                continue
+            services.append({'title': title, 'text': text})
+        return services
+
+    @staticmethod
+    def _sanitize_css_color(value, fallback):
+        import re
+        color = (value or '').strip()
+        if re.fullmatch(r'#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})', color):
+            return color
+        if re.fullmatch(r'rgba?\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}(?:\s*,\s*(?:0|1|0?\.\d+))?\s*\)', color):
+            return color
+        return fallback
+
+    @staticmethod
+    def _sanitize_font_family(value, fallback):
+        allowed = {choice[0] for choice in EcommerceSetting.HERO_FONT_CHOICES}
+        font = (value or '').strip()
+        return font if font in allowed else fallback
+
+    @staticmethod
+    def _sanitize_text_align(value, fallback):
+        allowed = {choice[0] for choice in EcommerceSetting.TEXT_ALIGN_CHOICES}
+        align = (value or '').strip()
+        return align if align in allowed else fallback
+
+    @staticmethod
+    def _sanitize_vertical_align(value, fallback):
+        allowed = {choice[0] for choice in EcommerceSetting.VERTICAL_ALIGN_CHOICES}
+        align = (value or '').strip()
+        return align if align in allowed else fallback
+
+    def _get_text_style(self, font_value, color_value, size_value, *, default_font, default_color, default_size, min_size, max_size, serif=True, text_align=None):
+        font = self._sanitize_font_family(font_value, default_font)
+        color = self._sanitize_css_color(color_value, default_color)
+        size = max(min_size, min(int(size_value or default_size), max_size))
+        fallback = 'Georgia,serif' if serif else 'Helvetica,Arial,sans-serif'
+        style = (
+            f"font-family:'{font}',{fallback};"
+            f"color:{color};"
+            f"font-size:{size}px;"
+        )
+        if text_align:
+            style += f"text-align:{text_align};"
+        return style
+
+    def get_hero_title_style(self):
+        return self._get_text_style(
+            self.hero_title_font, self.hero_title_color, self.hero_title_size,
+            default_font='Cormorant Garamond', default_color='#ffffff', default_size=64,
+            min_size=12, max_size=160,
+        )
+
+    def get_hero_subtitle_style(self):
+        return self._get_text_style(
+            self.hero_subtitle_font, self.hero_subtitle_color, self.hero_subtitle_size,
+            default_font='Inter', default_color='#efefef', default_size=15,
+            min_size=10, max_size=64, serif=False,
+        )
+
+    def get_banner_title_style(self, idx):
+        text_align = self._sanitize_text_align(getattr(self, f'banner_{idx}_title_align', ''), 'center')
+        return self._get_text_style(
+            getattr(self, f'banner_{idx}_title_font', ''),
+            getattr(self, f'banner_{idx}_title_color', ''),
+            getattr(self, f'banner_{idx}_title_size', ''),
+            default_font='Cormorant Garamond', default_color='#ffffff', default_size=42,
+            min_size=12, max_size=96, text_align=text_align,
+        )
+
+    def get_banner_tile_style(self, idx):
+        h = self._sanitize_text_align(getattr(self, f'banner_{idx}_title_align', ''), 'center')
+        v = self._sanitize_vertical_align(getattr(self, f'banner_{idx}_title_valign', ''), 'center')
+        h_map = {'left': 'flex-start', 'center': 'center', 'right': 'flex-end'}
+        v_map = {'top': 'flex-start', 'center': 'center', 'bottom': 'flex-end'}
+        return f"justify-content:{h_map[h]};align-items:{v_map[v]};"
+
+    def get_google_fonts_url(self):
+        families = []
+        font_values = [
+            self.hero_title_font, self.hero_subtitle_font,
+            self.banner_1_title_font, self.banner_2_title_font,
+            self.banner_3_title_font, self.banner_4_title_font,
+        ]
+        for raw_font in font_values:
+            font = self._sanitize_font_family(raw_font, '')
+            if font and font not in families:
+                families.append(font)
+        for base_font in ('Inter', 'Cormorant Garamond'):
+            if base_font not in families:
+                families.append(base_font)
+        query = '&'.join(
+            f"family={font.replace(' ', '+')}:ital,wght@0,400;0,500;0,600;1,500"
+            for font in families
+        )
+        return f'https://fonts.googleapis.com/css2?{query}&display=swap'
+
+    def get_hero_google_fonts_url(self):
+        return self.get_google_fonts_url()
 
 
 DEFAULT_PRODUCT_UNITS = [
@@ -1252,6 +1614,10 @@ def purchase_attachment_upload_to(instance, filename):
 
 
 class Purchase(models.Model):
+    DOC_KIND_CHOICES = [
+        ('purchase', 'ใบสั่งซื้อ'),
+        ('hire', 'ใบสั่งจ้าง'),
+    ]
     tenant = models.ForeignKey('Tenant', on_delete=models.CASCADE, related_name='purchases', verbose_name='Tenant', null=True, blank=True)
     pur_no = models.CharField(max_length=30)
     pdate = models.DateField()
@@ -1261,9 +1627,17 @@ class Purchase(models.Model):
         'JobOrder', null=True, blank=True, on_delete=models.SET_NULL,
         related_name='purchases', verbose_name='ใบสั่งงาน',
     )
+    doc_kind = models.CharField(
+        max_length=20, choices=DOC_KIND_CHOICES, default='purchase',
+        verbose_name='ประเภทเอกสาร',
+    )
     subtotal = models.DecimalField(max_digits=14, decimal_places=2)
     vat = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal('0.00'))
     total = models.DecimalField(max_digits=14, decimal_places=2)
+    withholding_tax = models.DecimalField(
+        max_digits=14, decimal_places=2, default=Decimal('0.00'),
+        verbose_name='ภาษีหัก ณ ที่จ่าย',
+    )
     vat_type = models.CharField(max_length=10, default='exclusive')
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='issued')
     payment_date = models.DateField(null=True, blank=True)
@@ -1288,6 +1662,13 @@ class Purchase(models.Model):
     class Meta:
         ordering = ['-id']
         unique_together = [['tenant', 'pur_no']]
+
+    @property
+    def net_payable(self):
+        return (
+            Decimal(str(self.total or 0))
+            - Decimal(str(self.withholding_tax or 0))
+        ).quantize(Decimal('0.01'))
 
     @property
     def attachment_is_image(self):
@@ -1569,6 +1950,16 @@ class WithholdingTaxCertificate(models.Model):
     payer_condition = models.CharField(max_length=10, choices=PAYER_CONDITION_CHOICES, default='once')
     payment_date = models.DateField(null=True, blank=True)
     note = models.TextField(blank=True)
+    show_signature = models.BooleanField(
+        default=True,
+        verbose_name='ลงลายเซ็นอิเล็กทรอนิกส์',
+        help_text='แสดงลายเซ็นจากตั้งค่าบริษัทบนหนังสือรับรอง',
+    )
+    show_stamp = models.BooleanField(
+        default=True,
+        verbose_name='ประทับตรายาง',
+        help_text='แสดงตรายางจากตั้งค่าบริษัทบนหนังสือรับรอง',
+    )
 
     class Meta:
         ordering = ['-id']
