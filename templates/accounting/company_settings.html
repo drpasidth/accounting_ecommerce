@@ -190,6 +190,70 @@
                     {{ form.line_id }}
                 </div>
                 <div class="col-md-2"></div>
+
+                <div class="col-12">
+                    <hr class="my-2">
+                    <h3 class="h6 fw-bold mb-1">SMTP / App Password (ส่งอีเมลจากบริษัท)</h3>
+                    <p class="text-muted small mb-3">
+                        ใช้ส่งอีเมลยืนยันออเดอร์ E-Shop และแจ้งเตือนร้าน
+                        — Gmail: เปิด 2FA แล้วสร้าง <strong>App Password</strong> แล้วนำมาใส่ด้านล่าง
+                        (ไม่ใช่รหัสผ่านเข้า Gmail ปกติ)
+                    </p>
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label fw-semibold" for="id_smtp_host">SMTP Host</label>
+                    {{ form.smtp_host }}
+                </div>
+                <div class="col-md-2">
+                    <label class="form-label fw-semibold" for="id_smtp_port">Port</label>
+                    {{ form.smtp_port }}
+                </div>
+                <div class="col-md-3 d-flex align-items-end gap-3">
+                    <div class="form-check form-switch mb-2">
+                        {{ form.smtp_use_tls }}
+                        <label class="form-check-label" for="id_smtp_use_tls">TLS</label>
+                    </div>
+                    <div class="form-check form-switch mb-2">
+                        {{ form.smtp_use_ssl }}
+                        <label class="form-check-label" for="id_smtp_use_ssl">SSL</label>
+                    </div>
+                </div>
+                <div class="col-md-3"></div>
+                <div class="col-md-4">
+                    <label class="form-label fw-semibold" for="id_smtp_username">SMTP Username / Email</label>
+                    {{ form.smtp_username }}
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label fw-semibold" for="id_smtp_password">App Password</label>
+                    {{ form.smtp_password }}
+                    {% if form.instance.smtp_password %}
+                    <div class="form-text text-success">บันทึก App Password ไว้แล้ว — เว้นว่างถ้าไม่เปลี่ยน</div>
+                    {% else %}
+                    <div class="form-text">{{ form.smtp_password.help_text }}</div>
+                    {% endif %}
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label fw-semibold" for="id_smtp_from_email">From Email</label>
+                    {{ form.smtp_from_email }}
+                    <div class="form-text">ถ้าว่าง = ใช้ Username หรือ Email บริษัท</div>
+                </div>
+                <div class="col-md-5">
+                    <label class="form-label fw-semibold" for="id_smtp_test_to">ส่งอีเมลทดสอบไปที่</label>
+                    <input type="email" name="smtp_test_to" id="id_smtp_test_to" class="form-control"
+                           value="{{ form.instance.smtp_username|default:form.instance.email }}"
+                           placeholder="you@gmail.com">
+                    <div class="form-text">ใช้ค่า SMTP ในฟอร์มนี้ (บันทึกก่อนก็ได้) — ว่าง = Username</div>
+                </div>
+                <div class="col-md-3 d-flex align-items-end">
+                    <button type="submit" name="action" value="test_smtp" class="btn btn-outline-primary w-100">
+                        ✉ ทดสอบส่งอีเมล (Test SMTP)
+                    </button>
+                </div>
+                <div class="col-md-4 d-flex align-items-end">
+                    <div class="form-text mb-2">
+                        หากส่งไม่สำเร็จ ตรวจ Host/Port/TLS และ App Password (ตัดช่องว่างในรหัสอัตโนมัติ)
+                    </div>
+                </div>
                 <div class="col-md-3">
                     <label class="form-label fw-semibold" for="id_vat_rate">ภาษีมูลค่าเพิ่ม VAT (%)</label>
                     {{ form.vat_rate }}

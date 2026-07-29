@@ -1,61 +1,69 @@
 {% extends 'accounting/online_store_base.html' %}
 {% load accounting_extras %}
 
-{% block page_title %}Checkout{% endblock %}
+{% block page_title %}{% ui "eshop.checkout_title" %}{% endblock %}
 
 {% block content %}
 <div class="page" style="padding-top:28px;">
-<h1 class="section-title">Checkout</h1>
-<p class="muted mb-3">Enter delivery details and confirm your order</p>
-<p class="muted mb-3">VAT mode: {{ ecommerce_vat_mode|default:'inclusive'|upper }} ({{ ecommerce_vat_rate_percent }}%)</p>
+<h1 class="section-title">{% ui "eshop.checkout_title" %}</h1>
+<p class="muted mb-3">{% ui "eshop.checkout_intro" %}</p>
+<p class="muted mb-3">{% ui "eshop.vat_mode" %}: {{ ecommerce_vat_mode|default:'inclusive'|upper }} ({{ ecommerce_vat_rate_percent }}%)</p>
 
 <div class="grid-2">
     <div class="panel">
-        <h2 class="section-title" style="font-size:24px;">Customer details</h2>
+        <h2 class="section-title" style="font-size:24px;">{% ui "eshop.customer_details" %}</h2>
         <form method="post">
             {% csrf_token %}
             <div class="mb-2">
-                <label for="customer_name">Full name</label>
-                <input id="customer_name" type="text" name="customer_name" required>
+                <label for="customer_name">{% ui "eshop.full_name" %} <span class="muted">*</span></label>
+                <input id="customer_name" type="text" name="customer_name" required autocomplete="name">
             </div>
             <div class="mb-2">
-                <label for="customer_phone">Phone</label>
-                <input id="customer_phone" type="text" name="customer_phone">
+                <label for="customer_email">{% ui "eshop.email" %} <span class="muted">*</span></label>
+                <input id="customer_email" type="email" name="customer_email" required autocomplete="email">
             </div>
             <div class="mb-2">
-                <label for="customer_address">Shipping address</label>
-                <textarea id="customer_address" name="customer_address" rows="3" style="max-width:100%;"></textarea>
+                <label for="customer_tax_id">{% ui "eshop.tax_id" %} <span class="muted">({% ui "eshop.optional" %})</span></label>
+                <input id="customer_tax_id" type="text" name="customer_tax_id" maxlength="20" inputmode="numeric" placeholder="0-0000-00000-00-0">
+            </div>
+            <div class="mb-2">
+                <label for="customer_phone">{% ui "eshop.phone" %} <span class="muted">*</span></label>
+                <input id="customer_phone" type="tel" name="customer_phone" required autocomplete="tel">
+            </div>
+            <div class="mb-2">
+                <label for="customer_address">{% ui "eshop.shipping_address" %} <span class="muted">*</span></label>
+                <textarea id="customer_address" name="customer_address" rows="3" style="max-width:100%;" required autocomplete="street-address"></textarea>
             </div>
             <div class="mb-3">
-                <label for="note">Note</label>
+                <label for="note">{% ui "eshop.note" %} <span class="muted">({% ui "eshop.optional" %})</span></label>
                 <textarea id="note" name="note" rows="2" style="max-width:100%;"></textarea>
             </div>
-            <button type="submit" class="btn">Place order</button>
+            <button type="submit" class="btn">{% ui "eshop.place_order" %}</button>
         </form>
     </div>
     <div class="panel">
-        <h2 class="section-title" style="font-size:24px;">Order summary</h2>
+        <h2 class="section-title" style="font-size:24px;">{% ui "eshop.order_summary" %}</h2>
         <table class="store-table">
             <tbody>
                 {% for row in rows %}
                 <tr>
-                    <td>{{ row.product.name }} × {{ row.qty }}</td>
+                    <td>{{ row.product.display_name|default:row.product.name }} × {{ row.qty }}</td>
                     <td class="text-end">
                         {{ row.amount|currency }}
-                        <div class="small muted">ex VAT {{ row.line_ex_vat|currency }} + VAT {{ row.line_vat|currency }}</div>
+                        <div class="small muted">{% ui "eshop.ex_vat" %} {{ row.line_ex_vat|currency }} + {% ui "eshop.vat" %} {{ row.line_vat|currency }}</div>
                     </td>
                 </tr>
                 {% endfor %}
                 <tr>
-                    <td>Subtotal (ex VAT)</td>
+                    <td>{% ui "eshop.subtotal" %}</td>
                     <td class="text-end">{{ subtotal_ex_vat|currency }}</td>
                 </tr>
                 <tr>
-                    <td>VAT</td>
+                    <td>{% ui "eshop.vat" %}</td>
                     <td class="text-end">{{ total_vat|currency }}</td>
                 </tr>
                 <tr>
-                    <td><strong>Total</strong></td>
+                    <td><strong>{% ui "eshop.total" %}</strong></td>
                     <td class="text-end"><strong>{{ total|currency }}</strong></td>
                 </tr>
             </tbody>

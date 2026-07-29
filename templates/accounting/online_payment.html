@@ -1,7 +1,7 @@
 {% extends 'accounting/online_store_base.html' %}
 {% load accounting_extras %}
 
-{% block page_title %}Payment{% endblock %}
+{% block page_title %}{% ui "eshop.payment" %}{% endblock %}
 
 {% block extra_head %}
 <style>
@@ -76,19 +76,21 @@
 
 {% block content %}
 <div class="page" style="padding-top:28px;">
-<h1 class="section-title">Payment</h1>
-<p class="muted mb-3">Scan PromptPay QR, then submit for approval</p>
+<h1 class="section-title">{% ui "eshop.payment" %}</h1>
+<p class="muted mb-3">{% ui "eshop.payment_intro" %}</p>
 
 <div class="grid-2 mb-3">
     <div class="panel">
-        <h2 class="section-title" style="font-size:24px;">Order {{ order.order_no }}</h2>
-        <p class="mb-2">Customer: {{ order.customer_name }}</p>
-        <p class="mb-2">Phone: {{ order.customer_phone|default:'-' }}</p>
-        <p class="mb-2">Status: {{ order.get_status_display }}</p>
-        <p class="mb-1">VAT mode: {{ ecommerce_vat_mode|default:'inclusive'|upper }} ({{ ecommerce_vat_rate_percent }}%)</p>
-        <p class="mb-1">Subtotal (ex VAT): <strong>{{ payment_subtotal_ex_vat|currency }}</strong></p>
-        <p class="mb-1">VAT: <strong>{{ payment_vat|currency }}</strong></p>
-        <p class="mb-0" style="font-size:18px;">Amount due: <strong>{{ payment_total|currency }}</strong></p>
+        <h2 class="section-title" style="font-size:24px;">{% ui "eshop.order" %} {{ order.order_no }}</h2>
+        <p class="mb-2">{% ui "eshop.customer" %}: {{ order.customer_name }}</p>
+        <p class="mb-2">{% ui "eshop.email" %}: {{ order.customer_email|default:'-' }}</p>
+        <p class="mb-2">{% ui "eshop.tax_id" %}: {{ order.customer_tax_id|default:'-' }}</p>
+        <p class="mb-2">{% ui "eshop.phone" %}: {{ order.customer_phone|default:'-' }}</p>
+        <p class="mb-2">{% ui "eshop.status" %}: {{ order.get_status_display }}</p>
+        <p class="mb-1">{% ui "eshop.vat_mode" %}: {{ ecommerce_vat_mode|default:'inclusive'|upper }} ({{ ecommerce_vat_rate_percent }}%)</p>
+        <p class="mb-1">{% ui "eshop.subtotal" %}: <strong>{{ payment_subtotal_ex_vat|currency }}</strong></p>
+        <p class="mb-1">{% ui "eshop.vat" %}: <strong>{{ payment_vat|currency }}</strong></p>
+        <p class="mb-0" style="font-size:18px;">{% ui "eshop.amount_due" %}: <strong>{{ payment_total|currency }}</strong></p>
     </div>
     <div class="panel" style="text-align:center;">
         {% if qr_image_url %}
@@ -110,14 +112,14 @@
 </div>
 
 <div class="panel">
-    <h2 class="section-title" style="font-size:24px;">Items</h2>
+    <h2 class="section-title" style="font-size:24px;">{% ui "eshop.items" %}</h2>
     <table class="store-table">
         <thead>
             <tr>
-                <th>Product</th>
-                <th>Qty</th>
-                <th>Unit price</th>
-                <th class="text-end">Total</th>
+                <th>{% ui "eshop.product" %}</th>
+                <th>{% ui "eshop.qty" %}</th>
+                <th>{% ui "eshop.unit_price" %}</th>
+                <th class="text-end">{% ui "eshop.total" %}</th>
             </tr>
         </thead>
         <tbody>
@@ -130,15 +132,15 @@
             </tr>
             {% endfor %}
             <tr>
-                <td colspan="3">Subtotal (ex VAT)</td>
+                <td colspan="3">{% ui "eshop.subtotal" %}</td>
                 <td class="text-end">{{ payment_subtotal_ex_vat|currency }}</td>
             </tr>
             <tr>
-                <td colspan="3">VAT</td>
+                <td colspan="3">{% ui "eshop.vat" %}</td>
                 <td class="text-end">{{ payment_vat|currency }}</td>
             </tr>
             <tr>
-                <td colspan="3"><strong>Total</strong></td>
+                <td colspan="3"><strong>{% ui "eshop.total" %}</strong></td>
                 <td class="text-end"><strong>{{ payment_total|currency }}</strong></td>
             </tr>
         </tbody>
@@ -149,32 +151,32 @@
     {% if order.status != 'approved' %}
     {% if order.payment_slip %}
     <div class="mb-3">
-        <h2 class="section-title" style="font-size:20px;">สลิปโอนเงิน</h2>
+        <h2 class="section-title" style="font-size:20px;">{% ui "eshop.transfer_slip" %}</h2>
         <img src="{{ order.payment_slip.url }}" alt="Transfer slip" style="max-width:320px;width:100%;border:1px solid var(--line);">
         {% if order.payment_note %}
-        <p class="muted mt-2 mb-0">หมายเหตุ: {{ order.payment_note }}</p>
+        <p class="muted mt-2 mb-0">{% ui "eshop.note" %}: {{ order.payment_note }}</p>
         {% endif %}
     </div>
     {% endif %}
     <form method="post" enctype="multipart/form-data" class="mb-3">
         {% csrf_token %}
         <input type="hidden" name="action" value="upload_payment_slip">
-        <h2 class="section-title" style="font-size:20px;">อัพโหลดสลิปโอนเงิน</h2>
+        <h2 class="section-title" style="font-size:20px;">{% ui "eshop.upload_slip" %}</h2>
         <div class="mb-2">
-            <label for="payment_slip">เลือกไฟล์สลิป (รูปภาพ)</label>
+            <label for="payment_slip">{% ui "eshop.choose_slip" %}</label>
             <input id="payment_slip" type="file" name="payment_slip" accept="image/*" required style="max-width:420px;">
         </div>
         <div class="mb-3">
-            <label for="payment_note">หมายเหตุการโอน (ไม่บังคับ)</label>
-            <input id="payment_note" type="text" name="payment_note" value="{{ order.payment_note }}" placeholder="เช่น โอน 18:30 น." style="max-width:420px;">
+            <label for="payment_note">{% ui "eshop.transfer_note" %}</label>
+            <input id="payment_note" type="text" name="payment_note" value="{{ order.payment_note }}" placeholder="{% ui "eshop.payment_note_ph" %}" style="max-width:420px;">
         </div>
-        <button type="submit" class="btn">อัพโหลดสลิปโอนเงิน</button>
+        <button type="submit" class="btn">{% ui "eshop.upload_slip" %}</button>
     </form>
     <form method="post" class="stack-row mb-3">
         {% csrf_token %}
         <input type="hidden" name="action" value="mark_for_approval">
-        <input type="text" name="payment_note" placeholder="Payment note (e.g. transfer time)" style="max-width:320px;" value="{{ order.payment_note }}">
-        <button type="submit" class="btn secondary">Submit for approval</button>
+        <input type="text" name="payment_note" placeholder="{% ui "eshop.payment_note_ph" %}" style="max-width:320px;" value="{{ order.payment_note }}">
+        <button type="submit" class="btn secondary">{% ui "eshop.submit_approval" %}</button>
     </form>
     {% if is_tenant_admin %}
     <form method="post">
@@ -186,18 +188,18 @@
     {% else %}
     {% if order.payment_slip %}
     <div class="mb-3">
-        <h2 class="section-title" style="font-size:20px;">สลิปโอนเงิน</h2>
+        <h2 class="section-title" style="font-size:20px;">{% ui "eshop.transfer_slip" %}</h2>
         <img src="{{ order.payment_slip.url }}" alt="Transfer slip" style="max-width:320px;width:100%;border:1px solid var(--line);">
         {% if order.payment_note %}
-        <p class="muted mt-2 mb-0">หมายเหตุ: {{ order.payment_note }}</p>
+        <p class="muted mt-2 mb-0">{% ui "eshop.note" %}: {{ order.payment_note }}</p>
         {% endif %}
     </div>
     {% endif %}
     <div class="messages">
         <li class="success">
-            Approved and posted to sales.
+            {% ui "eshop.approved" %}
             {% if order.approved_invoice %}
-            <a class="section-link" style="margin-left:12px;" href="{% tenant_url 'accounting:invoice_print' order.approved_invoice.id %}">Open invoice</a>
+            <a class="section-link" style="margin-left:12px;" href="{% tenant_url 'accounting:invoice_print' order.approved_invoice.id %}">{% ui "eshop.open_invoice" %}</a>
             {% endif %}
         </li>
     </div>
@@ -219,6 +221,12 @@
                     <div>
                         <p class="mb-1"><strong>ออเดอร์:</strong> {{ approve_preview.order.order_no }}</p>
                         <p class="mb-1"><strong>ลูกค้า:</strong> {{ approve_preview.order.customer_name|default:'Online Customer' }}</p>
+                        {% if approve_preview.order.customer_email %}
+                        <p class="mb-1"><strong>อีเมล:</strong> {{ approve_preview.order.customer_email }}</p>
+                        {% endif %}
+                        {% if approve_preview.order.customer_tax_id %}
+                        <p class="mb-1"><strong>เลขประจำตัวนิติบุคคล:</strong> {{ approve_preview.order.customer_tax_id }}</p>
+                        {% endif %}
                         <p class="mb-1"><strong>วันที่ลงบัญชี:</strong> {{ approve_preview.post_date }}</p>
                     </div>
                     <div>
@@ -322,7 +330,7 @@
                             <tbody>
                                 {% for row in approve_preview.stock_rows %}
                                 <tr>
-                                    <td>{{ row.product.code }} — {{ row.product.name }}</td>
+                                    <td>{{ row.product.code }} — {{ row.product.display_name|default:row.product.name }}</td>
                                     <td>{{ row.before_qty }}</td>
                                     <td>{{ row.qty }}</td>
                                     <td>{{ row.after_qty }}</td>

@@ -93,6 +93,7 @@ URL_FEATURE_MAP = {
     'accounting:ecommerce_products_manage': 'ecommerce',
     'accounting:ecommerce_sales_report': 'ecommerce',
     'accounting:online_products': 'ecommerce',
+    'accounting:online_category': 'ecommerce',
     'accounting:online_product_detail': 'ecommerce',
     'accounting:online_add_to_cart': 'ecommerce',
     'accounting:online_cart': 'ecommerce',

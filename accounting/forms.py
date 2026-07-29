@@ -294,11 +294,25 @@ class WithholdingTaxCertificateForm(forms.ModelForm):
 
 
 class CompanySettingForm(forms.ModelForm):
+    smtp_password = forms.CharField(
+        required=False,
+        label='SMTP App Password',
+        widget=forms.PasswordInput(attrs={
+            'class': 'form-control',
+            'placeholder': 'เว้นว่างถ้าไม่ต้องการเปลี่ยน',
+            'autocomplete': 'new-password',
+        }),
+        help_text='App Password จาก Google Account (ไม่ใช่รหัสผ่านปกติ) — เว้นว่างเพื่อคงค่าเดิม',
+    )
+
     class Meta:
         model = CompanySetting
         fields = [
             'company_name', 'company_name_en', 'address', 'address_en', 'tax_id', 'branch_code', 'is_vat_registered',
-            'phone', 'email', 'line_id',
+            'phone', 'email',
+            'smtp_host', 'smtp_port', 'smtp_use_tls', 'smtp_use_ssl',
+            'smtp_username', 'smtp_password', 'smtp_from_email',
+            'line_id',
             'logo', 'logo_height', 'signature_image', 'stamp_image',
             'show_signature_on_docs', 'show_stamp_on_docs',
             'vat_rate', 'social_security_rate', 'social_security_max',
@@ -328,6 +342,12 @@ class CompanySettingForm(forms.ModelForm):
             'is_vat_registered': forms.CheckboxInput(attrs={'class': 'form-check-input'}),
             'phone': forms.TextInput(attrs={'class': 'form-control', 'placeholder': '0XX-XXX-XXXX'}),
             'email': forms.EmailInput(attrs={'class': 'form-control', 'placeholder': 'email@company.com'}),
+            'smtp_host': forms.TextInput(attrs={'class': 'form-control', 'placeholder': 'smtp.gmail.com'}),
+            'smtp_port': forms.NumberInput(attrs={'class': 'form-control', 'min': 1, 'max': 65535}),
+            'smtp_use_tls': forms.CheckboxInput(attrs={'class': 'form-check-input'}),
+            'smtp_use_ssl': forms.CheckboxInput(attrs={'class': 'form-check-input'}),
+            'smtp_username': forms.TextInput(attrs={'class': 'form-control', 'placeholder': 'you@gmail.com', 'autocomplete': 'username'}),
+            'smtp_from_email': forms.EmailInput(attrs={'class': 'form-control', 'placeholder': 'optional from@company.com'}),
             'line_id': forms.TextInput(attrs={'class': 'form-control', 'placeholder': '@lineid'}),
             'logo': forms.ClearableFileInput(attrs={'class': 'form-control', 'accept': 'image/*'}),
             'logo_height': forms.NumberInput(attrs={
@@ -360,6 +380,36 @@ class CompanySettingForm(forms.ModelForm):
             'receipt_numbering_mode': forms.Select(attrs={'class': 'form-select'}),
         }
 
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        # Never prefill password into the form field
+        self.fields['smtp_password'].initial = ''
+
+    def clean_smtp_password(self):
+        password = (self.cleaned_data.get('smtp_password') or '').strip()
+        if password:
+            return password
+        # Keep existing app password when the field is left blank
+        if self.instance and self.instance.pk:
+            return self.instance.smtp_password or ''
+        return ''
+
+    def clean(self):
+        cleaned = super().clean()
+        use_tls = cleaned.get('smtp_use_tls')
+        use_ssl = cleaned.get('smtp_use_ssl')
+        if use_tls and use_ssl:
+            raise forms.ValidationError('เลือกได้เพียง TLS หรือ SSL อย่างใดอย่างหนึ่ง')
+        username = (cleaned.get('smtp_username') or '').strip()
+        password = (cleaned.get('smtp_password') or '').strip()
+        if username and not password:
+            self.add_error('smtp_password', 'กรุณาระบุ App Password')
+        if password and not username:
+            self.add_error('smtp_username', 'กรุณาระบุ SMTP Username')
+        if cleaned.get('is_vat_registered') and not cleaned.get('tax_id'):
+            self.add_error('tax_id', 'เมื่อจดทะเบียน VAT ต้องระบุเลขประจำตัวผู้เสียภาษี 13 หลัก')
+        return cleaned
+
     def clean_tax_id(self):
         from .tax_compliance import soft_validate_thai_tax_id
         digits, err = soft_validate_thai_tax_id(self.cleaned_data.get('tax_id'))
@@ -378,12 +428,6 @@ class CompanySettingForm(forms.ModelForm):
     def clean_branch_code(self):
         from .tax_compliance import normalize_branch_code
         return normalize_branch_code(self.cleaned_data.get('branch_code'))
-
-    def clean(self):
-        cleaned = super().clean()
-        if cleaned.get('is_vat_registered') and not cleaned.get('tax_id'):
-            self.add_error('tax_id', 'เมื่อจดทะเบียน VAT ต้องระบุเลขประจำตัวผู้เสียภาษี 13 หลัก')
-        return cleaned
 
 
 class AppSettingForm(forms.ModelForm):
@@ -424,111 +468,142 @@ class EcommerceSettingForm(forms.ModelForm):
     class Meta:
         model = EcommerceSetting
         fields = [
-            'store_name', 'logo', 'announcement_text', 'ecommerce_vat_mode', 'ecommerce_vat_rate_percent',
-            'promptpay_mobile', 'promptpay_qr_image', 'nav_items',
-            'hero_image', 'hero_eyebrow',
-            'hero_title', 'hero_title_font', 'hero_title_color', 'hero_title_size',
-            'hero_subtitle', 'hero_subtitle_font', 'hero_subtitle_color', 'hero_subtitle_size',
-            'hero_cta_label',
-            'banner_1_title', 'banner_1_title_font', 'banner_1_title_color', 'banner_1_title_size',
+            'store_name', 'store_name_en', 'logo', 'brand_font', 'brand_color', 'brand_size',
+            'announcement_text', 'announcement_text_en',
+            'ecommerce_vat_mode', 'ecommerce_vat_rate_percent',
+            'promptpay_mobile', 'promptpay_qr_image',
+            'nav_items', 'nav_items_en',
+            'hero_image',
+            'hero_eyebrow', 'hero_eyebrow_en',
+            'hero_title', 'hero_title_en', 'hero_title_font', 'hero_title_color', 'hero_title_size',
+            'hero_subtitle', 'hero_subtitle_en', 'hero_subtitle_font', 'hero_subtitle_color', 'hero_subtitle_size',
+            'hero_cta_label', 'hero_cta_label_en',
+            'banner_1_order', 'banner_1_title', 'banner_1_title_en', 'banner_1_title_font', 'banner_1_title_color', 'banner_1_title_size',
             'banner_1_title_align', 'banner_1_title_valign', 'banner_1_image',
-            'banner_2_title', 'banner_2_title_font', 'banner_2_title_color', 'banner_2_title_size',
+            'banner_2_order', 'banner_2_title', 'banner_2_title_en', 'banner_2_title_font', 'banner_2_title_color', 'banner_2_title_size',
             'banner_2_title_align', 'banner_2_title_valign', 'banner_2_image',
-            'banner_3_title', 'banner_3_title_font', 'banner_3_title_color', 'banner_3_title_size',
+            'banner_3_order', 'banner_3_title', 'banner_3_title_en', 'banner_3_title_font', 'banner_3_title_color', 'banner_3_title_size',
             'banner_3_title_align', 'banner_3_title_valign', 'banner_3_image',
-            'banner_4_title', 'banner_4_title_font', 'banner_4_title_color', 'banner_4_title_size',
+            'banner_4_order', 'banner_4_title', 'banner_4_title_en', 'banner_4_title_font', 'banner_4_title_color', 'banner_4_title_size',
             'banner_4_title_align', 'banner_4_title_valign', 'banner_4_image',
-            'new_in_title', 'featured_eyebrow', 'featured_title',
-            'promo_1_eyebrow', 'promo_1_title', 'promo_1_image',
-            'promo_2_eyebrow', 'promo_2_title', 'promo_2_image',
-            'world_title', 'world_subtitle', 'world_cta_label', 'world_image',
-            'service_1_title', 'service_1_text',
-            'service_2_title', 'service_2_text',
-            'service_3_title', 'service_3_text',
-            'service_4_title', 'service_4_text',
-            'about_title', 'about_text', 'contact_text',
-            'newsletter_title', 'newsletter_text',
-            'footer_note', 'copyright_text',
+            'world_title', 'world_title_en', 'world_subtitle', 'world_subtitle_en',
+            'world_cta_label', 'world_cta_label_en', 'world_image',
+            'service_1_order', 'service_1_title', 'service_1_title_en', 'service_1_text', 'service_1_text_en',
+            'service_2_order', 'service_2_title', 'service_2_title_en', 'service_2_text', 'service_2_text_en',
+            'service_3_order', 'service_3_title', 'service_3_title_en', 'service_3_text', 'service_3_text_en',
+            'service_4_order', 'service_4_title', 'service_4_title_en', 'service_4_text', 'service_4_text_en',
+            'about_title', 'about_title_en', 'about_text', 'about_text_en',
+            'contact_text', 'contact_text_en',
+            'newsletter_title', 'newsletter_title_en', 'newsletter_text', 'newsletter_text_en',
+            'footer_note', 'footer_note_en', 'copyright_text', 'copyright_text_en',
         ]
         widgets = {
-            'store_name': forms.TextInput(attrs={'class': 'form-control', 'placeholder': 'ชื่อร้าน / แบรนด์'}),
+            'store_name': forms.TextInput(attrs={'class': 'form-control', 'placeholder': 'ชื่อร้าน (ไทย)'}),
+            'store_name_en': forms.TextInput(attrs={'class': 'form-control', 'placeholder': 'Store name (EN)'}),
             'logo': forms.ClearableFileInput(attrs={'class': 'form-control', 'accept': 'image/*'}),
-            'announcement_text': forms.TextInput(attrs={'class': 'form-control', 'placeholder': 'แถบประกาศด้านบน'}),
+            'brand_font': forms.Select(attrs={'class': 'form-select'}),
+            'brand_color': forms.TextInput(attrs={'class': 'form-control form-control-color', 'type': 'color'}),
+            'brand_size': forms.NumberInput(attrs={'class': 'form-control', 'min': 12, 'max': 72}),
+            'announcement_text': forms.TextInput(attrs={'class': 'form-control', 'placeholder': 'แถบประกาศ (ไทย)'}),
+            'announcement_text_en': forms.TextInput(attrs={'class': 'form-control', 'placeholder': 'Announcement (EN)'}),
             'ecommerce_vat_mode': forms.Select(attrs={'class': 'form-select'}),
             'ecommerce_vat_rate_percent': forms.NumberInput(attrs={'class': 'form-control', 'step': '0.01', 'min': '0', 'max': '100'}),
             'promptpay_mobile': forms.TextInput(attrs={'class': 'form-control', 'placeholder': 'เช่น 0812345678'}),
             'promptpay_qr_image': forms.ClearableFileInput(attrs={'class': 'form-control', 'accept': 'image/*'}),
-            'nav_items': forms.Textarea(attrs={
-                'class': 'form-control', 'rows': 4,
-                'placeholder': 'Home|#\nShop|#shop\nNew In|#new-in\nAbout|#about',
-            }),
+            'nav_items': forms.Textarea(attrs={'class': 'form-control', 'rows': 4, 'placeholder': 'หน้าแรก|#\nร้านค้า|#shop'}),
+            'nav_items_en': forms.Textarea(attrs={'class': 'form-control', 'rows': 4, 'placeholder': 'Home|#\nShop|#shop'}),
             'hero_image': forms.ClearableFileInput(attrs={'class': 'form-control', 'accept': 'image/*'}),
             'hero_eyebrow': forms.TextInput(attrs={'class': 'form-control'}),
-            'hero_title': forms.TextInput(attrs={'class': 'form-control', 'placeholder': 'หัวข้อใหญ่หน้าร้าน'}),
+            'hero_eyebrow_en': forms.TextInput(attrs={'class': 'form-control'}),
+            'hero_title': forms.TextInput(attrs={'class': 'form-control', 'placeholder': 'หัวข้อใหญ่ (ไทย)'}),
+            'hero_title_en': forms.TextInput(attrs={'class': 'form-control', 'placeholder': 'Hero title (EN)'}),
             'hero_title_font': forms.Select(attrs={'class': 'form-select'}),
             'hero_title_color': forms.TextInput(attrs={'class': 'form-control form-control-color', 'type': 'color'}),
             'hero_title_size': forms.NumberInput(attrs={'class': 'form-control', 'min': 12, 'max': 160}),
             'hero_subtitle': forms.Textarea(attrs={'class': 'form-control', 'rows': 2}),
+            'hero_subtitle_en': forms.Textarea(attrs={'class': 'form-control', 'rows': 2}),
             'hero_subtitle_font': forms.Select(attrs={'class': 'form-select'}),
             'hero_subtitle_color': forms.TextInput(attrs={'class': 'form-control form-control-color', 'type': 'color'}),
             'hero_subtitle_size': forms.NumberInput(attrs={'class': 'form-control', 'min': 10, 'max': 64}),
             'hero_cta_label': forms.TextInput(attrs={'class': 'form-control'}),
+            'hero_cta_label_en': forms.TextInput(attrs={'class': 'form-control'}),
+            'banner_1_order': forms.NumberInput(attrs={'class': 'form-control', 'min': 1, 'max': 99, 'style': 'max-width:80px;'}),
             'banner_1_title': forms.TextInput(attrs={'class': 'form-control'}),
+            'banner_1_title_en': forms.TextInput(attrs={'class': 'form-control'}),
             'banner_1_title_font': forms.Select(attrs={'class': 'form-select'}),
             'banner_1_title_color': forms.TextInput(attrs={'class': 'form-control form-control-color', 'type': 'color'}),
             'banner_1_title_size': forms.NumberInput(attrs={'class': 'form-control', 'min': 12, 'max': 96}),
             'banner_1_title_align': forms.Select(attrs={'class': 'form-select'}),
             'banner_1_title_valign': forms.Select(attrs={'class': 'form-select'}),
             'banner_1_image': forms.ClearableFileInput(attrs={'class': 'form-control', 'accept': 'image/*'}),
+            'banner_2_order': forms.NumberInput(attrs={'class': 'form-control', 'min': 1, 'max': 99, 'style': 'max-width:80px;'}),
             'banner_2_title': forms.TextInput(attrs={'class': 'form-control'}),
+            'banner_2_title_en': forms.TextInput(attrs={'class': 'form-control'}),
             'banner_2_title_font': forms.Select(attrs={'class': 'form-select'}),
             'banner_2_title_color': forms.TextInput(attrs={'class': 'form-control form-control-color', 'type': 'color'}),
             'banner_2_title_size': forms.NumberInput(attrs={'class': 'form-control', 'min': 12, 'max': 96}),
             'banner_2_title_align': forms.Select(attrs={'class': 'form-select'}),
             'banner_2_title_valign': forms.Select(attrs={'class': 'form-select'}),
             'banner_2_image': forms.ClearableFileInput(attrs={'class': 'form-control', 'accept': 'image/*'}),
+            'banner_3_order': forms.NumberInput(attrs={'class': 'form-control', 'min': 1, 'max': 99, 'style': 'max-width:80px;'}),
             'banner_3_title': forms.TextInput(attrs={'class': 'form-control'}),
+            'banner_3_title_en': forms.TextInput(attrs={'class': 'form-control'}),
             'banner_3_title_font': forms.Select(attrs={'class': 'form-select'}),
             'banner_3_title_color': forms.TextInput(attrs={'class': 'form-control form-control-color', 'type': 'color'}),
             'banner_3_title_size': forms.NumberInput(attrs={'class': 'form-control', 'min': 12, 'max': 96}),
             'banner_3_title_align': forms.Select(attrs={'class': 'form-select'}),
             'banner_3_title_valign': forms.Select(attrs={'class': 'form-select'}),
             'banner_3_image': forms.ClearableFileInput(attrs={'class': 'form-control', 'accept': 'image/*'}),
+            'banner_4_order': forms.NumberInput(attrs={'class': 'form-control', 'min': 1, 'max': 99, 'style': 'max-width:80px;'}),
             'banner_4_title': forms.TextInput(attrs={'class': 'form-control'}),
+            'banner_4_title_en': forms.TextInput(attrs={'class': 'form-control'}),
             'banner_4_title_font': forms.Select(attrs={'class': 'form-select'}),
             'banner_4_title_color': forms.TextInput(attrs={'class': 'form-control form-control-color', 'type': 'color'}),
             'banner_4_title_size': forms.NumberInput(attrs={'class': 'form-control', 'min': 12, 'max': 96}),
             'banner_4_title_align': forms.Select(attrs={'class': 'form-select'}),
             'banner_4_title_valign': forms.Select(attrs={'class': 'form-select'}),
             'banner_4_image': forms.ClearableFileInput(attrs={'class': 'form-control', 'accept': 'image/*'}),
-            'new_in_title': forms.TextInput(attrs={'class': 'form-control'}),
-            'featured_eyebrow': forms.TextInput(attrs={'class': 'form-control'}),
-            'featured_title': forms.TextInput(attrs={'class': 'form-control'}),
-            'promo_1_eyebrow': forms.TextInput(attrs={'class': 'form-control'}),
-            'promo_1_title': forms.TextInput(attrs={'class': 'form-control'}),
-            'promo_1_image': forms.ClearableFileInput(attrs={'class': 'form-control', 'accept': 'image/*'}),
-            'promo_2_eyebrow': forms.TextInput(attrs={'class': 'form-control'}),
-            'promo_2_title': forms.TextInput(attrs={'class': 'form-control'}),
-            'promo_2_image': forms.ClearableFileInput(attrs={'class': 'form-control', 'accept': 'image/*'}),
             'world_title': forms.TextInput(attrs={'class': 'form-control'}),
+            'world_title_en': forms.TextInput(attrs={'class': 'form-control'}),
             'world_subtitle': forms.Textarea(attrs={'class': 'form-control', 'rows': 2}),
+            'world_subtitle_en': forms.Textarea(attrs={'class': 'form-control', 'rows': 2}),
             'world_cta_label': forms.TextInput(attrs={'class': 'form-control'}),
+            'world_cta_label_en': forms.TextInput(attrs={'class': 'form-control'}),
             'world_image': forms.ClearableFileInput(attrs={'class': 'form-control', 'accept': 'image/*'}),
+            'service_1_order': forms.NumberInput(attrs={'class': 'form-control', 'min': 1, 'max': 99, 'style': 'max-width:80px;'}),
             'service_1_title': forms.TextInput(attrs={'class': 'form-control'}),
+            'service_1_title_en': forms.TextInput(attrs={'class': 'form-control'}),
             'service_1_text': forms.TextInput(attrs={'class': 'form-control'}),
+            'service_1_text_en': forms.TextInput(attrs={'class': 'form-control'}),
+            'service_2_order': forms.NumberInput(attrs={'class': 'form-control', 'min': 1, 'max': 99, 'style': 'max-width:80px;'}),
             'service_2_title': forms.TextInput(attrs={'class': 'form-control'}),
+            'service_2_title_en': forms.TextInput(attrs={'class': 'form-control'}),
             'service_2_text': forms.TextInput(attrs={'class': 'form-control'}),
+            'service_2_text_en': forms.TextInput(attrs={'class': 'form-control'}),
+            'service_3_order': forms.NumberInput(attrs={'class': 'form-control', 'min': 1, 'max': 99, 'style': 'max-width:80px;'}),
             'service_3_title': forms.TextInput(attrs={'class': 'form-control'}),
+            'service_3_title_en': forms.TextInput(attrs={'class': 'form-control'}),
             'service_3_text': forms.TextInput(attrs={'class': 'form-control'}),
+            'service_3_text_en': forms.TextInput(attrs={'class': 'form-control'}),
+            'service_4_order': forms.NumberInput(attrs={'class': 'form-control', 'min': 1, 'max': 99, 'style': 'max-width:80px;'}),
             'service_4_title': forms.TextInput(attrs={'class': 'form-control'}),
+            'service_4_title_en': forms.TextInput(attrs={'class': 'form-control'}),
             'service_4_text': forms.TextInput(attrs={'class': 'form-control'}),
+            'service_4_text_en': forms.TextInput(attrs={'class': 'form-control'}),
             'about_title': forms.TextInput(attrs={'class': 'form-control'}),
+            'about_title_en': forms.TextInput(attrs={'class': 'form-control'}),
             'about_text': forms.Textarea(attrs={'class': 'form-control', 'rows': 4}),
+            'about_text_en': forms.Textarea(attrs={'class': 'form-control', 'rows': 4}),
             'contact_text': forms.Textarea(attrs={'class': 'form-control', 'rows': 3}),
+            'contact_text_en': forms.Textarea(attrs={'class': 'form-control', 'rows': 3}),
             'newsletter_title': forms.TextInput(attrs={'class': 'form-control'}),
+            'newsletter_title_en': forms.TextInput(attrs={'class': 'form-control'}),
             'newsletter_text': forms.TextInput(attrs={'class': 'form-control'}),
+            'newsletter_text_en': forms.TextInput(attrs={'class': 'form-control'}),
             'footer_note': forms.TextInput(attrs={'class': 'form-control'}),
-            'copyright_text': forms.TextInput(attrs={'class': 'form-control', 'placeholder': '© 2026 Brand. All rights reserved.'}),
+            'footer_note_en': forms.TextInput(attrs={'class': 'form-control'}),
+            'copyright_text': forms.TextInput(attrs={'class': 'form-control'}),
+            'copyright_text_en': forms.TextInput(attrs={'class': 'form-control'}),
         }
 
 

@@ -359,10 +359,43 @@ class Supplier(models.Model):
         unique_together = [['tenant', 'code']]
 
 
+class EcommerceProductCategory(models.Model):
+    tenant = models.ForeignKey(
+        'Tenant', on_delete=models.CASCADE, related_name='ecommerce_product_categories',
+    )
+    name = models.CharField(max_length=120, verbose_name='ชื่อหมวด (ไทย)')
+    name_en = models.CharField(max_length=120, blank=True, default='', verbose_name='ชื่อหมวด (EN)')
+    eyebrow = models.CharField(max_length=120, blank=True, default='', verbose_name='Eyebrow (ไทย)')
+    eyebrow_en = models.CharField(max_length=120, blank=True, default='', verbose_name='Eyebrow (EN)')
+    sort_order = models.PositiveIntegerField(default=1, verbose_name='ลำดับ')
+    is_active = models.BooleanField(default=True)
+
+    class Meta:
+        ordering = ['sort_order', 'id']
+        verbose_name = 'หมวดสินค้า Ecommerce'
+        verbose_name_plural = 'หมวดสินค้า Ecommerce'
+
+    def __str__(self):
+        return self.name or self.name_en or f'Category {self.pk}'
+
+    def localized(self, field, lang='th'):
+        if lang == 'en':
+            en_val = (getattr(self, f'{field}_en', '') or '').strip()
+            if en_val:
+                return en_val
+        return (getattr(self, field, '') or '').strip()
+
+    @property
+    def is_software(self):
+        blob = f'{self.name or ""} {self.name_en or ""}'.strip().lower()
+        return 'software' in blob
+
+
 class Product(models.Model):
     tenant = models.ForeignKey('Tenant', on_delete=models.CASCADE, related_name='products', verbose_name='Tenant', null=True, blank=True)
     code = models.CharField(max_length=50)
     name = models.CharField(max_length=255)
+    name_en = models.CharField(max_length=255, blank=True, default='', verbose_name='ชื่อสินค้า (EN)')
     unit = models.CharField(max_length=50, default='ชิ้น')
     cost = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal('0.00'))
     price = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal('0.00'))
@@ -370,12 +403,37 @@ class Product(models.Model):
     qty = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal('0.00'))
     min_qty = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal('0.00'))
     description = models.TextField(blank=True, default='')
+    description_en = models.TextField(blank=True, default='', verbose_name='รายละเอียด (EN)')
     specs = models.TextField(blank=True, default='')
+    specs_en = models.TextField(blank=True, default='', verbose_name='สเป็ก (EN)')
     storage_location = models.CharField(max_length=100, blank=True, default='')
     barcode = models.CharField(max_length=100, blank=True, default='')
     image = models.ImageField(upload_to='products/', null=True, blank=True)
     product_type = models.CharField(max_length=10, choices=[('product', 'สินค้า'), ('service', 'บริการ')], default='product')
     online_visible = models.BooleanField(default=True)
+    online_sort_order = models.PositiveIntegerField(default=0, verbose_name='ลำดับแสดง Ecommerce')
+    image_sort_order = models.PositiveIntegerField(default=0, verbose_name='ลำดับรูปหลัก')
+    ecommerce_category = models.ForeignKey(
+        EcommerceProductCategory,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='products',
+        verbose_name='หมวด Ecommerce',
+    )
+    online_link_url = models.CharField(
+        max_length=500, blank=True, default='',
+        verbose_name='ลิงก์ Ecommerce',
+        help_text='เช่น ลิงก์ไปหน้า Software',
+    )
+    online_link_label = models.CharField(
+        max_length=120, blank=True, default='',
+        verbose_name='ข้อความลิงก์ (ไทย)',
+    )
+    online_link_label_en = models.CharField(
+        max_length=120, blank=True, default='',
+        verbose_name='ข้อความลิงก์ (EN)',
+    )
     is_active = models.BooleanField(default=True)
 
     class Meta:
@@ -384,6 +442,13 @@ class Product(models.Model):
 
     def __str__(self):
         return f'{self.code} — {self.name}'
+
+    def localized(self, field, lang='th'):
+        if lang == 'en':
+            en_val = (getattr(self, f'{field}_en', '') or '').strip()
+            if en_val:
+                return en_val
+        return (getattr(self, field, '') or '').strip()
 
     def online_price(self):
         promo = Decimal(self.promo_price or Decimal('0.00'))
@@ -415,6 +480,11 @@ class OnlineOrder(models.Model):
     tenant = models.ForeignKey('Tenant', on_delete=models.CASCADE, related_name='online_orders')
     order_no = models.CharField(max_length=30, db_index=True)
     customer_name = models.CharField(max_length=255, blank=True, default='')
+    customer_email = models.EmailField(max_length=255, blank=True, default='')
+    customer_tax_id = models.CharField(
+        max_length=20, blank=True, default='',
+        verbose_name='เลขประจำตัวนิติบุคคล',
+    )
     customer_phone = models.CharField(max_length=50, blank=True, default='')
     customer_address = models.TextField(blank=True, default='')
     note = models.TextField(blank=True, default='')
@@ -485,8 +555,15 @@ class EcommerceSetting(models.Model):
 
     tenant = models.OneToOneField('Tenant', on_delete=models.CASCADE, related_name='ecommerce_setting')
     store_name = models.CharField(max_length=255, blank=True, default='')
+    store_name_en = models.CharField(max_length=255, blank=True, default='')
     logo = models.ImageField(upload_to='ecommerce/', null=True, blank=True)
+    brand_font = models.CharField(
+        max_length=80, blank=True, default='Cormorant Garamond', choices=HERO_FONT_CHOICES,
+    )
+    brand_color = models.CharField(max_length=20, blank=True, default='#151515')
+    brand_size = models.PositiveIntegerField(default=28, help_text='ขนาดตัวอักษรชื่อแบรนด์ (px)')
     announcement_text = models.CharField(max_length=255, blank=True, default='')
+    announcement_text_en = models.CharField(max_length=255, blank=True, default='')
     ecommerce_vat_mode = models.CharField(
         max_length=10, blank=True, default='inclusive', choices=VAT_MODE_CHOICES,
     )
@@ -495,27 +572,38 @@ class EcommerceSetting(models.Model):
     promptpay_qr_image = models.ImageField(upload_to='ecommerce/', null=True, blank=True)
     nav_items = models.TextField(
         blank=True,
-        default='Home|#\nShop|#shop\nNew In|#new-in\nAbout|#about',
-        help_text='หนึ่งบรรทัดต่อเมนู เช่น Home|# หรือ Shop|#shop',
+        default='หน้าแรก|#\nร้านค้า|#shop\nเกี่ยวกับเรา|#about',
+        help_text='เมนูภาษาไทย หนึ่งบรรทัดต่อเมนู เช่น หน้าแรก|#',
+    )
+    nav_items_en = models.TextField(
+        blank=True,
+        default='Home|#\nShop|#shop\nAbout|#about',
+        help_text='English nav, one line per item e.g. Home|#',
     )
 
     hero_image = models.ImageField(upload_to='ecommerce/', null=True, blank=True)
     hero_eyebrow = models.CharField(max_length=120, blank=True, default='E-Shop')
+    hero_eyebrow_en = models.CharField(max_length=120, blank=True, default='E-Shop')
     hero_title = models.CharField(max_length=255, blank=True, default='')
+    hero_title_en = models.CharField(max_length=255, blank=True, default='')
     hero_title_font = models.CharField(
         max_length=80, blank=True, default='Cormorant Garamond', choices=HERO_FONT_CHOICES,
     )
     hero_title_color = models.CharField(max_length=20, blank=True, default='#ffffff')
     hero_title_size = models.PositiveIntegerField(default=64, help_text='ขนาดตัวอักษร (px)')
     hero_subtitle = models.TextField(blank=True, default='')
+    hero_subtitle_en = models.TextField(blank=True, default='')
     hero_subtitle_font = models.CharField(
         max_length=80, blank=True, default='Inter', choices=HERO_FONT_CHOICES,
     )
     hero_subtitle_color = models.CharField(max_length=20, blank=True, default='#efefef')
     hero_subtitle_size = models.PositiveIntegerField(default=15, help_text='ขนาดตัวอักษร (px)')
-    hero_cta_label = models.CharField(max_length=120, blank=True, default='Shop now')
+    hero_cta_label = models.CharField(max_length=120, blank=True, default='เลือกซื้อเลย')
+    hero_cta_label_en = models.CharField(max_length=120, blank=True, default='Shop now')
 
+    banner_1_order = models.PositiveIntegerField(default=1, verbose_name='ลำดับ Banner 1')
     banner_1_title = models.CharField(max_length=120, blank=True, default='Couture')
+    banner_1_title_en = models.CharField(max_length=120, blank=True, default='Couture')
     banner_1_title_font = models.CharField(
         max_length=80, blank=True, default='Cormorant Garamond', choices=HERO_FONT_CHOICES,
     )
@@ -528,7 +616,9 @@ class EcommerceSetting(models.Model):
         max_length=10, blank=True, default='center', choices=VERTICAL_ALIGN_CHOICES,
     )
     banner_1_image = models.ImageField(upload_to='ecommerce/', null=True, blank=True)
+    banner_2_order = models.PositiveIntegerField(default=2, verbose_name='ลำดับ Banner 2')
     banner_2_title = models.CharField(max_length=120, blank=True, default='Sunglasses')
+    banner_2_title_en = models.CharField(max_length=120, blank=True, default='Sunglasses')
     banner_2_title_font = models.CharField(
         max_length=80, blank=True, default='Cormorant Garamond', choices=HERO_FONT_CHOICES,
     )
@@ -541,7 +631,9 @@ class EcommerceSetting(models.Model):
         max_length=10, blank=True, default='center', choices=VERTICAL_ALIGN_CHOICES,
     )
     banner_2_image = models.ImageField(upload_to='ecommerce/', null=True, blank=True)
+    banner_3_order = models.PositiveIntegerField(default=3, verbose_name='ลำดับ Banner 3')
     banner_3_title = models.CharField(max_length=120, blank=True, default='Heritage')
+    banner_3_title_en = models.CharField(max_length=120, blank=True, default='Heritage')
     banner_3_title_font = models.CharField(
         max_length=80, blank=True, default='Cormorant Garamond', choices=HERO_FONT_CHOICES,
     )
@@ -554,7 +646,9 @@ class EcommerceSetting(models.Model):
         max_length=10, blank=True, default='center', choices=VERTICAL_ALIGN_CHOICES,
     )
     banner_3_image = models.ImageField(upload_to='ecommerce/', null=True, blank=True)
+    banner_4_order = models.PositiveIntegerField(default=4, verbose_name='ลำดับ Banner 4')
     banner_4_title = models.CharField(max_length=120, blank=True, default='Bags')
+    banner_4_title_en = models.CharField(max_length=120, blank=True, default='Bags')
     banner_4_title_font = models.CharField(
         max_length=80, blank=True, default='Cormorant Garamond', choices=HERO_FONT_CHOICES,
     )
@@ -570,7 +664,9 @@ class EcommerceSetting(models.Model):
 
     new_in_title = models.CharField(max_length=120, blank=True, default='New In')
     featured_title = models.CharField(max_length=120, blank=True, default='Featured')
+    featured_title_en = models.CharField(max_length=120, blank=True, default='Featured')
     featured_eyebrow = models.CharField(max_length=120, blank=True, default='Les Archives')
+    featured_eyebrow_en = models.CharField(max_length=120, blank=True, default='Les Archives')
 
     promo_1_eyebrow = models.CharField(max_length=120, blank=True, default='Collection')
     promo_1_title = models.CharField(max_length=255, blank=True, default='')
@@ -579,27 +675,49 @@ class EcommerceSetting(models.Model):
     promo_2_title = models.CharField(max_length=255, blank=True, default='')
     promo_2_image = models.ImageField(upload_to='ecommerce/', null=True, blank=True)
 
-    world_title = models.CharField(max_length=255, blank=True, default='Our World')
+    world_title = models.CharField(max_length=255, blank=True, default='โลกของเรา')
+    world_title_en = models.CharField(max_length=255, blank=True, default='Our World')
     world_subtitle = models.TextField(blank=True, default='')
-    world_cta_label = models.CharField(max_length=120, blank=True, default='Join us')
+    world_subtitle_en = models.TextField(blank=True, default='')
+    world_cta_label = models.CharField(max_length=120, blank=True, default='ร่วมกับเรา')
+    world_cta_label_en = models.CharField(max_length=120, blank=True, default='Join us')
     world_image = models.ImageField(upload_to='ecommerce/', null=True, blank=True)
 
-    service_1_title = models.CharField(max_length=120, blank=True, default='Secure payment')
-    service_1_text = models.CharField(max_length=255, blank=True, default='3D secure')
-    service_2_title = models.CharField(max_length=120, blank=True, default='Free shipping')
-    service_2_text = models.CharField(max_length=255, blank=True, default='Nationwide delivery')
-    service_3_title = models.CharField(max_length=120, blank=True, default='Return')
-    service_3_text = models.CharField(max_length=255, blank=True, default='14-day return policy')
-    service_4_title = models.CharField(max_length=120, blank=True, default='A question?')
-    service_4_text = models.CharField(max_length=255, blank=True, default='Contact us')
+    service_1_order = models.PositiveIntegerField(default=1, verbose_name='ลำดับ Service 1')
+    service_1_title = models.CharField(max_length=120, blank=True, default='ชำระเงินปลอดภัย')
+    service_1_title_en = models.CharField(max_length=120, blank=True, default='Secure payment')
+    service_1_text = models.CharField(max_length=255, blank=True, default='ระบบ 3D Secure')
+    service_1_text_en = models.CharField(max_length=255, blank=True, default='3D secure')
+    service_2_order = models.PositiveIntegerField(default=2, verbose_name='ลำดับ Service 2')
+    service_2_title = models.CharField(max_length=120, blank=True, default='จัดส่งฟรี')
+    service_2_title_en = models.CharField(max_length=120, blank=True, default='Free shipping')
+    service_2_text = models.CharField(max_length=255, blank=True, default='จัดส่งทั่วประเทศ')
+    service_2_text_en = models.CharField(max_length=255, blank=True, default='Nationwide delivery')
+    service_3_order = models.PositiveIntegerField(default=3, verbose_name='ลำดับ Service 3')
+    service_3_title = models.CharField(max_length=120, blank=True, default='คืนสินค้า')
+    service_3_title_en = models.CharField(max_length=120, blank=True, default='Return')
+    service_3_text = models.CharField(max_length=255, blank=True, default='คืนได้ภายใน 14 วัน')
+    service_3_text_en = models.CharField(max_length=255, blank=True, default='14-day return policy')
+    service_4_order = models.PositiveIntegerField(default=4, verbose_name='ลำดับ Service 4')
+    service_4_title = models.CharField(max_length=120, blank=True, default='มีคำถาม?')
+    service_4_title_en = models.CharField(max_length=120, blank=True, default='A question?')
+    service_4_text = models.CharField(max_length=255, blank=True, default='ติดต่อเรา')
+    service_4_text_en = models.CharField(max_length=255, blank=True, default='Contact us')
 
     about_title = models.CharField(max_length=255, blank=True, default='')
+    about_title_en = models.CharField(max_length=255, blank=True, default='')
     about_text = models.TextField(blank=True, default='')
+    about_text_en = models.TextField(blank=True, default='')
     contact_text = models.TextField(blank=True, default='')
-    newsletter_title = models.CharField(max_length=120, blank=True, default='Newsletter')
-    newsletter_text = models.CharField(max_length=255, blank=True, default='Subscribe for new arrivals')
+    contact_text_en = models.TextField(blank=True, default='')
+    newsletter_title = models.CharField(max_length=120, blank=True, default='จดหมายข่าว')
+    newsletter_title_en = models.CharField(max_length=120, blank=True, default='Newsletter')
+    newsletter_text = models.CharField(max_length=255, blank=True, default='สมัครรับข่าวสารสินค้าใหม่')
+    newsletter_text_en = models.CharField(max_length=255, blank=True, default='Subscribe for new arrivals')
     footer_note = models.CharField(max_length=255, blank=True, default='')
+    footer_note_en = models.CharField(max_length=255, blank=True, default='')
     copyright_text = models.CharField(max_length=255, blank=True, default='')
+    copyright_text_en = models.CharField(max_length=255, blank=True, default='')
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
@@ -609,9 +727,17 @@ class EcommerceSetting(models.Model):
     def __str__(self):
         return self.store_name or f'Ecommerce ({self.tenant.slug})'
 
-    def get_nav_items(self):
+    def localized(self, field, lang='th'):
+        if lang == 'en':
+            en_val = (getattr(self, f'{field}_en', '') or '').strip()
+            if en_val:
+                return en_val
+        return (getattr(self, field, '') or '').strip()
+
+    def get_nav_items(self, lang='th'):
         items = []
-        for raw in (self.nav_items or '').splitlines():
+        raw_text = self.localized('nav_items', lang) or (self.nav_items or '')
+        for raw in raw_text.splitlines():
             line = raw.strip()
             if not line:
                 continue
@@ -622,30 +748,41 @@ class EcommerceSetting(models.Model):
                 items.append({'label': line, 'href': '#shop'})
         return items
 
-    def get_category_banners(self):
+    def get_category_banners(self, lang='th'):
         banners = []
         for idx in range(1, 5):
-            title = (getattr(self, f'banner_{idx}_title', '') or '').strip()
+            title = self.localized(f'banner_{idx}_title', lang)
             image = getattr(self, f'banner_{idx}_image', None)
             if not title and not image:
                 continue
+            order = getattr(self, f'banner_{idx}_order', idx) or idx
             banners.append({
+                'order': int(order),
+                'slot': idx,
                 'title': title or f'Collection {idx}',
                 'title_style': self.get_banner_title_style(idx),
                 'tile_style': self.get_banner_tile_style(idx),
                 'image': image,
                 'href': '#shop',
             })
+        banners.sort(key=lambda item: (item['order'], item['slot']))
         return banners
 
-    def get_services(self):
+    def get_services(self, lang='th'):
         services = []
         for idx in range(1, 5):
-            title = (getattr(self, f'service_{idx}_title', '') or '').strip()
-            text = (getattr(self, f'service_{idx}_text', '') or '').strip()
+            title = self.localized(f'service_{idx}_title', lang)
+            text = self.localized(f'service_{idx}_text', lang)
             if not title and not text:
                 continue
-            services.append({'title': title, 'text': text})
+            order = getattr(self, f'service_{idx}_order', idx) or idx
+            services.append({
+                'order': int(order),
+                'slot': idx,
+                'title': title,
+                'text': text,
+            })
+        services.sort(key=lambda item: (item['order'], item['slot']))
         return services
 
     @staticmethod
@@ -690,6 +827,13 @@ class EcommerceSetting(models.Model):
             style += f"text-align:{text_align};"
         return style
 
+    def get_brand_style(self):
+        return self._get_text_style(
+            self.brand_font, self.brand_color, self.brand_size,
+            default_font='Cormorant Garamond', default_color='#151515', default_size=28,
+            min_size=12, max_size=72,
+        )
+
     def get_hero_title_style(self):
         return self._get_text_style(
             self.hero_title_font, self.hero_title_color, self.hero_title_size,
@@ -724,6 +868,7 @@ class EcommerceSetting(models.Model):
     def get_google_fonts_url(self):
         families = []
         font_values = [
+            self.brand_font,
             self.hero_title_font, self.hero_subtitle_font,
             self.banner_1_title_font, self.banner_2_title_font,
             self.banner_3_title_font, self.banner_4_title_font,
@@ -1459,6 +1604,32 @@ class CompanySetting(models.Model):
     )
     phone = models.CharField(max_length=50, blank=True)
     email = models.EmailField(max_length=255, blank=True)
+    smtp_host = models.CharField(
+        max_length=255, blank=True, default='smtp.gmail.com',
+        verbose_name='SMTP Host',
+        help_text='เช่น smtp.gmail.com',
+    )
+    smtp_port = models.PositiveIntegerField(
+        default=587, verbose_name='SMTP Port',
+        help_text='Gmail TLS = 587, SSL = 465',
+    )
+    smtp_use_tls = models.BooleanField(default=True, verbose_name='ใช้ TLS')
+    smtp_use_ssl = models.BooleanField(default=False, verbose_name='ใช้ SSL')
+    smtp_username = models.CharField(
+        max_length=255, blank=True, default='',
+        verbose_name='SMTP Username / Email',
+        help_text='ปกติเป็นอีเมล Gmail ที่ใช้ส่ง',
+    )
+    smtp_password = models.CharField(
+        max_length=255, blank=True, default='',
+        verbose_name='SMTP App Password',
+        help_text='App Password จาก Google Account (ไม่ใช่รหัสผ่านปกติ)',
+    )
+    smtp_from_email = models.EmailField(
+        max_length=255, blank=True, default='',
+        verbose_name='From Email',
+        help_text='ถ้าว่าง จะใช้ SMTP Username หรือ Email บริษัท',
+    )
     business_type = models.CharField(
         max_length=40, blank=True, default='', choices=BUSINESS_TYPE_CHOICES,
         verbose_name='ลักษณะธุรกิจ',

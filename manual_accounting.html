@@ -258,12 +258,12 @@
 <body>
     <header>
         <h1>คู่มือการใช้งาน Managerial Accounting Django</h1>
-        <p>คู่มือฉบับ HTML สำหรับแอปบัญชีบริหาร Django ที่อยู่ใน <code>e:\AI\accounting_django\</code> ครอบคลุมการเริ่มใช้งาน การตั้งค่าบริษัท ผังบัญชี เอกสารขาย-ซื้อ สต็อค ค่าแรง งบการเงิน และตารางผังบัญชีมาตรฐานจาก <code>media/chart_of_accounts/standard_thai_account.xlsx</code></p>
+        <p>คู่มือฉบับ HTML สำหรับแอปบัญชีบริหาร Django ครอบคลุมการเริ่มใช้งาน การตั้งค่าบริษัท ผังบัญชี เอกสารขาย-ซื้อ สต็อค ค่าแรง งบการเงิน <strong>Ecommerce / E-Shop</strong> และตารางผังบัญชีมาตรฐานจาก <code>media/chart_of_accounts/standard_thai_account.xlsx</code></p>
         <div class="meta">
             <span class="pill">ภาษา: ไทย</span>
             <span class="pill">Framework: Django 5.x</span>
             <span class="pill">ฐานข้อมูล: PostgreSQL</span>
-            <span class="pill">อัปเดต: 27 กรกฎาคม 2026</span>
+            <span class="pill">อัปเดต: 29 กรกฎาคม 2026</span>
         </div>
     </header>
 
@@ -277,6 +277,15 @@
             <a href="#main-modules">5. เมนูหลัก</a>
             <a href="#workflows">6. ขั้นตอนงานประจำ</a>
             <a href="#new-features">ฟีเจอร์ใหม่ — เลือกบัญชี &amp; สต็อค</a>
+            <a href="#ecommerce">Ecommerce / E-Shop</a>
+            <a href="#ecommerce-enable" style="padding-left:1rem;font-size:.88rem;">เปิดใช้ &amp; สิทธิ์</a>
+            <a href="#ecommerce-settings" style="padding-left:1rem;font-size:.88rem;">ตั้งค่า Ecommerce</a>
+            <a href="#ecommerce-products" style="padding-left:1rem;font-size:.88rem;">จัดการสินค้า</a>
+            <a href="#ecommerce-home" style="padding-left:1rem;font-size:.88rem;">หน้า Home / ร้านค้า</a>
+            <a href="#ecommerce-checkout" style="padding-left:1rem;font-size:.88rem;">ตะกร้า · ชำระเงิน · สลิป</a>
+            <a href="#ecommerce-approve" style="padding-left:1rem;font-size:.88rem;">อนุมัติออเดอร์</a>
+            <a href="#ecommerce-report" style="padding-left:1rem;font-size:.88rem;">รายงานขาย Ecommerce</a>
+            <a href="#ecommerce-smtp" style="padding-left:1rem;font-size:.88rem;">SMTP / อีเมล</a>
             <a href="#job-costing">Job Costing — ต้นทุนการผลิต</a>
             <a href="#audit-log" style="padding-left:1rem;font-size:.88rem;">Audit Trail &amp; Log Book</a>
             <a href="#journal-examples">7. ตัวอย่างการลงบัญชี</a>
@@ -297,7 +306,7 @@
         <main>
             <section id="overview">
                 <h2>1. ภาพรวมระบบ</h2>
-                <p>Managerial Accounting Django เป็นเว็บแอปสำหรับบริหารงานบัญชีรายบริษัทหรือราย Tenant รองรับผังบัญชี รายการบัญชี ลูกค้า คู่ค้า สินค้า ใบเสนอราคา ใบแจ้งหนี้ รายการซื้อ รับ-จ่ายชำระ เงินเดือน สินทรัพย์ถาวร และรายงานงบการเงิน</p>
+                <p>Managerial Accounting Django เป็นเว็บแอปสำหรับบริหารงานบัญชีรายบริษัทหรือราย Tenant รองรับผังบัญชี รายการบัญชี ลูกค้า คู่ค้า สินค้า ใบเสนอราคา ใบแจ้งหนี้ รายการซื้อ รับ-จ่ายชำระ เงินเดือน สินทรัพย์ถาวร รายงานงบการเงิน และ <strong>ร้านค้าออนไลน์ (Ecommerce / E-Shop)</strong></p>
                 <div class="grid">
                     <div class="card">
                         <h3>ข้อมูลหลัก</h3>
@@ -310,6 +319,10 @@
                     <div class="card">
                         <h3>บัญชีและภาษี</h3>
                         <p>บันทึก Journal, VAT ซื้อ-ขาย, หัก ณ ที่จ่าย, ค่าแรง, ประกันสังคม, Job Costing และรายงานงบการเงิน</p>
+                    </div>
+                    <div class="card">
+                        <h3>Ecommerce / E-Shop</h3>
+                        <p>ร้านค้าออนไลน์ โฮมเพจ หมวดสินค้า ตะกร้า PromptPay อัปโหลดสลิป อนุมัติขาย และรายงาน Ecommerce</p>
                     </div>
                     <div class="card">
                         <h3>รายงานและการวิเคราะห์</h3>
@@ -347,13 +360,14 @@
             <section id="first-setup">
                 <h2>4. ตั้งค่าก่อนใช้งาน</h2>
                 <ol>
-                    <li><strong>ตั้งค่าบริษัท:</strong> ไปที่เมนูตั้งค่าบริษัท กรอกชื่อบริษัท ที่อยู่ เลขประจำตัวผู้เสียภาษี เบอร์โทร อีเมล Line ID อัตรา VAT ค่าประกันสังคม และตรวจตัวเลือก <strong>Job Costing เชื่อมโยงบัญชี (GL)</strong> — <strong>ค่าเริ่มต้นคือปิด (ไม่ post เข้าบัญชีอัตโนมัติ)</strong> เปิดเฉพาะเมื่อต้องการให้ระบบสร้าง Journal จากงานผลิต</li>
+                    <li><strong>ตั้งค่าบริษัท:</strong> ไปที่เมนูตั้งค่าบริษัท กรอกชื่อบริษัท ที่อยู่ เลขประจำตัวผู้เสียภาษี เบอร์โทร อีเมล Line ID อัตรา VAT ค่าประกันสังคม และตรวจตัวเลือก <strong>Job Costing เชื่อมโยงบัญชี (GL)</strong> — <strong>ค่าเริ่มต้นคือปิด (ไม่ post เข้าบัญชีอัตโนมัติ)</strong> เปิดเฉพาะเมื่อต้องการให้ระบบสร้าง Journal จากงานผลิต · หากใช้ Ecommerce ให้ตั้ง <strong>SMTP / App Password</strong> สำหรับส่งอีเมลยืนยันออเดอร์</li>
                     <li><strong>สร้างปีงบประมาณ:</strong> ไปที่เมนูปีงบประมาณ สร้างงวดบัญชี เช่น 2569 หรือ 2026 และเลือกเป็นงวดปัจจุบัน</li>
                     <li><strong>ตรวจผังบัญชี:</strong> ไปที่ผังบัญชี เพิ่ม แก้ไข นำเข้า หรือส่งออกบัญชีให้ตรงกับกิจการ</li>
                     <li><strong>เพิ่มลูกค้า/คู่ค้า:</strong> กำหนดรหัส ชื่อ เลขผู้เสียภาษี ที่อยู่ โทรศัพท์ และเครดิตเทอม</li>
                     <li><strong>เพิ่มสินค้า/บริการ:</strong> กำหนดรหัส ชื่อ หน่วย ต้นทุน ราคาขาย จำนวนคงเหลือขั้นต่ำ และประเภทสินค้า/บริการ</li>
                     <li><strong>ตรวจ mapping งบการเงิน:</strong> หากใช้รายงานงบการเงิน ควรตรวจบัญชีที่ใช้จัดกลุ่มรายงานก่อนปิดงวด</li>
                     <li><strong>ตั้งค่า Job Costing (ถ้าใช้):</strong> กำหนดว่าจะเชื่อมโยงบัญชี GL หรือไม่ สร้างค่าโสหุ้ย ผูกบัญชีค่าใช้จ่ายทางอ้อม และตรวจบัญชีต้นทุนขาย/สินค้าคงเหลือ/ค่าแรงให้พร้อม</li>
+                    <li><strong>ตั้งค่า Ecommerce (ถ้าใช้):</strong> เปิดฟีเจอร์ในแพ็กเกจ → ตั้งค่า Ecommerce (แบรนด์ เมนู Hero VAT PromptPay) → จัดการหมวด/สินค้า → ทดสอบ SMTP → เปิด Ecommerce Home</li>
                 </ol>
             </section>
 
@@ -366,7 +380,7 @@
                     </div>
                     <div class="card">
                         <h3>ตั้งค่าบริษัท</h3>
-                        <p>จัดเก็บข้อมูลบริษัท สีเอกสาร อัตรา VAT อัตราประกันสังคม วงเงินหักประกันสังคมสูงสุด และตัวเลือก <strong>Job Costing เชื่อมโยงบัญชี (GL)</strong></p>
+                        <p>จัดเก็บข้อมูลบริษัท สีเอกสาร อัตรา VAT อัตราประกันสังคม วงเงินหักประกันสังคมสูงสุด ตัวเลือก Job Costing และ <strong>SMTP / App Password</strong> สำหรับส่งอีเมลจากบริษัท (เช่น ยืนยันออเดอร์ E-Shop)</p>
                     </div>
                     <div class="card">
                         <h3>ผังบัญชี</h3>
@@ -460,6 +474,22 @@
                         <h3>ต้นทุนการผลิต (Job Costing)</h3>
                         <p>สร้างใบสั่งงาน บันทึกต้นทุนวัตถุดิบ/ค่าแรง/ค่าโสหุ้ย จัดสรรค่าใช้จ่ายทางอ้อม และดูรายงานกำไรต่องาน — <strong>ไม่ post GL อัตโนมัติจนกว่าจะเปิดสวิตช์</strong></p>
                     </div>
+                    <div class="card">
+                        <h3>ตั้งค่า Ecommerce</h3>
+                        <p>ปรับแบรนด์ เมนู Hero แบนเนอร์ บริการ About/Footer ภาษาไทย–อังกฤษ โหมด VAT และ PromptPay ของร้านออนไลน์</p>
+                    </div>
+                    <div class="card">
+                        <h3>จัดการสินค้า Ecommerce</h3>
+                        <p>เพิ่ม/แก้ไขสินค้าออนไลน์ ราคาโปร รูป ลำดับแสดง หมวด ลิงก์ Software และเนื้อหาไทย/EN</p>
+                    </div>
+                    <div class="card">
+                        <h3>รายงานขาย Ecommerce</h3>
+                        <p>ดูออเดอร์ออนไลน์ สถานะ สลิป และยอดขายจากร้าน E-Shop</p>
+                    </div>
+                    <div class="card">
+                        <h3>Ecommerce Home</h3>
+                        <p>หน้าร้านค้าสาธารณะ — สินค้า หมวด ตะกร้า Checkout ชำระเงิน PromptPay และอัปโหลดสลิป</p>
+                    </div>
                 </div>
             </section>
 
@@ -504,6 +534,15 @@
                     การไม่ผูกสต็อคเหมาะกับค่าบริการ ค่าใช้จ่าย หรือรายการที่ยังไม่มีรหัสสินค้าในระบบ
                     หากต้องการให้กระทบสต็อค ให้เลือกสินค้าจากรายการสต็อคแทน
                 </div>
+
+                <h3>6.1.3 งานขายออนไลน์ (Ecommerce)</h3>
+                <ol>
+                    <li>ตั้งค่า Ecommerce + สินค้า/หมวด + SMTP (ดูหมวด <a href="#ecommerce">Ecommerce / E-Shop</a>)</li>
+                    <li>ลูกค้าเปิด Ecommerce Home → เลือกสินค้า → ใส่ตะกร้า</li>
+                    <li>Checkout กรอกชื่อ อีเมล โทร ที่อยู่ (บังคับ) → ยืนยันสั่งซื้อ</li>
+                    <li>สแกน PromptPay → อัปโหลดสลิป → รออนุมัติ (มีอีเมลยืนยัน)</li>
+                    <li>Admin ตรวจสลิปในรายงานขาย Ecommerce หรือลิงก์ในอีเมล → อนุมัติบันทึกขาย</li>
+                </ol>
 
                 <h3>6.2 งานซื้อและเจ้าหนี้</h3>
                 <ol>
@@ -643,6 +682,184 @@
                 </ol>
                 <div class="notice">
                     การเลือกสินค้าและการกรองวันที่ใช้ร่วมกันได้ — เช่น เลือก IOT-002 แล้วกรองเฉพาะเดือน ก.ค. 2026 เพื่อดูเฉพาะความเคลื่อนไหวของสินค้านั้นในเดือนนั้น
+                </div>
+            </section>
+
+            <section id="ecommerce">
+                <h2>Ecommerce / E-Shop</h2>
+                <p>โมดูล Ecommerce เปิดร้านค้าออนไลน์ต่อ Tenant ได้ครบวงจร: ปรับหน้าโฮม จัดการสินค้า/หมวด รับออเดอร์ผ่านตะกร้า ชำระด้วย PromptPay อัปโหลดสลิป ส่งอีเมลยืนยัน แล้วให้ Admin อนุมัติเป็นใบขายในระบบบัญชี</p>
+                <div class="grid">
+                    <div class="card">
+                        <h3>URL สำคัญ</h3>
+                        <p>
+                            ตั้งค่า: <code>/{tenant}/ecommerce/settings/</code><br>
+                            สินค้า: <code>/{tenant}/ecommerce/products/</code><br>
+                            รายงาน: <code>/{tenant}/ecommerce/sales-report/</code><br>
+                            ร้านค้า: <code>/{tenant}/sales/online/</code>
+                        </p>
+                    </div>
+                    <div class="card">
+                        <h3>เมนูในระบบ</h3>
+                        <p>กลุ่ม <strong>Ecommerce</strong> ใน Sidebar: ตั้งค่า Ecommerce · จัดการสินค้า Ecommerce · รายงานขาย Ecommerce · Ecommerce Home (เปิดแท็บใหม่)</p>
+                    </div>
+                    <div class="card">
+                        <h3>ภาษาไทย / อังกฤษ</h3>
+                        <p>เนื้อหา CMS (ชื่อสินค้า หัวข้อ Hero เมนู ฯลฯ) แยกช่องไทย–EN · UI chrome สลับที่ปุ่ม ไทย/EN มุมขวาบนหน้าร้าน</p>
+                    </div>
+                    <div class="card">
+                        <h3>สิทธิ์</h3>
+                        <p>ต้องมีฟีเจอร์ <code>ecommerce</code> ในแพ็กเกจของ Tenant และสิทธิ์เมนู Ecommerce ของผู้ใช้</p>
+                    </div>
+                </div>
+
+                <h3 id="ecommerce-enable">เปิดใช้และเตรียมระบบ</h3>
+                <ol>
+                    <li>ตรวจว่าแพ็กเกจ Tenant มีฟีเจอร์ <strong>Ecommerce</strong></li>
+                    <li>ผู้ใช้มีสิทธิ์เข้าเมนู Ecommerce (Tenant Admin โดยทั่วไปมีครบ)</li>
+                    <li>ตั้งค่าบริษัท: อีเมลบริษัท + <strong>SMTP Host / Username / App Password</strong> (แนะนำ Gmail App Password) แล้วกด <strong>ทดสอบส่งอีเมล</strong></li>
+                    <li>ไปที่ <strong>ตั้งค่า Ecommerce</strong> กรอกแบรนด์ โหมด VAT PromptPay และเนื้อหาหน้าโฮม</li>
+                    <li>สร้างหมวดสินค้า แล้วเพิ่มสินค้าที่ <strong>จัดการสินค้า Ecommerce</strong></li>
+                    <li>เปิด <strong>Ecommerce Home</strong> ตรวจหน้าตาและภาษาไทย/EN</li>
+                </ol>
+
+                <h3 id="ecommerce-settings">ตั้งค่า Ecommerce</h3>
+                <p>เมนู <strong>⚙️ ตั้งค่า Ecommerce</strong> ใช้ปรับแต่งหน้าร้านเกือบทุกส่วน (ช่องว่าง EN = ใช้ข้อความไทยแทน)</p>
+                <div class="table-wrap">
+                    <table>
+                        <thead>
+                            <tr><th>ส่วน</th><th>ตั้งค่าอะไรได้</th></tr>
+                        </thead>
+                        <tbody>
+                            <tr>
+                                <td>แบรนด์ &amp; เมนู</td>
+                                <td>ชื่อร้าน (ไทย/EN), โลโก้, ฟอนต์/สี/ขนาดชื่อแบรนด์, แถบประกาศ, เมนูนำทาง <code>ชื่อ|ลิงก์</code> (ไทย/EN)</td>
+                            </tr>
+                            <tr>
+                                <td>VAT &amp; PromptPay</td>
+                                <td>โหมด VAT (inclusive/exclusive), อัตรา %, เบอร์ PromptPay, รูป QR สำเร็จรูป (ถ้ามี)</td>
+                            </tr>
+                            <tr>
+                                <td>Hero Banner</td>
+                                <td>รูปพื้นหลัง, Eyebrow, หัวข้อ, คำโปรย, ปุ่ม CTA + สไตล์ตัวอักษร (ไทย/EN)</td>
+                            </tr>
+                            <tr>
+                                <td>Category Banners</td>
+                                <td>สูงสุด 4 ช่อง — หัวข้อไทย/EN, รูป, ลำดับแสดง, จัดตำแหน่งข้อความ</td>
+                            </tr>
+                            <tr>
+                                <td>World / Brand Story</td>
+                                <td>หัวข้อ คำโปรย ปุ่ม CTA รูปพื้นหลัง (ไทย/EN)</td>
+                            </tr>
+                            <tr>
+                                <td>บริการ / Trust</td>
+                                <td>สูงสุด 4 รายการ — หัวข้อ+รายละเอียด ไทย/EN และลำดับ</td>
+                            </tr>
+                            <tr>
+                                <td>About / Footer</td>
+                                <td>หัวข้อ About, เนื้อหา, ติดต่อ, Newsletter, Footer note, Copyright (ไทย/EN)</td>
+                            </tr>
+                            <tr>
+                                <td>หัวข้อหมวดสินค้า</td>
+                                <td>สร้าง/แก้/ลบหมวด — ลำดับ, Eyebrow, ชื่อหมวด (ไทย/EN) · สินค้าถูกจัดกลุ่มตามหมวดบนหน้าโฮม</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+                <div class="notice">
+                    <strong>เคล็ดลับ:</strong> เมนูนำทางใส่หนึ่งบรรทัดต่อเมนู เช่น <code>ร้านค้า|#shop</code> หรือ <code>About|#about</code> · ลิงก์ขึ้นต้นด้วย <code>#</code> จะชี้ไปส่วนบนหน้าโฮม
+                </div>
+
+                <h3 id="ecommerce-products">จัดการสินค้า Ecommerce</h3>
+                <p>เมนู <strong>📦 จัดการสินค้า Ecommerce</strong> — เพิ่มสินค้าใหม่หรือแก้รายการที่มีอยู่</p>
+                <ul>
+                    <li><strong>ข้อมูลหลัก:</strong> รหัส (ว่าง = รันอัตโนมัติ), ชื่อไทย/EN, ราคาปกติ, ราคาโปรโมชั่น, ลำดับแสดง</li>
+                    <li><strong>รายละเอียด / สเป็ก:</strong> แยกไทย–EN · รายละเอียดจะโชว์บนการ์ดหน้าโฮม (ตัดสั้น) และหน้ารายละเอียดสินค้า</li>
+                    <li><strong>รูปภาพ:</strong> อัปโหลดได้หลายรูป กำหนดลำดับแสดง</li>
+                    <li><strong>หมวดสินค้า:</strong> บังคับเลือกเมื่อเพิ่มใหม่ · จัดการชื่อหมวดที่หน้าตั้งค่า</li>
+                    <li><strong>แสดงใน Ecommerce:</strong> ติ๊กเพื่อโชว์หน้าร้าน (ยกเลิกติ๊ก = ซ่อน)</li>
+                    <li><strong>หมวด Software:</strong> สินค้าในหมวดชื่อมีคำว่า Software จะคลิกไปลิงก์/หน้ารวมหมวดแทนหน้ารายละเอียด และซ่อนปุ่มใส่ตะกร้า · ตั้งข้อความลิงก์ไทย/EN + URL ได้</li>
+                </ul>
+
+                <h3 id="ecommerce-home">หน้า Home / ร้านค้า (Ecommerce Home)</h3>
+                <p>เปิดจากเมนู <strong>🏠 Ecommerce Home</strong> หรือ URL <code>/{tenant}/sales/online/</code></p>
+                <ol>
+                    <li><strong>Hero</strong> — ภาพใหญ่ หัวข้อ คำโปรย ปุ่ม CTA</li>
+                    <li><strong>Category banners</strong> — ไทล์หมวด (ถ้าตั้งค่าไว้)</li>
+                    <li><strong>รายการสินค้าตามหมวด</strong> — แสดงชื่อ/รายละเอียดตามภาษา · ราคาแสดงตามโหมด VAT · ใส่ตะกร้าได้ (ยกเว้น Software)</li>
+                    <li><strong>หน้าหมวด</strong> — <code>/sales/online/category/&lt;id&gt;/</code></li>
+                    <li><strong>หน้ารายละเอียดสินค้า</strong> — <code>/sales/online/product/&lt;id&gt;/</code></li>
+                    <li><strong>World / บริการ / About</strong> — ตามที่ตั้งใน Ecommerce Settings</li>
+                    <li><strong>สลับภาษา</strong> — ปุ่ม ไทย / EN ที่ header</li>
+                </ol>
+
+                <h3 id="ecommerce-checkout">ตะกร้า · Checkout · ชำระเงิน</h3>
+                <h4>ตะกร้า</h4>
+                <ol>
+                    <li>ลูกค้ากดใส่ตะกร้าจากหน้าโฮมหรือหน้ารายละเอียด</li>
+                    <li>เปิดตะกร้าที่ไอคอน Cart · ปรับจำนวนหรือลบรายการได้</li>
+                    <li>ไป Checkout</li>
+                </ol>
+                <h4>ยืนยันคำสั่งซื้อ (Checkout)</h4>
+                <p>ฟิลด์<strong>บังคับ</strong>: ชื่อ-นามสกุล, อีเมล, โทรศัพท์, ที่อยู่จัดส่ง · <strong>ไม่บังคับ</strong>: เลขประจำตัวนิติบุคคล, หมายเหตุ</p>
+                <ol>
+                    <li>กรอกข้อมูลลูกค้าให้ครบ</li>
+                    <li>กดยืนยันสั่งซื้อ → ระบบสร้างออเดอร์เลขที่ <code>ONL…</code> แล้วไปหน้าชำระเงิน</li>
+                </ol>
+                <h4>ชำระเงิน PromptPay + สลิป</h4>
+                <ol>
+                    <li>สแกน QR PromptPay (จากรูปที่ตั้งไว้ หรือสร้างจากเบอร์ในตั้งค่า)</li>
+                    <li>อัปโหลดสลิปโอนเงิน (และหมายเหตุได้)</li>
+                    <li>สถานะเปลี่ยนเป็น <strong>รออนุมัติ</strong></li>
+                    <li>ระบบส่งอีเมลยืนยันไปลูกค้า + แจ้งเตือนร้าน (แนบสลิป) ผ่าน SMTP บริษัท</li>
+                    <li>หลังส่ง/อัปโหลดสำเร็จ ลูกค้าถูกพากลับหน้า Home</li>
+                </ol>
+
+                <h3 id="ecommerce-approve">อนุมัติออเดอร์และบันทึกขาย</h3>
+                <ol>
+                    <li>Admin เปิดหน้าออเดอร์จากอีเมลแจ้งเตือน หรือจาก <strong>รายงานขาย Ecommerce</strong> / URL ชำระเงินของออเดอร์</li>
+                    <li>ตรวจสลิปและข้อมูลลูกค้า (ชื่อ อีเมล โทร เลขนิติบุคคล)</li>
+                    <li>กดอนุมัติ → เลือกบัญชีสำหรับ Journal (ถ้ามี modal) → ยืนยัน</li>
+                    <li>ระบบสร้างใบขาย/ใบกำกับและลงบัญชีตามที่เลือก</li>
+                </ol>
+                <div class="notice">
+                    การอนุมัติและบันทึกขายทำได้โดย <strong>Tenant Admin</strong> เท่านั้น
+                </div>
+
+                <h3 id="ecommerce-report">รายงานขาย Ecommerce</h3>
+                <p>เมนู <strong>📊 รายงานขาย Ecommerce</strong> (<code>/{tenant}/ecommerce/sales-report/</code>)</p>
+                <ul>
+                    <li>ดูรายการออเดอร์ออนไลน์ เลขที่ ลูกค้า ยอด สถานะ (รอชำระ / รออนุมัติ / อนุมัติแล้ว)</li>
+                    <li>ตรวจว่ามีสลิปหรือยัง และเปิดหน้ารายละเอียด/อนุมัติได้</li>
+                    <li>ใช้ติดตามยอดขายจากช่องทางออนไลน์แยกจากใบกำกับปกติ</li>
+                </ul>
+
+                <h3 id="ecommerce-smtp">SMTP / อีเมลบริษัท (เกี่ยวข้องกับ Ecommerce)</h3>
+                <p>ตั้งที่เมนู <strong>ตั้งค่าบริษัท</strong> ในส่วน <strong>SMTP / App Password</strong></p>
+                <ol>
+                    <li>Host เช่น <code>smtp.gmail.com</code> · Port <code>587</code> · เปิด TLS</li>
+                    <li>Username = อีเมล Gmail · App Password จาก Google Account (เปิด 2FA ก่อน) — ไม่ใช่รหัสผ่านเข้า Gmail ปกติ</li>
+                    <li>From Email (ว่างได้ = ใช้ Username)</li>
+                    <li>ระบุอีเมลปลายทางแล้วกด <strong>ทดสอบส่งอีเมล (Test SMTP)</strong></li>
+                    <li>บันทึกตั้งค่าเมื่อทดสอบผ่าน</li>
+                </ol>
+                <p>เมื่อลูกค้าอัปโหลดสลิป ระบบจะส่ง:</p>
+                <ul>
+                    <li><strong>ถึงลูกค้า:</strong> อีเมลยืนยันคำสั่งซื้อ สรุปรายการและยอด</li>
+                    <li><strong>ถึงร้าน:</strong> อีเมลแจ้งออเดอร์รออนุมัติ ไปที่อีเมลบริษัท + อีเมลผู้ใช้ Tenant ที่มีอีเมล (แนบสลิปได้)</li>
+                </ul>
+
+                <h3>สถานะออเดอร์ออนไลน์</h3>
+                <div class="table-wrap">
+                    <table>
+                        <thead>
+                            <tr><th>สถานะ</th><th>ความหมาย</th></tr>
+                        </thead>
+                        <tbody>
+                            <tr><td>รอชำระเงิน (<code>pending</code>)</td><td>สร้างออเดอร์แล้ว ยังไม่อัปโหลดสลิป / ยังไม่ส่งรออนุมัติ</td></tr>
+                            <tr><td>รออนุมัติ (<code>pending_approval</code>)</td><td>มีสลิปหรือส่งแล้ว รอ Admin ตรวจ</td></tr>
+                            <tr><td>อนุมัติแล้ว (<code>approved</code>)</td><td>บันทึกขาย/ใบกำกับในระบบแล้ว</td></tr>
+                        </tbody>
+                    </table>
                 </div>
             </section>
 
@@ -1335,6 +1552,8 @@
                     <li>ไม่ควรลบเอกสารที่มีผลต่อบัญชีหลังส่งรายงานภาษีแล้ว ให้ใช้เครดิต/เดบิตโน้ตหรือรายการปรับปรุงแทน และตรวจประวัติใน <strong>Audit Trail</strong></li>
                     <li>ตรวจอัตรา VAT, social security rate และ social security max ในตั้งค่าบริษัทก่อนคำนวณเอกสาร</li>
                     <li>Job Costing ค่าเริ่มต้น<strong>ไม่ post เข้าบัญชีอัตโนมัติ</strong> — เปิดสวิตช์เชื่อมโยง GL เฉพาะเมื่อต้องการและผังบัญชีพร้อม</li>
+                    <li>Ecommerce: ทดสอบ SMTP ให้ผ่านก่อนเปิดรับออเดอร์จริง · ตรวจโหมด VAT (inclusive/exclusive) ให้ตรงกับการตั้งราคา · อนุมัติออเดอร์ได้เฉพาะ Tenant Admin</li>
+                    <li>Ecommerce: ช่องเนื้อหาภาษาอังกฤษว่างจะใช้ข้อความไทยแทน — กรอก EN ให้ครบหากต้องการหน้าร้านสองภาษา</li>
                     <li>สำรองฐานข้อมูล PostgreSQL เป็นประจำ โดยเฉพาะก่อน migrate หรือ import ข้อมูลจำนวนมาก</li>
                     <li>สิทธิ์ superuser ควรใช้เฉพาะงานดูแลระบบ เช่น upload/download document และตั้งค่า AI</li>
                 </ul>

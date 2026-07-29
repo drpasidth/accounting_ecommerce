@@ -408,6 +408,53 @@ def build_ecommerce_sales_product_month_matrix(tenant, fiscal_year=None, start_d
     }
 
 
+def build_ecommerce_online_orders(tenant, fiscal_year=None, start_date=None, end_date=None, status=None):
+    """List online orders for ecommerce sales report."""
+    qs = (
+        OnlineOrder.objects.filter(tenant=tenant)
+        .select_related('approved_invoice', 'approved_by')
+        .prefetch_related('items')
+        .order_by('-created_at', '-id')
+    )
+    if fiscal_year:
+        qs = qs.filter(
+            created_at__date__gte=fiscal_year.start_date,
+            created_at__date__lte=fiscal_year.end_date,
+        )
+    if start_date:
+        qs = qs.filter(created_at__date__gte=start_date)
+    if end_date:
+        qs = qs.filter(created_at__date__lte=end_date)
+    if status:
+        qs = qs.filter(status=status)
+
+    rows = []
+    grand_total = Decimal('0.00')
+    for order in qs:
+        amount = Decimal(order.total or Decimal('0.00'))
+        grand_total += amount
+        item_count = order.items.count()
+        rows.append({
+            'id': order.id,
+            'order_no': order.order_no,
+            'created_at': order.created_at,
+            'customer_name': order.customer_name or '—',
+            'customer_phone': order.customer_phone or '—',
+            'status': order.status,
+            'status_label': order.get_status_display(),
+            'item_count': item_count,
+            'total': amount,
+            'has_payment_slip': bool(order.payment_slip),
+            'payment_note': order.payment_note or '',
+            'approved_invoice_no': (
+                order.approved_invoice.inv_no if order.approved_invoice_id else ''
+            ),
+            'approved_invoice_id': order.approved_invoice_id,
+            'approved_at': order.approved_at,
+        })
+    return rows, grand_total
+
+
 def build_analysis_hub_summary(tenant, fiscal_year=None):
     from .services import dashboard_metrics
 

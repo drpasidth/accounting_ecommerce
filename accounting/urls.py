@@ -53,6 +53,7 @@ urlpatterns = [
     path('stock-issue-receive/', views.stock_issue_receive_view, name='stock_issue_receive'),
     path('sales/', views.sales_view, name='sales'),
     path('sales/online/', views.online_products_view, name='online_products'),
+    path('sales/online/category/<int:category_id>/', views.online_category_view, name='online_category'),
     path('sales/online/product/<int:product_id>/', views.online_product_detail_view, name='online_product_detail'),
     path('sales/online/cart/add/', views.online_add_to_cart_view, name='online_add_to_cart'),
     path('sales/online/cart/', views.online_cart_view, name='online_cart'),

@@ -8,6 +8,7 @@ from .analysis_services import (
     build_analysis_hub_summary,
     build_ap_aging_report,
     build_ar_aging_report,
+    build_ecommerce_online_orders,
     build_ecommerce_sales_by_customer,
     build_ecommerce_sales_by_month,
     build_ecommerce_sales_by_product,
@@ -165,14 +166,23 @@ def budget_analysis_view(request):
 def ecommerce_sales_report_view(request):
     from decimal import Decimal
 
+    from .models import OnlineOrder
+
     ctx, error = _analysis_context(request, 'ecommerce_sales_report', 'ecommerce_sales_report')
     if error:
         return error
     view_mode = request.GET.get('view', 'overview')
-    if view_mode not in ('overview', 'product', 'customer', 'matrix'):
+    if view_mode not in ('overview', 'product', 'customer', 'matrix', 'orders'):
         view_mode = 'overview'
     start_date = _parse_optional_date(request.GET.get('start_date'))
     end_date = _parse_optional_date(request.GET.get('end_date'))
+    status_filter = (request.GET.get('status') or '').strip()
+    if status_filter not in {
+        OnlineOrder.STATUS_PENDING,
+        OnlineOrder.STATUS_PENDING_APPROVAL,
+        OnlineOrder.STATUS_APPROVED,
+    }:
+        status_filter = ''
     tenant = ctx['tenant']
     fiscal_year = ctx['current_fy']
 
@@ -180,6 +190,7 @@ def ecommerce_sales_report_view(request):
     rows = []
     grand_total = Decimal('0.00')
     matrix = None
+    orders = []
 
     if view_mode == 'product':
         rows, grand_total = build_ecommerce_sales_by_product(tenant, fiscal_year, start_date, end_date)
@@ -188,6 +199,10 @@ def ecommerce_sales_report_view(request):
     elif view_mode == 'matrix':
         matrix = build_ecommerce_sales_product_month_matrix(tenant, fiscal_year, start_date, end_date)
         grand_total = matrix['grand_total']
+    elif view_mode == 'orders':
+        orders, grand_total = build_ecommerce_online_orders(
+            tenant, fiscal_year, start_date, end_date, status=status_filter or None,
+        )
     else:
         summary = build_ecommerce_sales_summary(tenant, fiscal_year, start_date, end_date)
         rows, grand_total = build_ecommerce_sales_by_month(tenant, fiscal_year, start_date, end_date)
@@ -196,9 +211,11 @@ def ecommerce_sales_report_view(request):
         'view_mode': view_mode,
         'start_date': start_date,
         'end_date': end_date,
+        'status_filter': status_filter,
         'rows': rows,
         'grand_total': grand_total,
         'summary': summary,
         'matrix': matrix,
+        'orders': orders,
     })
     return render(request, 'accounting/ecommerce_sales_report.html', ctx)

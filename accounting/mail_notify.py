@@ -137,7 +137,7 @@ def get_tenant_user_emails(tenant):
     return emails
 
 
-def _send_html_mail(*, subject, text_body, html_body, recipient_list, reply_to=None):
+def _send_html_mail(*, subject, text_body, html_body, recipient_list, reply_to=None, connection=None, from_email=None):
     from django.core.mail import EmailMultiAlternatives
     if not recipient_list:
         return False
@@ -147,11 +147,144 @@ def _send_html_mail(*, subject, text_body, html_body, recipient_list, reply_to=N
     msg = EmailMultiAlternatives(
         subject=subject,
         body=text_body,
-        from_email=getattr(settings, 'DEFAULT_FROM_EMAIL', None),
+        from_email=from_email or getattr(settings, 'DEFAULT_FROM_EMAIL', None),
         to=recipient_list,
         reply_to=reply_list,
+        connection=connection,
     )
     msg.attach_alternative(html_body, 'text/html')
+    msg.send(fail_silently=False)
+    return True
+
+
+def get_company_setting_for_mail(tenant):
+    try:
+        from .models import CompanySetting
+        return CompanySetting.objects.filter(tenant=tenant).first()
+    except Exception:
+        return None
+
+
+def company_smtp_configured(company):
+    if not company:
+        return False
+    username = (company.smtp_username or '').strip()
+    password = ''.join((company.smtp_password or '').split())
+    return bool(username and password)
+
+
+def get_company_mail_connection(company):
+    """Build SMTP connection from CompanySetting (Gmail App Password etc.)."""
+    from django.core.mail import get_connection
+    if not company_smtp_configured(company):
+        return None
+    use_ssl = bool(getattr(company, 'smtp_use_ssl', False))
+    use_tls = bool(getattr(company, 'smtp_use_tls', True)) and not use_ssl
+    # Gmail App Passwords are often shown with spaces — strip them.
+    password = ''.join((company.smtp_password or '').split())
+    return get_connection(
+        backend='django.core.mail.backends.smtp.EmailBackend',
+        host=(company.smtp_host or 'smtp.gmail.com').strip(),
+        port=int(company.smtp_port or (465 if use_ssl else 587)),
+        username=(company.smtp_username or '').strip(),
+        password=password,
+        use_tls=use_tls,
+        use_ssl=use_ssl,
+        fail_silently=False,
+        timeout=30,
+    )
+
+
+def get_company_from_email(company):
+    if not company:
+        return getattr(settings, 'DEFAULT_FROM_EMAIL', None)
+    return (
+        (company.smtp_from_email or '').strip()
+        or (company.smtp_username or '').strip()
+        or (company.email or '').strip()
+        or getattr(settings, 'DEFAULT_FROM_EMAIL', None)
+    )
+
+
+def send_company_smtp_test(*, company, to_email, request=None):
+    """
+    Send a short test message via company SMTP.
+    Returns (ok: bool, detail: str).
+    """
+    to_email = (to_email or '').strip()
+    if not to_email:
+        return False, 'กรุณาระบุอีเมลปลายทางสำหรับทดสอบ'
+    if not company_smtp_configured(company):
+        return False, 'ยังไม่ได้ตั้งค่า SMTP Username / App Password — กรอกแล้วกดบันทึก หรือใส่ในฟอร์มก่อนกดทดสอบ'
+
+    host = (company.smtp_host or 'smtp.gmail.com').strip()
+    port = int(company.smtp_port or 587)
+    from_email = get_company_from_email(company)
+    store = (getattr(company, 'company_name', None) or '').strip() or 'Company'
+    subject = f'[{store}] SMTP test OK'
+    text_body = (
+        f'This is a test email from Biz-Flow company SMTP settings.\n\n'
+        f'Host: {host}\n'
+        f'Port: {port}\n'
+        f'Username: {(company.smtp_username or "").strip()}\n'
+        f'From: {from_email}\n'
+        f'TLS: {bool(getattr(company, "smtp_use_tls", True))}  SSL: {bool(getattr(company, "smtp_use_ssl", False))}\n'
+    )
+    html_body = (
+        f'<div style="font-family:Segoe UI,Tahoma,sans-serif;line-height:1.6;color:#1f2937;">'
+        f'<h2 style="color:#0f766e;">SMTP test OK</h2>'
+        f'<p>ส่งทดสอบจากตั้งค่าบริษัท <strong>{store}</strong> สำเร็จ</p>'
+        f'<ul>'
+        f'<li>Host: {host}</li>'
+        f'<li>Port: {port}</li>'
+        f'<li>Username: {(company.smtp_username or "").strip()}</li>'
+        f'<li>From: {from_email}</li>'
+        f'</ul></div>'
+    )
+    try:
+        send_company_html_mail(
+            company=company,
+            subject=subject,
+            text_body=text_body,
+            html_body=html_body,
+            recipient_list=[to_email],
+        )
+        return True, f'ส่งอีเมลทดสอบไปที่ {to_email} สำเร็จ'
+    except Exception as exc:
+        logger.exception('Company SMTP test failed for %s', to_email)
+        detail = str(exc).strip() or exc.__class__.__name__
+        return False, f'ส่งไม่สำเร็จ: {detail}'
+
+
+def send_company_html_mail(*, company, subject, text_body, html_body, recipient_list, reply_to=None, attachments=None):
+    """
+    Send via company SMTP when configured; otherwise fall back to Django default backend.
+    attachments: optional list of (filename, content, mimetype)
+    """
+    from django.core.mail import EmailMultiAlternatives
+    if not recipient_list:
+        return False
+    connection = get_company_mail_connection(company) if company else None
+    from_email = get_company_from_email(company) if company else getattr(settings, 'DEFAULT_FROM_EMAIL', None)
+    reply_list = None
+    if reply_to:
+        reply_list = [reply_to] if isinstance(reply_to, str) else list(reply_to)
+    msg = EmailMultiAlternatives(
+        subject=subject,
+        body=text_body,
+        from_email=from_email,
+        to=recipient_list,
+        reply_to=reply_list,
+        connection=connection,
+    )
+    msg.attach_alternative(html_body, 'text/html')
+    for item in attachments or []:
+        if not item:
+            continue
+        if len(item) == 3:
+            msg.attach(item[0], item[1], item[2])
+        elif len(item) == 2:
+            msg.attach(item[0], item[1])
     msg.send(fail_silently=False)
     return True
 
@@ -510,3 +643,232 @@ def notify_applicant_package_payment_result(*, payment, approved):
     except Exception:
         logger.exception('Failed payment result email to %s', to_email)
         return False
+
+
+def get_online_order_admin_emails(tenant):
+    """Notify recipients for ecommerce orders: company email + active tenant users."""
+    recipients = []
+    seen = set()
+
+    def _add(email):
+        email = (email or '').strip()
+        key = email.lower()
+        if email and key not in seen:
+            seen.add(key)
+            recipients.append(email)
+
+    try:
+        from .models import CompanySetting
+        company = CompanySetting.objects.filter(tenant=tenant).first()
+        if company:
+            _add(getattr(company, 'email', '') or '')
+    except Exception:
+        pass
+
+    for email in get_tenant_user_emails(tenant):
+        _add(email)
+
+    return recipients
+
+
+def _format_order_items_text(order):
+    lines = []
+    for item in order.items.all():
+        lines.append(
+            f'- {item.product_code} {item.product_name} × {item.qty} = {item.amount:,.2f}'
+        )
+    return '\n'.join(lines) if lines else '-'
+
+
+def _format_order_items_html(order):
+    from django.utils.html import escape
+    rows = []
+    for item in order.items.all():
+        rows.append(
+            '<tr>'
+            f'<td style="padding:6px 8px;border-bottom:1px solid #e2e8f0;">{escape(item.product_code)} '
+            f'{escape(item.product_name)}</td>'
+            f'<td style="padding:6px 8px;border-bottom:1px solid #e2e8f0;text-align:right;">{item.qty}</td>'
+            f'<td style="padding:6px 8px;border-bottom:1px solid #e2e8f0;text-align:right;">{item.amount:,.2f}</td>'
+            '</tr>'
+        )
+    if not rows:
+        return '<p>-</p>'
+    return (
+        '<table style="width:100%;border-collapse:collapse;margin:12px 0;">'
+        '<thead><tr>'
+        '<th style="text-align:left;padding:6px 8px;border-bottom:2px solid #cbd5e1;">สินค้า</th>'
+        '<th style="text-align:right;padding:6px 8px;border-bottom:2px solid #cbd5e1;">จำนวน</th>'
+        '<th style="text-align:right;padding:6px 8px;border-bottom:2px solid #cbd5e1;">ยอด</th>'
+        '</tr></thead>'
+        f'<tbody>{"".join(rows)}</tbody></table>'
+    )
+
+
+def notify_online_order_slip_uploaded(*, order, tenant, request=None):
+    """
+    After customer uploads payment slip:
+    - confirmation email to customer
+    - alert email to store admin / tenant users
+    """
+    from pathlib import Path
+
+    from django.utils.html import escape
+
+    store_name = tenant.name
+    try:
+        from .models import EcommerceSetting, CompanySetting
+        ecom = EcommerceSetting.objects.filter(tenant=tenant).first()
+        if ecom and (ecom.store_name or '').strip():
+            store_name = ecom.store_name.strip()
+        else:
+            company = CompanySetting.objects.filter(tenant=tenant).first()
+            if company and (company.company_name or '').strip():
+                store_name = company.company_name.strip()
+    except Exception:
+        pass
+
+    site = _site_url(request)
+    order_no = order.order_no
+    try:
+        total_txt = f'{order.total:,.2f}'
+    except Exception:
+        total_txt = str(order.total)
+
+    customer_email = (order.customer_email or '').strip()
+    items_text = _format_order_items_text(order)
+    items_html = _format_order_items_html(order)
+    tax_id = (order.customer_tax_id or '').strip() or '-'
+    phone = (order.customer_phone or '').strip() or '-'
+    address = (order.customer_address or '').strip() or '-'
+    note = (order.note or '').strip() or '-'
+    payment_note = (order.payment_note or '').strip() or '-'
+
+    customer_ok = False
+    admin_ok = False
+    company = get_company_setting_for_mail(tenant)
+
+    if customer_email:
+        subject = f'[{store_name}] ยืนยันคำสั่งซื้อ {order_no}'
+        text_body = (
+            f'ขอบคุณสำหรับคำสั่งซื้อ\n\n'
+            f'ร้าน: {store_name}\n'
+            f'เลขที่ออเดอร์: {order_no}\n'
+            f'ชื่อลูกค้า: {order.customer_name}\n'
+            f'อีเมล: {customer_email}\n'
+            f'โทร: {phone}\n'
+            f'เลขประจำตัวนิติบุคคล: {tax_id}\n'
+            f'ที่อยู่จัดส่ง: {address}\n'
+            f'หมายเหตุ: {note}\n\n'
+            f'รายการสินค้า:\n{items_text}\n\n'
+            f'ยอดชำระ: {total_txt} บาท\n'
+            f'สถานะ: ได้รับสลิปโอนเงินแล้ว รอตรวจสอบ/อนุมัติ\n'
+            f'หมายเหตุการโอน: {payment_note}\n\n'
+            f'เราจะแจ้งผลเมื่อตรวจสอบการชำระเงินเรียบร้อย\n'
+        )
+        html_body = f'''
+        <div style="font-family:Segoe UI,Tahoma,sans-serif;line-height:1.6;color:#1f2937;">
+          <h2 style="color:#0f766e;">ยืนยันคำสั่งซื้อ</h2>
+          <p>ขอบคุณที่สั่งซื้อจาก <strong>{escape(store_name)}</strong></p>
+          <p>เลขที่ออเดอร์: <strong>{escape(order_no)}</strong><br>
+             ยอดชำระ: <strong>{escape(total_txt)} บาท</strong></p>
+          <p>สถานะ: ได้รับสลิปโอนเงินแล้ว — รอตรวจสอบ/อนุมัติ</p>
+          {items_html}
+          <table style="border-collapse:collapse;margin-top:12px;">
+            <tr><td style="padding:2px 12px 2px 0;color:#64748b;">ลูกค้า</td><td>{escape(order.customer_name)}</td></tr>
+            <tr><td style="padding:2px 12px 2px 0;color:#64748b;">อีเมล</td><td>{escape(customer_email)}</td></tr>
+            <tr><td style="padding:2px 12px 2px 0;color:#64748b;">โทร</td><td>{escape(phone)}</td></tr>
+            <tr><td style="padding:2px 12px 2px 0;color:#64748b;">เลขประจำตัวนิติบุคคล</td><td>{escape(tax_id)}</td></tr>
+          </table>
+          <p style="color:#64748b;font-size:13px;margin-top:20px;">อีเมลนี้ส่งอัตโนมัติจากระบบ E-Shop</p>
+        </div>
+        '''
+        try:
+            send_company_html_mail(
+                company=company,
+                subject=subject,
+                text_body=text_body,
+                html_body=html_body,
+                recipient_list=[customer_email],
+            )
+            customer_ok = True
+            logger.info('Online order %s confirmation emailed to %s', order_no, customer_email)
+        except Exception:
+            logger.exception('Failed customer confirmation email for order %s', order_no)
+    else:
+        logger.warning('Online order %s: no customer email, skip confirmation', order_no)
+
+    admin_recipients = get_online_order_admin_emails(tenant)
+    if admin_recipients:
+        payment_url = f'{site}/{tenant.slug}/sales/online/payment/{order.id}/'
+        subject = f'[{store_name}] ออเดอร์ใหม่รออนุมัติ {order_no}'
+        text_body = (
+            f'มีออเดอร์ออนไลน์อัปโหลดสลิปแล้ว รออนุมัติ\n\n'
+            f'เลขที่: {order_no}\n'
+            f'ลูกค้า: {order.customer_name}\n'
+            f'อีเมล: {customer_email or "-"}\n'
+            f'โทร: {phone}\n'
+            f'เลขประจำตัวนิติบุคคล: {tax_id}\n'
+            f'ที่อยู่: {address}\n'
+            f'หมายเหตุ: {note}\n'
+            f'หมายเหตุโอน: {payment_note}\n'
+            f'ยอด: {total_txt} บาท\n\n'
+            f'รายการ:\n{items_text}\n\n'
+            f'เปิดออเดอร์: {payment_url}\n'
+        )
+        html_body = f'''
+        <div style="font-family:Segoe UI,Tahoma,sans-serif;line-height:1.6;color:#1f2937;">
+          <h2 style="color:#b45309;">ออเดอร์ใหม่รออนุมัติ</h2>
+          <p>ออเดอร์ <strong>{escape(order_no)}</strong> — ยอด <strong>{escape(total_txt)} บาท</strong></p>
+          <table style="border-collapse:collapse;margin:12px 0;">
+            <tr><td style="padding:2px 12px 2px 0;color:#64748b;">ลูกค้า</td><td>{escape(order.customer_name)}</td></tr>
+            <tr><td style="padding:2px 12px 2px 0;color:#64748b;">อีเมล</td>
+                <td>{escape(customer_email or "-")}</td></tr>
+            <tr><td style="padding:2px 12px 2px 0;color:#64748b;">โทร</td><td>{escape(phone)}</td></tr>
+            <tr><td style="padding:2px 12px 2px 0;color:#64748b;">เลขประจำตัวนิติบุคคล</td><td>{escape(tax_id)}</td></tr>
+            <tr><td style="padding:2px 12px 2px 0;color:#64748b;">หมายเหตุโอน</td><td>{escape(payment_note)}</td></tr>
+          </table>
+          {items_html}
+          <p style="margin-top:20px;">
+            <a href="{escape(payment_url)}" style="display:inline-block;background:#0d9488;color:#fff;
+               padding:10px 16px;border-radius:8px;text-decoration:none;font-weight:600;">เปิดออเดอร์ในระบบ</a>
+          </p>
+        </div>
+        '''
+        attachments = []
+        if order.payment_slip:
+            try:
+                slip = order.payment_slip
+                slip.open('rb')
+                content = slip.read()
+                slip_name = Path(slip.name).name
+                content_type = getattr(getattr(slip, 'file', None), 'content_type', None) or 'image/jpeg'
+                attachments.append((slip_name, content, content_type))
+                try:
+                    slip.close()
+                except Exception:
+                    pass
+            except Exception:
+                logger.exception('Could not attach payment slip for order %s', order_no)
+        try:
+            send_company_html_mail(
+                company=company,
+                subject=subject,
+                text_body=text_body,
+                html_body=html_body,
+                recipient_list=admin_recipients,
+                reply_to=customer_email or None,
+                attachments=attachments,
+            )
+            admin_ok = True
+            logger.info('Online order %s admin alert sent to %s', order_no, admin_recipients)
+        except Exception:
+            logger.exception('Failed admin alert email for order %s', order_no)
+    else:
+        logger.warning(
+            'Online order %s admin alert skipped: no recipient '
+            '(set CompanySetting.email or tenant user email)',
+            order_no,
+        )
+
+    return customer_ok or admin_ok

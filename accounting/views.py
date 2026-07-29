@@ -42,6 +42,15 @@ def tenant_redirect(request, url_name, *args, **kwargs):
     return redirect(url)
 
 
+def tenant_path(request, url_name, *args, **kwargs):
+    """Build a path with tenant slug prefix (same rules as tenant_redirect)."""
+    from django.urls import reverse
+    url = reverse(url_name, args=args, kwargs=kwargs)
+    if hasattr(request, 'tenant') and request.tenant:
+        return f'/{request.tenant.slug}{url}'
+    return url
+
+
 def tenant_redirect_with_query(request, url_name, query_params=None, *args, **kwargs):
     from django.urls import reverse
     url = reverse(url_name, args=args, kwargs=kwargs)
@@ -455,7 +464,7 @@ from .wht_exports import (
 )
 from .activity_log import CAT_DOCUMENT, log_activity
 from .forms import AccountForm, AppSettingForm, ApplyCustomerDepositForm, ApplyVendorDepositForm, CompanySettingForm, CustomerDepositForm, CustomerForm, EcommerceSettingForm, FixedAssetForm, JournalHeaderForm, PaymentForm, ProductForm, QuickCashEntryForm, ReceiptForm, RefundCustomerDepositForm, RefundVendorDepositForm, StockAdjustmentForm, SupplierForm, VendorDepositForm, WithholdingTaxCertificateForm
-from .models import Account, AIChatSetting, AppVersion, Budget, CompanySetting, CreditDebitNote, CreditDebitNoteItem, Customer, CustomerDeposit, CustomerDepositApplication, DEFAULT_PRODUCT_UNITS, EcommerceSetting, ElectricityBill, Employee, FinancialStatementMapping, FiscalYear, FixedAsset, FIXED_ASSET_DEFAULT_LIFE_YEARS, Invoice, InvoiceItem, JobOrder, Journal, JournalAttachment, JournalLine, OnlineOrder, OnlineOrderItem, Payment, PayrollPayment, PayrollPeriod, PayrollRecord, Product, ProductImage, ProductUnit, Purchase, PurchaseItem, Quotation, QuotationItem, Receipt, StockBalance, StockMove, Supplier, VAT_RATE, VendorDeposit, VendorDepositApplication, Warehouse, WithholdingTaxCertificate
+from .models import Account, AIChatSetting, AppVersion, Budget, CompanySetting, CreditDebitNote, CreditDebitNoteItem, Customer, CustomerDeposit, CustomerDepositApplication, DEFAULT_PRODUCT_UNITS, EcommerceProductCategory, EcommerceSetting, ElectricityBill, Employee, FinancialStatementMapping, FiscalYear, FixedAsset, FIXED_ASSET_DEFAULT_LIFE_YEARS, Invoice, InvoiceItem, JobOrder, Journal, JournalAttachment, JournalLine, OnlineOrder, OnlineOrderItem, Payment, PayrollPayment, PayrollPeriod, PayrollRecord, Product, ProductImage, ProductUnit, Purchase, PurchaseItem, Quotation, QuotationItem, Receipt, StockBalance, StockMove, Supplier, VAT_RATE, VendorDeposit, VendorDepositApplication, Warehouse, WithholdingTaxCertificate
 from .promptpay import promptpay_qr_data_uri
 from .services import (
     _fy_filter, account_balance, dashboard_metrics, get_balances, next_no,
@@ -526,10 +535,50 @@ def _online_cart_count(request):
 
 
 def _online_storefront_context(request, tenant, **extra):
+    lang = _storefront_lang(request)
+    setting = get_ecommerce_setting_safe(tenant)
+    if setting and hasattr(setting, 'localized'):
+        setting.display_store_name = setting.localized('store_name', lang)
+        setting.display_announcement = setting.localized('announcement_text', lang)
+        setting.display_hero_eyebrow = setting.localized('hero_eyebrow', lang)
+        setting.display_hero_title = setting.localized('hero_title', lang)
+        setting.display_hero_subtitle = setting.localized('hero_subtitle', lang)
+        setting.display_hero_cta = setting.localized('hero_cta_label', lang)
+        setting.display_world_title = setting.localized('world_title', lang)
+        setting.display_world_subtitle = setting.localized('world_subtitle', lang)
+        setting.display_world_cta = setting.localized('world_cta_label', lang)
+        setting.display_about_title = setting.localized('about_title', lang)
+        setting.display_about_text = setting.localized('about_text', lang)
+        setting.display_contact_text = setting.localized('contact_text', lang)
+        setting.display_newsletter_title = setting.localized('newsletter_title', lang)
+        setting.display_newsletter_text = setting.localized('newsletter_text', lang)
+        setting.display_footer_note = setting.localized('footer_note', lang)
+        setting.display_copyright = setting.localized('copyright_text', lang)
+        setting.display_nav_items = setting.get_nav_items(lang)
+    elif setting:
+        setting.display_store_name = setting.store_name or ''
+        setting.display_announcement = getattr(setting, 'announcement_text', '') or ''
+        setting.display_hero_eyebrow = getattr(setting, 'hero_eyebrow', '') or ''
+        setting.display_hero_title = getattr(setting, 'hero_title', '') or ''
+        setting.display_hero_subtitle = getattr(setting, 'hero_subtitle', '') or ''
+        setting.display_hero_cta = getattr(setting, 'hero_cta_label', '') or ''
+        setting.display_world_title = getattr(setting, 'world_title', '') or ''
+        setting.display_world_subtitle = getattr(setting, 'world_subtitle', '') or ''
+        setting.display_world_cta = getattr(setting, 'world_cta_label', '') or ''
+        setting.display_about_title = getattr(setting, 'about_title', '') or ''
+        setting.display_about_text = getattr(setting, 'about_text', '') or ''
+        setting.display_contact_text = getattr(setting, 'contact_text', '') or ''
+        setting.display_newsletter_title = getattr(setting, 'newsletter_title', '') or ''
+        setting.display_newsletter_text = getattr(setting, 'newsletter_text', '') or ''
+        setting.display_footer_note = getattr(setting, 'footer_note', '') or ''
+        setting.display_copyright = getattr(setting, 'copyright_text', '') or ''
+        setting.display_nav_items = setting.get_nav_items() if hasattr(setting, 'get_nav_items') else []
     ctx = {
-        'ecommerce_setting': get_ecommerce_setting_safe(tenant),
+        'ecommerce_setting': setting,
         'cart_count': _online_cart_count(request),
         'thb': thb,
+        'ui_language': lang,
+        'store_lang': lang,
     }
     ctx.update(extra)
     return ctx
@@ -563,14 +612,99 @@ def _db_table_has_column(table_name, column_name):
     return has_col
 
 
+def _storefront_lang(request):
+    from .ui_i18n import get_request_language
+    return get_request_language(request)
+
+
+def _localize_product(product, lang='th'):
+    if hasattr(product, 'localized'):
+        product.display_name = product.localized('name', lang) or product.name
+        product.display_description = product.localized('description', lang)
+        product.display_specs = product.localized('specs', lang)
+        product.display_link_label = product.localized('online_link_label', lang)
+    else:
+        product.display_name = product.name
+        product.display_description = getattr(product, 'description', '') or ''
+        product.display_specs = getattr(product, 'specs', '') or ''
+        product.display_link_label = getattr(product, 'online_link_label', '') or ''
+    return product
+
+
 def _online_feature_flags():
     product_table = Product._meta.db_table
     return {
         'has_promo_price': _db_table_has_column(product_table, 'promo_price'),
         'has_specs': _db_table_has_column(product_table, 'specs'),
         'has_online_visible': _db_table_has_column(product_table, 'online_visible'),
+        'has_ecommerce_category': _db_table_has_column(product_table, 'ecommerce_category_id'),
+        'has_online_sort_order': _db_table_has_column(product_table, 'online_sort_order'),
+        'has_image_sort_order': _db_table_has_column(product_table, 'image_sort_order'),
+        'has_online_link': _db_table_has_column(product_table, 'online_link_url'),
         'has_gallery': _db_table_exists(ProductImage._meta.db_table),
     }
+
+
+def _ensure_default_ecommerce_categories(tenant, ecommerce_setting=None):
+    if not _db_table_exists(EcommerceProductCategory._meta.db_table):
+        return []
+    categories = list(
+        EcommerceProductCategory.objects.filter(tenant=tenant, is_active=True).order_by('sort_order', 'id')
+    )
+    if categories:
+        return categories
+    setting = ecommerce_setting or get_ecommerce_setting_safe(tenant)
+    name = (getattr(setting, 'featured_title', None) or '').strip() or 'Featured'
+    eyebrow = (getattr(setting, 'featured_eyebrow', None) or '').strip() or 'Les Archives'
+    category = EcommerceProductCategory.objects.create(
+        tenant=tenant,
+        name=name,
+        eyebrow=eyebrow,
+        sort_order=1,
+        is_active=True,
+    )
+    return [category]
+
+
+def _resolve_ecommerce_category(tenant, category_id):
+    if not category_id:
+        return None
+    try:
+        return EcommerceProductCategory.objects.get(pk=int(category_id), tenant=tenant, is_active=True)
+    except (TypeError, ValueError, EcommerceProductCategory.DoesNotExist):
+        return None
+
+
+def _product_storefront_click_target(request, product):
+    """Software items open the link/category page directly instead of product detail."""
+    flags = _online_feature_flags()
+    link_url = ''
+    if flags.get('has_online_link'):
+        link_url = (getattr(product, 'online_link_url', '') or '').strip()
+    category = getattr(product, 'ecommerce_category', None) if flags.get('has_ecommerce_category') else None
+    is_software = bool(category and getattr(category, 'is_software', False))
+    if is_software:
+        href = link_url or tenant_path(request, 'accounting:online_category', category.id)
+        return {
+            'href': href,
+            'external': href.lower().startswith('http'),
+            'is_software': True,
+        }
+    return {
+        'href': tenant_path(request, 'accounting:online_product_detail', product.id),
+        'external': False,
+        'is_software': False,
+    }
+
+
+def _annotate_storefront_product(request, product):
+    lang = _storefront_lang(request)
+    _localize_product(product, lang)
+    target = _product_storefront_click_target(request, product)
+    product.click_href = target['href']
+    product.click_external = target['external']
+    product.is_software_item = target['is_software']
+    return product
 
 
 def get_ecommerce_setting_safe(tenant):
@@ -621,14 +755,17 @@ def _online_products_queryset(tenant, *, include_gallery=False):
     qs = Product.objects.filter(tenant=tenant, is_active=True, product_type='product')
     if flags['has_online_visible']:
         qs = qs.filter(online_visible=True)
-    only_fields = [
-        'id', 'code', 'name', 'unit', 'cost', 'price', 'qty', 'description', 'image', 'product_type',
-    ]
-    if flags['has_promo_price']:
-        only_fields.append('promo_price')
-    if flags['has_specs']:
-        only_fields.append('specs')
-    qs = qs.only(*only_fields)
+    if flags['has_ecommerce_category']:
+        qs = qs.select_related('ecommerce_category')
+    else:
+        only_fields = [
+            'id', 'code', 'name', 'unit', 'cost', 'price', 'qty', 'description', 'image', 'product_type',
+        ]
+        if flags['has_promo_price']:
+            only_fields.append('promo_price')
+        if flags['has_specs']:
+            only_fields.append('specs')
+        qs = qs.only(*only_fields)
     if include_gallery and flags['has_gallery']:
         qs = qs.prefetch_related('gallery_images')
     return qs
@@ -693,24 +830,58 @@ def _online_price_breakdown(unit_price, qty, vat_rate, vat_mode):
     }
 
 
+def _parse_positive_int(value, default=0):
+    try:
+        return max(0, int(value))
+    except (TypeError, ValueError):
+        return default
+
+
 def _online_product_images(product):
-    images = []
+    """Return product images sorted by order (main + gallery)."""
+    flags = _online_feature_flags()
+    items = []
     if product.image:
-        images.append(product.image)
-    if _online_feature_flags()['has_gallery']:
-        for item in product.gallery_images.all()[:5]:
-            if item.image:
-                images.append(item.image)
-    return images[:5]
+        main_order = 0
+        if flags['has_image_sort_order']:
+            main_order = int(getattr(product, 'image_sort_order', 0) or 0)
+        items.append((main_order, 0, 'main', None, product.image))
+    if flags['has_gallery']:
+        for item in product.gallery_images.all():
+            if not item.image:
+                continue
+            items.append((int(item.sort_order or 0), item.id or 0, 'gallery', item.id, item.image))
+    items.sort(key=lambda row: (row[0], row[1]))
+    return [
+        {'order': order, 'kind': kind, 'id': img_id, 'image': image}
+        for order, _sid, kind, img_id, image in items
+    ][:5]
 
 
-def _build_cart_rows(tenant, cart):
+def _online_product_image_files(product):
+    return [row['image'] for row in _online_product_images(product)]
+
+
+def _apply_product_image_orders(product, post_data):
+    flags = _online_feature_flags()
+    if flags['has_image_sort_order'] and 'main_image_order' in post_data:
+        product.image_sort_order = _parse_positive_int(post_data.get('main_image_order'), 0)
+    if flags['has_gallery']:
+        for item in product.gallery_images.all():
+            key = f'gallery_order_{item.id}'
+            if key in post_data:
+                item.sort_order = _parse_positive_int(post_data.get(key), item.sort_order or 0)
+                item.save(update_fields=['sort_order'])
+
+
+def _build_cart_rows(tenant, cart, request=None):
     rows = []
     total = Decimal('0.00')
     if not cart:
         return rows, total
     vat_mode = _get_ecommerce_vat_mode(tenant)
     vat_rate = _get_ecommerce_vat_rate(tenant)
+    lang = _storefront_lang(request) if request is not None else 'th'
     product_map = {p.id: p for p in _online_products_queryset(tenant).filter(pk__in=cart.keys())}
     for product_id_text, qty_text in cart.items():
         try:
@@ -723,6 +894,7 @@ def _build_cart_rows(tenant, cart):
         product = product_map.get(product_id)
         if not product:
             continue
+        _localize_product(product, lang)
         pricing = _online_price_breakdown(_online_product_unit_price(product), qty, vat_rate, vat_mode)
         unit_price = pricing['unit_total']
         amount = pricing['line_total']
@@ -744,7 +916,6 @@ def _build_cart_rows(tenant, cart):
             'amount': amount,
         })
     return rows, total.quantize(Decimal('0.01'))
-
 
 def home_view(request):
     """Public marketing homepage (FlowAccount-style landing)."""
@@ -4554,6 +4725,53 @@ def company_settings_view(request):
         ensure_tenant_warehouses(tenant)
         if request.method == 'POST':
             unit_action = request.POST.get('action')
+            if unit_action == 'test_smtp':
+                settings_obj = CompanySetting.objects.filter(tenant=tenant).first()
+                if not settings_obj:
+                    settings_obj = CompanySetting(tenant=tenant)
+                # Prefer values currently in the form (so user can test before save).
+                host = (request.POST.get('smtp_host') or settings_obj.smtp_host or 'smtp.gmail.com').strip()
+                try:
+                    port = int(request.POST.get('smtp_port') or settings_obj.smtp_port or 587)
+                except (TypeError, ValueError):
+                    port = 587
+                username = (request.POST.get('smtp_username') or settings_obj.smtp_username or '').strip()
+                password = (request.POST.get('smtp_password') or '').strip()
+                if not password:
+                    password = (settings_obj.smtp_password or '').strip()
+                from_email = (request.POST.get('smtp_from_email') or settings_obj.smtp_from_email or '').strip()
+                if 'smtp_host' in request.POST or 'smtp_username' in request.POST:
+                    use_tls = request.POST.get('smtp_use_tls') in ('on', 'true', '1', 'True')
+                    use_ssl = request.POST.get('smtp_use_ssl') in ('on', 'true', '1', 'True')
+                else:
+                    use_tls = bool(getattr(settings_obj, 'smtp_use_tls', True))
+                    use_ssl = bool(getattr(settings_obj, 'smtp_use_ssl', False))
+
+                probe = CompanySetting(
+                    tenant=tenant,
+                    company_name=settings_obj.company_name or tenant.name,
+                    email=settings_obj.email or '',
+                    smtp_host=host,
+                    smtp_port=port,
+                    smtp_use_tls=use_tls and not use_ssl,
+                    smtp_use_ssl=use_ssl,
+                    smtp_username=username,
+                    smtp_password=password,
+                    smtp_from_email=from_email,
+                )
+                to_email = (
+                    (request.POST.get('smtp_test_to') or '').strip()
+                    or username
+                    or (settings_obj.email or '').strip()
+                    or (request.user.email or '').strip()
+                )
+                from .mail_notify import send_company_smtp_test
+                ok, detail = send_company_smtp_test(company=probe, to_email=to_email, request=request)
+                if ok:
+                    messages.success(request, detail)
+                else:
+                    messages.error(request, detail)
+                return tenant_redirect(request, 'accounting:company_settings')
             if unit_action == 'add_product_unit':
                 unit_name = (request.POST.get('unit_name') or '').strip()
                 if not unit_name:
@@ -9135,9 +9353,15 @@ def online_products_view(request):
     if not hasattr(request, 'tenant') or not request.tenant:
         return HttpResponse('Tenant not found', status=404)
     tenant = request.tenant
-    products = list(_online_products_queryset(tenant, include_gallery=True).order_by('-id'))
-    has_promo_price = _online_feature_flags()['has_promo_price']
+    flags = _online_feature_flags()
+    order_fields = []
+    if flags['has_online_sort_order']:
+        order_fields.append('online_sort_order')
+    order_fields.append('-id')
+    products = list(_online_products_queryset(tenant, include_gallery=True).order_by(*order_fields))
+    has_promo_price = flags['has_promo_price']
     ecommerce_setting = get_ecommerce_setting_safe(tenant)
+    lang = _storefront_lang(request)
     vat_mode = _get_ecommerce_vat_mode(tenant)
     vat_rate = _get_ecommerce_vat_rate(tenant)
     for product in products:
@@ -9145,8 +9369,51 @@ def online_products_view(request):
         product.online_display_price = _online_price_breakdown(base_unit_price, Decimal('1'), vat_rate, vat_mode)['unit_total']
         product.normal_display_price = _online_price_breakdown(Decimal(product.price or Decimal('0.00')), Decimal('1'), vat_rate, vat_mode)['unit_total']
         product.has_promo_price = has_promo_price
+        ordered = _online_product_images(product)
+        product.primary_image = ordered[0]['image'] if ordered else None
+        _annotate_storefront_product(request, product)
 
-    new_in_products = products[:4]
+    product_sections = []
+    if flags['has_ecommerce_category']:
+        categories = _ensure_default_ecommerce_categories(tenant, ecommerce_setting)
+        by_cat = {}
+        uncategorized = []
+        for product in products:
+            cat_id = getattr(product, 'ecommerce_category_id', None)
+            if cat_id:
+                by_cat.setdefault(cat_id, []).append(product)
+            else:
+                uncategorized.append(product)
+        for category in categories:
+            product_sections.append({
+                'id': category.id,
+                'eyebrow': category.localized('eyebrow', lang),
+                'title': category.localized('name', lang) or category.name,
+                'products': by_cat.get(category.id, []),
+                'page_url': tenant_path(request, 'accounting:online_category', category.id),
+                'is_software': category.is_software,
+            })
+        if uncategorized:
+            product_sections.append({
+                'id': 0,
+                'eyebrow': (ecommerce_setting.localized('featured_eyebrow', lang) if ecommerce_setting else '') or 'Shop',
+                'title': (ecommerce_setting.localized('featured_title', lang) if ecommerce_setting else '') or 'All Products',
+                'products': uncategorized,
+                'page_url': '',
+                'is_software': False,
+            })
+        if any(section['products'] for section in product_sections):
+            product_sections = [s for s in product_sections if s['products']]
+    if not product_sections:
+        product_sections = [{
+            'id': 0,
+            'eyebrow': (ecommerce_setting.localized('featured_eyebrow', lang) if ecommerce_setting else '') or 'Les Archives',
+            'title': (ecommerce_setting.localized('featured_title', lang) if ecommerce_setting else '') or 'Featured',
+            'products': products,
+            'page_url': '',
+            'is_software': False,
+        }]
+
     featured_products = products
 
     hero_image_url = ''
@@ -9164,32 +9431,7 @@ def online_products_view(request):
 
     category_banners = []
     if ecommerce_setting and hasattr(ecommerce_setting, 'get_category_banners'):
-        category_banners = ecommerce_setting.get_category_banners()
-
-    promo_tiles = []
-    if ecommerce_setting:
-        for idx in (1, 2):
-            title = (getattr(ecommerce_setting, f'promo_{idx}_title', '') or '').strip()
-            eyebrow = (getattr(ecommerce_setting, f'promo_{idx}_eyebrow', '') or '').strip() or f'Collection {idx}'
-            image_field = getattr(ecommerce_setting, f'promo_{idx}_image', None)
-            image_url = ''
-            try:
-                if image_field:
-                    image_url = image_field.url
-            except Exception:
-                image_url = ''
-            if not image_url:
-                candidates = [p for p in products if p.image]
-                if len(candidates) >= idx:
-                    image_url = candidates[idx - 1].image.url
-                    if not title:
-                        title = candidates[idx - 1].name
-            if title or image_url:
-                promo_tiles.append({
-                    'eyebrow': eyebrow,
-                    'title': title or eyebrow,
-                    'image_url': image_url,
-                })
+        category_banners = ecommerce_setting.get_category_banners(lang)
 
     world_image_url = ''
     if ecommerce_setting and getattr(ecommerce_setting, 'world_image', None):
@@ -9201,23 +9443,72 @@ def online_products_view(request):
 
     services = []
     if ecommerce_setting and hasattr(ecommerce_setting, 'get_services'):
-        services = ecommerce_setting.get_services()
+        services = ecommerce_setting.get_services(lang)
 
     return render(request, 'accounting/online_products.html', _online_storefront_context(
         request,
         tenant,
         section='online_products',
         products=products,
-        new_in_products=new_in_products,
         featured_products=featured_products,
+        product_sections=product_sections,
         hero_image_url=hero_image_url,
         category_banners=category_banners,
-        promo_tiles=promo_tiles,
         world_image_url=world_image_url,
         services=services,
         has_promo_price=has_promo_price,
         ecommerce_vat_mode=vat_mode,
         ecommerce_vat_rate_percent=(vat_rate * Decimal('100')).quantize(Decimal('0.01')),
+    ))
+
+
+def online_category_view(request, category_id):
+    if not hasattr(request, 'tenant') or not request.tenant:
+        return HttpResponse('Tenant not found', status=404)
+    tenant = request.tenant
+    flags = _online_feature_flags()
+    if not flags['has_ecommerce_category']:
+        return tenant_redirect(request, 'accounting:online_products')
+    category = get_object_or_404(
+        EcommerceProductCategory, pk=category_id, tenant=tenant, is_active=True,
+    )
+    order_fields = []
+    if flags['has_online_sort_order']:
+        order_fields.append('online_sort_order')
+    order_fields.append('id')
+    products = list(
+        _online_products_queryset(tenant, include_gallery=True)
+        .filter(ecommerce_category=category)
+        .order_by(*order_fields)
+    )
+    has_promo_price = flags['has_promo_price']
+    ecommerce_setting = get_ecommerce_setting_safe(tenant)
+    lang = _storefront_lang(request)
+    vat_mode = _get_ecommerce_vat_mode(tenant)
+    vat_rate = _get_ecommerce_vat_rate(tenant)
+    for product in products:
+        base_unit_price = _online_product_unit_price(product)
+        product.online_display_price = _online_price_breakdown(base_unit_price, Decimal('1'), vat_rate, vat_mode)['unit_total']
+        product.normal_display_price = _online_price_breakdown(
+            Decimal(product.price or Decimal('0.00')), Decimal('1'), vat_rate, vat_mode,
+        )['unit_total']
+        product.has_promo_price = has_promo_price
+        ordered = _online_product_images(product)
+        product.primary_image = ordered[0]['image'] if ordered else None
+        _annotate_storefront_product(request, product)
+
+    return render(request, 'accounting/online_category.html', _online_storefront_context(
+        request,
+        tenant,
+        section='online_category',
+        category=category,
+        category_title=category.localized('name', lang) or category.name,
+        category_eyebrow=category.localized('eyebrow', lang),
+        products=products,
+        has_promo_price=has_promo_price,
+        ecommerce_vat_mode=vat_mode,
+        ecommerce_vat_rate_percent=(vat_rate * Decimal('100')).quantize(Decimal('0.01')),
+        ecommerce_setting=ecommerce_setting,
     ))
 
 
@@ -9233,14 +9524,15 @@ def online_product_detail_view(request, product_id):
     unit_breakdown = _online_price_breakdown(_online_product_unit_price(product), Decimal('1'), vat_rate, vat_mode)
     product.online_display_price = unit_breakdown['unit_total']
     product.normal_display_price = _online_price_breakdown(Decimal(product.price or Decimal('0.00')), Decimal('1'), vat_rate, vat_mode)['unit_total']
+    _annotate_storefront_product(request, product)
     return render(request, 'accounting/online_product_detail.html', _online_storefront_context(
         request,
         tenant,
         section='online_products',
         product=product,
-        images=_online_product_images(product),
+        images=_online_product_image_files(product),
         has_promo_price=has_promo_price,
-        product_specs=(product.specs if has_specs else ''),
+        product_specs=product.display_specs if has_specs else '',
         product_unit_ex_vat=unit_breakdown['unit_ex_vat'],
         product_unit_vat=unit_breakdown['unit_vat'],
         ecommerce_vat_mode=vat_mode,
@@ -9262,7 +9554,8 @@ def online_add_to_cart_view(request):
     current = Decimal(str(cart.get(str(product.id), '0') or '0'))
     cart[str(product.id)] = str((current + qty).quantize(Decimal('0.01')))
     _save_online_cart(request, cart)
-    messages.success(request, f'เพิ่ม {product.name} ลงตะกร้าแล้ว')
+    _localize_product(product, _storefront_lang(request))
+    messages.success(request, f'เพิ่ม {product.display_name} ลงตะกร้าแล้ว')
     return tenant_redirect(request, 'accounting:online_cart')
 
 
@@ -9297,7 +9590,7 @@ def online_cart_view(request):
             _clear_online_cart(request)
             messages.success(request, 'ล้างตะกร้าแล้ว')
         return tenant_redirect(request, 'accounting:online_cart')
-    cart_rows, total = _build_cart_rows(tenant, _load_online_cart(request))
+    cart_rows, total = _build_cart_rows(tenant, _load_online_cart(request), request=request)
     subtotal_ex_vat = sum((row.get('line_ex_vat', Decimal('0.00')) for row in cart_rows), Decimal('0.00')).quantize(Decimal('0.01'))
     total_vat = sum((row.get('line_vat', Decimal('0.00')) for row in cart_rows), Decimal('0.00')).quantize(Decimal('0.01'))
     vat_mode = _get_ecommerce_vat_mode(tenant)
@@ -9320,7 +9613,7 @@ def online_checkout_view(request):
     if not hasattr(request, 'tenant') or not request.tenant:
         return HttpResponse('Tenant not found', status=404)
     tenant = request.tenant
-    cart_rows, total = _build_cart_rows(tenant, _load_online_cart(request))
+    cart_rows, total = _build_cart_rows(tenant, _load_online_cart(request), request=request)
     subtotal_ex_vat = sum((row.get('line_ex_vat', Decimal('0.00')) for row in cart_rows), Decimal('0.00')).quantize(Decimal('0.01'))
     total_vat = sum((row.get('line_vat', Decimal('0.00')) for row in cart_rows), Decimal('0.00')).quantize(Decimal('0.01'))
     vat_mode = _get_ecommerce_vat_mode(tenant)
@@ -9330,16 +9623,29 @@ def online_checkout_view(request):
         return tenant_redirect(request, 'accounting:online_products')
     if request.method == 'POST':
         customer_name = (request.POST.get('customer_name') or '').strip()
+        customer_email = (request.POST.get('customer_email') or '').strip()
+        customer_tax_id = (request.POST.get('customer_tax_id') or '').strip()
         customer_phone = (request.POST.get('customer_phone') or '').strip()
         customer_address = (request.POST.get('customer_address') or '').strip()
         note = (request.POST.get('note') or '').strip()
         if not customer_name:
-            messages.error(request, 'กรุณาระบุชื่อลูกค้า')
+            messages.error(request, 'กรุณาระบุชื่อ-นามสกุล')
+            return tenant_redirect(request, 'accounting:online_checkout')
+        if not customer_email:
+            messages.error(request, 'กรุณาระบุอีเมล')
+            return tenant_redirect(request, 'accounting:online_checkout')
+        if not customer_phone:
+            messages.error(request, 'กรุณาระบุเบอร์โทรศัพท์')
+            return tenant_redirect(request, 'accounting:online_checkout')
+        if not customer_address:
+            messages.error(request, 'กรุณาระบุที่อยู่จัดส่ง')
             return tenant_redirect(request, 'accounting:online_checkout')
         order = OnlineOrder.objects.create(
             tenant=tenant,
             order_no=next_no('ONL', OnlineOrder, 'order_no', tenant),
             customer_name=customer_name,
+            customer_email=customer_email,
+            customer_tax_id=customer_tax_id,
             customer_phone=customer_phone,
             customer_address=customer_address,
             note=note,
@@ -9353,7 +9659,7 @@ def online_checkout_view(request):
                 order=order,
                 product=product,
                 product_code=product.code,
-                product_name=product.name,
+                product_name=getattr(product, 'display_name', None) or product.name,
                 unit=product.unit,
                 qty=row['qty'],
                 normal_price=row['normal_price'],
@@ -9751,7 +10057,7 @@ def online_payment_view(request, order_id):
             order.payment_note = (request.POST.get('payment_note') or '').strip()
             order.save(update_fields=['status', 'payment_note'])
             messages.success(request, 'ส่งรายการเพื่อรออนุมัติแล้ว')
-            return tenant_redirect(request, 'accounting:online_payment', order_id=order.id)
+            return tenant_redirect(request, 'accounting:online_products')
         if action == 'upload_payment_slip':
             slip = request.FILES.get('payment_slip')
             if not slip:
@@ -9764,8 +10070,20 @@ def online_payment_view(request, order_id):
             if order.status == OnlineOrder.STATUS_PENDING:
                 order.status = OnlineOrder.STATUS_PENDING_APPROVAL
             order.save(update_fields=['payment_slip', 'payment_note', 'status'])
-            messages.success(request, 'อัพโหลดสลิปโอนเงินแล้ว')
-            return tenant_redirect(request, 'accounting:online_payment', order_id=order.id)
+            try:
+                from .mail_notify import notify_online_order_slip_uploaded
+                mailed = notify_online_order_slip_uploaded(order=order, tenant=tenant, request=request)
+            except Exception:
+                mailed = False
+                import logging
+                logging.getLogger(__name__).exception(
+                    'Online order slip email failed for %s', order.order_no,
+                )
+            if mailed:
+                messages.success(request, 'อัพโหลดสลิปโอนเงินแล้ว และส่งอีเมลยืนยันคำสั่งซื้อแล้ว')
+            else:
+                messages.success(request, 'อัพโหลดสลิปโอนเงินแล้ว (ส่งอีเมลไม่สำเร็จ — ตรวจสอบการตั้งค่าอีเมล)')
+            return tenant_redirect(request, 'accounting:online_products')
         if action in ('approve_order_preview', 'approve_order'):
             if not is_tenant_admin_user(request.user, tenant):
                 messages.error(request, 'เฉพาะ Tenant Admin เท่านั้นที่อนุมัติและบันทึกขายได้')
@@ -9849,8 +10167,46 @@ def ecommerce_settings_view(request):
     setting = EcommerceSetting.objects.filter(tenant=tenant).first()
     if setting is None:
         setting = EcommerceSetting(tenant=tenant)
-    form = EcommerceSettingForm(request.POST or None, request.FILES or None, instance=setting)
+    flags = _online_feature_flags()
+
     if request.method == 'POST':
+        action = (request.POST.get('action') or '').strip()
+        if action == 'save_category' and flags['has_ecommerce_category']:
+            category_id = (request.POST.get('category_id') or '').strip()
+            name = (request.POST.get('name') or '').strip()
+            name_en = (request.POST.get('name_en') or '').strip()
+            eyebrow = (request.POST.get('eyebrow') or '').strip()
+            eyebrow_en = (request.POST.get('eyebrow_en') or '').strip()
+            try:
+                sort_order = max(1, int(request.POST.get('sort_order') or 1))
+            except (TypeError, ValueError):
+                sort_order = 1
+            if not name and not name_en:
+                messages.error(request, 'กรุณาระบุชื่อหมวดสินค้า (ไทยหรือ EN)')
+                return tenant_redirect(request, 'accounting:ecommerce_settings')
+            if category_id:
+                category = get_object_or_404(EcommerceProductCategory, pk=category_id, tenant=tenant)
+            else:
+                category = EcommerceProductCategory(tenant=tenant)
+            category.name = name or name_en
+            category.name_en = name_en
+            category.eyebrow = eyebrow
+            category.eyebrow_en = eyebrow_en
+            category.sort_order = sort_order
+            category.is_active = True
+            category.save()
+            messages.success(request, f'บันทึกหมวด “{category.name}” แล้ว')
+            return tenant_redirect(request, 'accounting:ecommerce_settings')
+        if action == 'delete_category' and flags['has_ecommerce_category']:
+            category = get_object_or_404(
+                EcommerceProductCategory, pk=request.POST.get('category_id'), tenant=tenant,
+            )
+            Product.objects.filter(tenant=tenant, ecommerce_category=category).update(ecommerce_category=None)
+            category.delete()
+            messages.success(request, 'ลบหมวดสินค้าแล้ว')
+            return tenant_redirect(request, 'accounting:ecommerce_settings')
+
+        form = EcommerceSettingForm(request.POST, request.FILES, instance=setting)
         if form.is_valid():
             obj = form.save(commit=False)
             obj.tenant = tenant
@@ -9858,9 +10214,45 @@ def ecommerce_settings_view(request):
             messages.success(request, 'บันทึกตั้งค่า Ecommerce แล้ว')
             return tenant_redirect(request, 'accounting:ecommerce_settings')
         messages.error(request, 'บันทึกไม่สำเร็จ กรุณาตรวจสอบข้อมูล')
+    else:
+        form = EcommerceSettingForm(instance=setting)
+
+    category_groups = []
+    if flags['has_ecommerce_category']:
+        categories = _ensure_default_ecommerce_categories(tenant, setting if setting.pk else None)
+        products = list(
+            Product.objects.filter(tenant=tenant, is_active=True, product_type='product')
+            .select_related('ecommerce_category')
+            .order_by('code')
+        )
+        if flags['has_online_visible']:
+            # keep all online-managed products visible in settings groups
+            pass
+        by_cat = {}
+        uncategorized = []
+        for product in products:
+            if flags['has_online_visible'] and not getattr(product, 'online_visible', True):
+                continue
+            if product.ecommerce_category_id:
+                by_cat.setdefault(product.ecommerce_category_id, []).append(product)
+            else:
+                uncategorized.append(product)
+        for category in categories:
+            category_groups.append({
+                'category': category,
+                'products': by_cat.get(category.id, []),
+            })
+        if uncategorized:
+            category_groups.append({
+                'category': None,
+                'products': uncategorized,
+            })
+
     return render(request, 'accounting/ecommerce_settings.html', {
         'section': 'ecommerce_settings',
         'form': form,
+        'category_groups': category_groups,
+        'has_ecommerce_category': flags['has_ecommerce_category'],
     })
 
 
@@ -9895,20 +10287,40 @@ def ecommerce_products_manage_view(request):
                     online_visible=True if flags['has_online_visible'] else getattr(Product, 'online_visible', True),
                 )
             product.name = (request.POST.get('name') or '').strip()
+            product.name_en = (request.POST.get('name_en') or '').strip()
+            if not product.name and product.name_en:
+                product.name = product.name_en
             product.description = (request.POST.get('description') or '').strip()
+            product.description_en = (request.POST.get('description_en') or '').strip()
             product.price = _to_decimal(request.POST.get('price'), '0.00')
             if flags['has_specs']:
                 product.specs = (request.POST.get('specs') or '').strip()
+                product.specs_en = (request.POST.get('specs_en') or '').strip()
             if flags['has_promo_price']:
                 product.promo_price = _to_decimal(request.POST.get('promo_price'), '0.00')
             if flags['has_online_visible']:
                 # Checked by default on the create form; unchecked means intentionally hidden.
                 product.online_visible = request.POST.get('online_visible') == 'on'
+            if flags['has_ecommerce_category']:
+                product.ecommerce_category = _resolve_ecommerce_category(
+                    tenant, request.POST.get('ecommerce_category_id'),
+                )
+            if flags['has_online_link']:
+                product.online_link_url = (request.POST.get('online_link_url') or '').strip()
+                product.online_link_label = (request.POST.get('online_link_label') or '').strip()
+                product.online_link_label_en = (request.POST.get('online_link_label_en') or '').strip()
+            if flags['has_online_sort_order']:
+                product.online_sort_order = _parse_positive_int(
+                    request.POST.get('online_sort_order'),
+                    getattr(product, 'online_sort_order', 0) or 0,
+                )
+            if flags['has_image_sort_order']:
+                product.image_sort_order = _parse_positive_int(request.POST.get('image_1_order'), 0)
             image_1 = request.FILES.get('image_1')
             if image_1:
                 product.image = image_1
             if not product.name:
-                messages.error(request, 'กรุณาระบุชื่อสินค้า')
+                messages.error(request, 'กรุณาระบุชื่อสินค้า (ไทยหรือ EN)')
                 return tenant_redirect(request, 'accounting:ecommerce_products_manage')
             try:
                 product.save()
@@ -9916,9 +10328,11 @@ def ecommerce_products_manage_view(request):
                 messages.error(request, f'บันทึกสินค้าไม่สำเร็จ: {exc}')
                 return tenant_redirect(request, 'accounting:ecommerce_products_manage')
             if flags['has_gallery']:
-                gallery_files = [request.FILES.get('image_2'), request.FILES.get('image_3')]
-                sort_order = 0
-                for uploaded in gallery_files:
+                gallery_uploads = [
+                    (request.FILES.get('image_2'), _parse_positive_int(request.POST.get('image_2_order'), 1)),
+                    (request.FILES.get('image_3'), _parse_positive_int(request.POST.get('image_3_order'), 2)),
+                ]
+                for uploaded, sort_order in gallery_uploads:
                     if uploaded:
                         ProductImage.objects.create(
                             tenant=tenant,
@@ -9926,7 +10340,6 @@ def ecommerce_products_manage_view(request):
                             image=uploaded,
                             sort_order=sort_order,
                         )
-                        sort_order += 1
             if existing:
                 messages.success(request, f'เขียนทับสินค้า Ecommerce {product.code} แล้ว')
             else:
@@ -9935,46 +10348,90 @@ def ecommerce_products_manage_view(request):
         if action == 'update_product':
             product = get_object_or_404(Product, pk=request.POST.get('product_id'), tenant=tenant)
             product.name = (request.POST.get('name') or product.name).strip()
+            product.name_en = (request.POST.get('name_en') or '').strip()
             product.description = (request.POST.get('description') or '').strip()
+            product.description_en = (request.POST.get('description_en') or '').strip()
             product.price = _to_decimal(request.POST.get('price'), str(product.price or '0.00'))
             if flags['has_promo_price']:
                 product.promo_price = _to_decimal(request.POST.get('promo_price'), '0.00')
             if flags['has_specs']:
                 product.specs = (request.POST.get('specs') or '').strip()
+                product.specs_en = (request.POST.get('specs_en') or '').strip()
             if flags['has_online_visible']:
                 product.online_visible = request.POST.get('online_visible') == 'on'
+            if flags['has_ecommerce_category']:
+                product.ecommerce_category = _resolve_ecommerce_category(
+                    tenant, request.POST.get('ecommerce_category_id'),
+                )
+            if flags['has_online_link']:
+                product.online_link_url = (request.POST.get('online_link_url') or '').strip()
+                product.online_link_label = (request.POST.get('online_link_label') or '').strip()
+                product.online_link_label_en = (request.POST.get('online_link_label_en') or '').strip()
+            if flags['has_online_sort_order']:
+                product.online_sort_order = _parse_positive_int(
+                    request.POST.get('online_sort_order'),
+                    getattr(product, 'online_sort_order', 0) or 0,
+                )
             image_1 = request.FILES.get('image_1')
             if image_1:
                 product.image = image_1
+                if flags['has_image_sort_order'] and 'image_1_order' in request.POST and 'main_image_order' not in request.POST:
+                    product.image_sort_order = _parse_positive_int(request.POST.get('image_1_order'), 0)
+            _apply_product_image_orders(product, request.POST)
             product.save()
             if flags['has_gallery']:
                 if request.POST.get('reset_images') == 'on':
                     product.gallery_images.all().delete()
-                gallery_files = [request.FILES.get('image_2'), request.FILES.get('image_3')]
-                if any(gallery_files):
-                    product.gallery_images.all().delete()
-                    for idx, uploaded in enumerate(gallery_files):
-                        if uploaded:
-                            ProductImage.objects.create(
-                                tenant=tenant,
-                                product=product,
-                                image=uploaded,
-                                sort_order=idx,
-                            )
+                for field_name, order_name, default_order in (
+                    ('image_2', 'image_2_order', 1),
+                    ('image_3', 'image_3_order', 2),
+                ):
+                    uploaded = request.FILES.get(field_name)
+                    if uploaded:
+                        ProductImage.objects.create(
+                            tenant=tenant,
+                            product=product,
+                            image=uploaded,
+                            sort_order=_parse_positive_int(request.POST.get(order_name), default_order),
+                        )
             messages.success(request, f'อัปเดตสินค้า {product.code} แล้ว')
             return tenant_redirect(request, 'accounting:ecommerce_products_manage')
 
-    products = _online_products_queryset(tenant, include_gallery=True).order_by('-id')
+    order_fields = []
+    if flags['has_online_sort_order']:
+        order_fields.append('online_sort_order')
+    order_fields.append('id')
+    products = list(_online_products_queryset(tenant, include_gallery=True).order_by(*order_fields))
     stock_products = Product.objects.filter(tenant=tenant, is_active=True, product_type='product').order_by('code')
     for product in products:
         product.online_display_price = _online_product_unit_price(product)
+        product.ordered_images = _online_product_images(product)
+        primary = product.ordered_images[0]['image'] if product.ordered_images else None
+        product.primary_image = primary
+    ecommerce_categories = []
+    category_page_urls = {}
+    if flags['has_ecommerce_category']:
+        ecommerce_categories = _ensure_default_ecommerce_categories(tenant, get_ecommerce_setting_safe(tenant))
+        for cat in ecommerce_categories:
+            category_page_urls[str(cat.id)] = {
+                'url': tenant_path(request, 'accounting:online_category', cat.id),
+                'label': cat.name,
+                'is_software': cat.is_software,
+            }
     return render(request, 'accounting/ecommerce_products_manage.html', {
         'section': 'ecommerce_products_manage',
         'products': products,
         'ecommerce_setting': get_ecommerce_setting_safe(tenant),
+        'ecommerce_categories': ecommerce_categories,
+        'category_page_urls_json': json.dumps(category_page_urls, ensure_ascii=False),
         'has_promo_price': flags['has_promo_price'],
         'has_specs': flags['has_specs'],
         'has_online_visible': flags['has_online_visible'],
+        'has_ecommerce_category': flags['has_ecommerce_category'],
+        'has_online_sort_order': flags['has_online_sort_order'],
+        'has_image_sort_order': flags['has_image_sort_order'],
+        'has_online_link': flags['has_online_link'],
+        'has_gallery': flags['has_gallery'],
         'stock_products': stock_products,
         'thb': thb,
     })

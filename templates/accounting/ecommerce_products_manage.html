@@ -5,7 +5,7 @@
 <div class="d-flex align-items-center justify-content-between mb-3">
     <div>
         <h1 class="mb-0">📦 จัดการสินค้า Ecommerce</h1>
-        <small class="text-muted">เพิ่ม/แก้ไขสินค้า ใส่รูปได้ 3 รูป พร้อมราคาปกติและราคาโปรโมชั่น</small>
+        <small class="text-muted">เพิ่ม/แก้ไขสินค้า จัดลำดับสินค้าและรูปภาพที่แสดงบน E-Shop</small>
     </div>
     <a href="{% tenant_url 'accounting:online_products' %}" class="btn btn-primary" target="_blank" rel="noopener">🏠 Ecommerce Home</a>
 </div>
@@ -39,9 +39,13 @@
                 <label class="form-label">รหัสสินค้า</label>
                 <input type="text" name="code" id="createCode" class="form-control" placeholder="ไม่กรอก = รันอัตโนมัติ">
             </div>
-            <div class="col-md-5">
-                <label class="form-label">ชื่อสินค้า</label>
+            <div class="col-md-3">
+                <label class="form-label">ชื่อสินค้า (ไทย)</label>
                 <input type="text" name="name" id="createName" class="form-control" required>
+            </div>
+            <div class="col-md-2">
+                <label class="form-label">Name (EN)</label>
+                <input type="text" name="name_en" id="createNameEn" class="form-control" placeholder="English name">
             </div>
             <div class="col-md-2">
                 <label class="form-label">ราคาปกติ</label>
@@ -51,26 +55,87 @@
                 <label class="form-label">ราคาโปรโมชั่น</label>
                 <input type="number" step="0.01" name="promo_price" id="createPromoPrice" class="form-control" {% if not has_promo_price %}disabled{% endif %}>
             </div>
-            <div class="col-12">
-                <label class="form-label">รายละเอียดสินค้า</label>
+            {% if has_online_sort_order %}
+            <div class="col-md-2">
+                <label class="form-label">ลำดับแสดง</label>
+                <input type="number" name="online_sort_order" class="form-control" value="0" min="0">
+                <div class="form-text">เลขน้อยแสดงก่อน</div>
+            </div>
+            {% endif %}
+            <div class="col-md-6">
+                <label class="form-label">รายละเอียด (ไทย)</label>
                 <textarea name="description" id="createDescription" rows="2" class="form-control"></textarea>
             </div>
-            <div class="col-12">
-                <label class="form-label">สเป็กสินค้า</label>
+            <div class="col-md-6">
+                <label class="form-label">Description (EN)</label>
+                <textarea name="description_en" id="createDescriptionEn" rows="2" class="form-control"></textarea>
+            </div>
+            <div class="col-md-6">
+                <label class="form-label">สเป็ก (ไทย)</label>
                 <textarea name="specs" id="createSpecs" rows="2" class="form-control" {% if not has_specs %}disabled{% endif %}></textarea>
             </div>
+            <div class="col-md-6">
+                <label class="form-label">Specs (EN)</label>
+                <textarea name="specs_en" id="createSpecsEn" rows="2" class="form-control" {% if not has_specs %}disabled{% endif %}></textarea>
+            </div>
             <div class="col-md-4">
-                <label class="form-label">รูปที่ 1 (หลัก)</label>
+                <label class="form-label">รูปที่ 1</label>
                 <input type="file" name="image_1" class="form-control" accept="image/*">
+                {% if has_image_sort_order %}
+                <label class="form-label small mt-2">ลำดับรูป</label>
+                <input type="number" name="image_1_order" class="form-control form-control-sm" value="0" min="0">
+                {% endif %}
             </div>
             <div class="col-md-4">
                 <label class="form-label">รูปที่ 2</label>
                 <input type="file" name="image_2" class="form-control" accept="image/*">
+                {% if has_image_sort_order %}
+                <label class="form-label small mt-2">ลำดับรูป</label>
+                <input type="number" name="image_2_order" class="form-control form-control-sm" value="1" min="0">
+                {% endif %}
             </div>
             <div class="col-md-4">
                 <label class="form-label">รูปที่ 3</label>
                 <input type="file" name="image_3" class="form-control" accept="image/*">
+                {% if has_image_sort_order %}
+                <label class="form-label small mt-2">ลำดับรูป</label>
+                <input type="number" name="image_3_order" class="form-control form-control-sm" value="2" min="0">
+                {% endif %}
             </div>
+            {% if has_ecommerce_category %}
+            <div class="col-md-6">
+                <label class="form-label">หมวดสินค้า</label>
+                <select name="ecommerce_category_id" id="createCategory" class="form-select js-category-select" required
+                        data-link-wrap="createLinkWrap"
+                        data-link-url="createLinkUrl"
+                        data-link-label="createLinkLabel">
+                    <option value="">-- เลือกหมวด --</option>
+                    {% for cat in ecommerce_categories %}
+                    <option value="{{ cat.id }}" data-name="{{ cat.name }}">{{ cat.sort_order }}. {{ cat.name }}</option>
+                    {% endfor %}
+                </select>
+                <div class="form-text">จัดการชื่อหมวดได้ที่ Ecommerce Settings → หัวข้อหมวดสินค้า</div>
+            </div>
+            {% endif %}
+            {% if has_online_link %}
+            <div class="col-12" id="createLinkWrap" style="display:none;">
+                <div class="border rounded p-3 bg-light">
+                    <div class="fw-semibold mb-2">ลิงก์ไปหน้าหมวด (Software page)</div>
+                    <div class="row g-2">
+                        <div class="col-md-4">
+                            <label class="form-label small">ข้อความลิงก์</label>
+                            <input type="text" name="online_link_label" id="createLinkLabel" class="form-control mb-1" placeholder="ข้อความลิงก์ (ไทย)">
+                            <input type="text" name="online_link_label_en" id="createLinkLabelEn" class="form-control" placeholder="Link label (EN)">
+                        </div>
+                        <div class="col-md-8">
+                            <label class="form-label small">URL</label>
+                            <input type="text" name="online_link_url" id="createLinkUrl" class="form-control" placeholder="/.../sales/online/category/...">
+                        </div>
+                    </div>
+                    <div class="form-text mb-0">เมื่อเลือกหมวด Software ระบบจะใส่ลิงก์ไปหน้า Software อัตโนมัติ — คลิกแล้วไปหน้ารวมสินค้าหมวดนั้น</div>
+                </div>
+            </div>
+            {% endif %}
             {% if has_online_visible %}
             <div class="col-12 form-check">
                 <input class="form-check-input" type="checkbox" name="online_visible" id="createOnlineVisible" checked>
@@ -86,12 +151,15 @@
 
 <div class="card panel p-4">
     <h5 class="mb-3">รายการสินค้า Ecommerce</h5>
+    <p class="form-text mt-0 mb-3">แก้ <strong>ลำดับแสดง</strong> เพื่อจัดเรียงสินค้าบน E-Shop และแก้ <strong>ลำดับรูป</strong> เพื่อจัดเรียงรูปในหน้ารายละเอียด (รูปที่ลำดับน้อยสุดจะเป็นรูปหลักบนการ์ด)</p>
     <div class="table-responsive">
         <table class="table table-striped align-middle">
             <thead>
-                <tr id="product-{{ p.id }}">
+                <tr>
+                    {% if has_online_sort_order %}<th style="width:88px;">ลำดับ</th>{% endif %}
                     <th>รูป</th>
                     <th>สินค้า</th>
+                    <th>หมวด</th>
                     <th>รายละเอียด</th>
                     <th>ราคาปกติ</th>
                     <th>ราคาโปร</th>
@@ -102,9 +170,47 @@
             <tbody>
                 {% for p in products %}
                 <tr>
-                    <td style="width:84px;">
-                        {% if p.image %}
-                        <img src="{{ p.image.url }}" class="img-thumbnail" style="width:64px;height:64px;object-fit:cover;" alt="{{ p.name }}">
+                    {% if has_online_sort_order %}
+                    <td>
+                        <form method="post" class="d-flex gap-1">
+                            {% csrf_token %}
+                            <input type="hidden" name="action" value="update_product">
+                            <input type="hidden" name="product_id" value="{{ p.id }}">
+                            <input type="hidden" name="name" value="{{ p.name }}">
+                            <input type="hidden" name="name_en" value="{{ p.name_en }}">
+                            <input type="hidden" name="price" value="{{ p.price }}">
+                            <input type="hidden" name="description" value="{{ p.description }}">
+                            <input type="hidden" name="description_en" value="{{ p.description_en }}">
+                            {% if has_promo_price %}<input type="hidden" name="promo_price" value="{{ p.promo_price }}">{% endif %}
+                            {% if has_specs %}<input type="hidden" name="specs" value="{{ p.specs }}"><input type="hidden" name="specs_en" value="{{ p.specs_en }}">{% endif %}
+                            {% if has_online_visible and p.online_visible %}<input type="hidden" name="online_visible" value="on">{% endif %}
+                            {% if has_ecommerce_category and p.ecommerce_category_id %}<input type="hidden" name="ecommerce_category_id" value="{{ p.ecommerce_category_id }}">{% endif %}
+                            {% if has_online_link %}
+                            <input type="hidden" name="online_link_url" value="{{ p.online_link_url }}">
+                            <input type="hidden" name="online_link_label" value="{{ p.online_link_label }}">
+                            <input type="hidden" name="online_link_label_en" value="{{ p.online_link_label_en }}">
+                            {% endif %}
+                            {% if has_image_sort_order %}<input type="hidden" name="main_image_order" value="{{ p.image_sort_order }}">{% endif %}
+                            {% for img in p.ordered_images %}
+                                {% if img.kind == 'gallery' and img.id %}
+                                <input type="hidden" name="gallery_order_{{ img.id }}" value="{{ img.order }}">
+                                {% endif %}
+                            {% endfor %}
+                            <input type="number" name="online_sort_order" class="form-control form-control-sm" style="width:64px;" value="{{ p.online_sort_order }}" min="0">
+                            <button type="submit" class="btn btn-sm btn-outline-primary" title="บันทึกลำดับ">✓</button>
+                        </form>
+                    </td>
+                    {% endif %}
+                    <td style="min-width:120px;">
+                        {% if p.ordered_images %}
+                        <div class="d-flex flex-wrap gap-1">
+                            {% for img in p.ordered_images %}
+                            <div class="text-center">
+                                <img src="{{ img.image.url }}" class="img-thumbnail" style="width:48px;height:48px;object-fit:cover;" alt="">
+                                <div class="small text-muted">#{{ img.order }}</div>
+                            </div>
+                            {% endfor %}
+                        </div>
                         {% else %}
                         <div class="text-muted small">ไม่มีรูป</div>
                         {% endif %}
@@ -113,7 +219,16 @@
                         <div class="fw-semibold">{{ p.code }} — {{ p.name }}</div>
                         <div class="small text-muted">{{ p.unit }}</div>
                     </td>
-                    <td style="min-width:220px;">{{ p.description|default:'-'|truncatechars:100 }}</td>
+                    <td>
+                        {% if has_ecommerce_category and p.ecommerce_category %}
+                        <span class="badge bg-primary">{{ p.ecommerce_category.name }}</span>
+                        {% elif has_ecommerce_category %}
+                        <span class="badge bg-secondary">ไม่ระบุหมวด</span>
+                        {% else %}
+                        -
+                        {% endif %}
+                    </td>
+                    <td style="min-width:180px;">{{ p.description|default:'-'|truncatechars:80 }}</td>
                     <td>{{ p.price|currency }}</td>
                     <td>{% if has_promo_price %}{{ p.online_display_price|currency }}{% else %}-{% endif %}</td>
                     <td>
@@ -125,34 +240,115 @@
                         <span class="badge bg-info">ออนไลน์</span>
                         {% endif %}
                     </td>
-                    <td style="min-width:320px;">
+                    <td style="min-width:340px;">
                         <form method="post" enctype="multipart/form-data" class="row g-2">
                             {% csrf_token %}
                             <input type="hidden" name="action" value="update_product">
                             <input type="hidden" name="product_id" value="{{ p.id }}">
-                            <div class="col-12">
+                            <div class="col-6">
+                                <label class="form-label small mb-0">ชื่อ (ไทย)</label>
                                 <input type="text" name="name" id="editName{{ p.id }}" class="form-control form-control-sm" value="{{ p.name }}" required>
                             </div>
                             <div class="col-6">
+                                <label class="form-label small mb-0">Name (EN)</label>
+                                <input type="text" name="name_en" class="form-control form-control-sm" value="{{ p.name_en }}" placeholder="English name">
+                            </div>
+                            {% if has_online_sort_order %}
+                            <div class="col-4">
+                                <label class="form-label small mb-0">ลำดับแสดง</label>
+                                <input type="number" name="online_sort_order" class="form-control form-control-sm" value="{{ p.online_sort_order }}" min="0">
+                            </div>
+                            {% endif %}
+                            <div class="col-4">
+                                <label class="form-label small mb-0">ราคา</label>
                                 <input type="number" step="0.01" name="price" class="form-control form-control-sm" value="{{ p.price }}">
                             </div>
-                            <div class="col-6">
+                            <div class="col-4">
+                                <label class="form-label small mb-0">ราคาโปร</label>
                                 <input type="number" step="0.01" name="promo_price" class="form-control form-control-sm" value="{% if has_promo_price %}{{ p.promo_price }}{% endif %}" {% if not has_promo_price %}disabled{% endif %}>
                             </div>
-                            <div class="col-12">
+                            <div class="col-6">
+                                <label class="form-label small mb-0">รายละเอียด ไทย</label>
                                 <textarea name="description" rows="2" class="form-control form-control-sm">{{ p.description }}</textarea>
                             </div>
+                            <div class="col-6">
+                                <label class="form-label small mb-0">Description EN</label>
+                                <textarea name="description_en" rows="2" class="form-control form-control-sm">{{ p.description_en }}</textarea>
+                            </div>
+                            {% if has_ecommerce_category %}
                             <div class="col-12">
+                                <label class="form-label small mb-1">หมวดสินค้า</label>
+                                <select name="ecommerce_category_id" class="form-select form-select-sm js-category-select"
+                                        data-link-wrap="editLinkWrap{{ p.id }}"
+                                        data-link-url="editLinkUrl{{ p.id }}"
+                                        data-link-label="editLinkLabel{{ p.id }}">
+                                    <option value="">-- ไม่ระบุหมวด --</option>
+                                    {% for cat in ecommerce_categories %}
+                                    <option value="{{ cat.id }}" data-name="{{ cat.name }}" {% if p.ecommerce_category_id == cat.id %}selected{% endif %}>{{ cat.sort_order }}. {{ cat.name }}</option>
+                                    {% endfor %}
+                                </select>
+                            </div>
+                            {% endif %}
+                            {% if has_online_link %}
+                            <div class="col-12" id="editLinkWrap{{ p.id }}" {% if not p.online_link_url %}{% if not p.ecommerce_category or not p.ecommerce_category.is_software %}style="display:none;"{% endif %}{% endif %}>
+                                <div class="border rounded p-2 bg-light">
+                                    <div class="small fw-semibold mb-1">ลิงก์ไปหน้าหมวด / Software page</div>
+                                    <input type="text" name="online_link_label" id="editLinkLabel{{ p.id }}" class="form-control form-control-sm mb-1" value="{{ p.online_link_label }}" placeholder="ข้อความลิงก์ (ไทย)">
+                                    <input type="text" name="online_link_label_en" class="form-control form-control-sm mb-1" value="{{ p.online_link_label_en }}" placeholder="Link label (EN)">
+                                    <input type="text" name="online_link_url" id="editLinkUrl{{ p.id }}" class="form-control form-control-sm" value="{{ p.online_link_url }}" placeholder="URL หน้า Software">
+                                </div>
+                            </div>
+                            {% endif %}
+                            <div class="col-6">
+                                <label class="form-label small mb-0">สเป็ก ไทย</label>
                                 <textarea name="specs" rows="2" class="form-control form-control-sm" {% if not has_specs %}disabled{% endif %}>{% if has_specs %}{{ p.specs }}{% endif %}</textarea>
                             </div>
+                            <div class="col-6">
+                                <label class="form-label small mb-0">Specs EN</label>
+                                <textarea name="specs_en" rows="2" class="form-control form-control-sm" {% if not has_specs %}disabled{% endif %}>{% if has_specs %}{{ p.specs_en }}{% endif %}</textarea>
+                            </div>
+
+                            <div class="col-12">
+                                <label class="form-label small fw-semibold">จัดลำดับรูปปัจจุบัน</label>
+                                <div class="d-flex flex-wrap gap-2">
+                                    {% for img in p.ordered_images %}
+                                    <div class="border rounded p-2 text-center" style="width:110px;">
+                                        <img src="{{ img.image.url }}" alt="" style="width:72px;height:72px;object-fit:cover;border-radius:4px;">
+                                        <label class="form-label small mb-0 mt-1 d-block">ลำดับ</label>
+                                        {% if img.kind == 'main' %}
+                                        <input type="number" name="main_image_order" class="form-control form-control-sm" value="{{ img.order }}" min="0">
+                                        <div class="small text-muted">รูปหลัก</div>
+                                        {% else %}
+                                        <input type="number" name="gallery_order_{{ img.id }}" class="form-control form-control-sm" value="{{ img.order }}" min="0">
+                                        <div class="small text-muted">รูปเสริม</div>
+                                        {% endif %}
+                                    </div>
+                                    {% empty %}
+                                    <div class="text-muted small">ยังไม่มีรูป</div>
+                                    {% endfor %}
+                                </div>
+                            </div>
+
                             <div class="col-md-4">
+                                <label class="form-label small">อัปโหลดรูป 1</label>
                                 <input type="file" name="image_1" class="form-control form-control-sm" accept="image/*">
+                                {% if has_image_sort_order %}
+                                <input type="number" name="image_1_order" class="form-control form-control-sm mt-1" value="0" min="0" placeholder="ลำดับ">
+                                {% endif %}
                             </div>
                             <div class="col-md-4">
+                                <label class="form-label small">อัปโหลดรูป 2</label>
                                 <input type="file" name="image_2" class="form-control form-control-sm" accept="image/*">
+                                {% if has_image_sort_order %}
+                                <input type="number" name="image_2_order" class="form-control form-control-sm mt-1" value="1" min="0" placeholder="ลำดับ">
+                                {% endif %}
                             </div>
                             <div class="col-md-4">
+                                <label class="form-label small">อัปโหลดรูป 3</label>
                                 <input type="file" name="image_3" class="form-control form-control-sm" accept="image/*">
+                                {% if has_image_sort_order %}
+                                <input type="number" name="image_3_order" class="form-control form-control-sm mt-1" value="2" min="0" placeholder="ลำดับ">
+                                {% endif %}
                             </div>
                             {% if has_online_visible %}
                             <div class="col-12 form-check">
@@ -174,7 +370,7 @@
                     </td>
                 </tr>
                 {% empty %}
-                <tr><td colspan="7" class="text-center text-muted">ยังไม่มีสินค้า Ecommerce</td></tr>
+                <tr><td colspan="9" class="text-center text-muted">ยังไม่มีสินค้า Ecommerce</td></tr>
                 {% endfor %}
             </tbody>
         </table>
@@ -184,20 +380,58 @@
 <script>
 document.addEventListener('DOMContentLoaded', function () {
     const picker = document.getElementById('stockProductPick');
-    if (!picker) return;
-    picker.addEventListener('change', function () {
-        const option = picker.options[picker.selectedIndex];
-        if (!option || !option.dataset.code) return;
-        const setVal = (id, value) => {
-            const el = document.getElementById(id);
-            if (el) el.value = value || '';
-        };
-        setVal('createCode', option.dataset.code);
-        setVal('createName', option.dataset.name);
-        setVal('createDescription', option.dataset.desc);
-        setVal('createPrice', option.dataset.price);
-        setVal('createPromoPrice', option.dataset.promo);
-        setVal('createSpecs', option.dataset.specs);
+    if (picker) {
+        picker.addEventListener('change', function () {
+            const option = picker.options[picker.selectedIndex];
+            if (!option || !option.dataset.code) return;
+            const setVal = (id, value) => {
+                const el = document.getElementById(id);
+                if (el) el.value = value || '';
+            };
+            setVal('createCode', option.dataset.code);
+            setVal('createName', option.dataset.name);
+            setVal('createDescription', option.dataset.desc);
+            setVal('createPrice', option.dataset.price);
+            setVal('createPromoPrice', option.dataset.promo);
+            setVal('createSpecs', option.dataset.specs);
+        });
+    }
+
+    const categoryPages = {{ category_page_urls_json|default:'{}'|safe }};
+
+    function syncCategoryLink(selectEl, forceFill) {
+        if (!selectEl) return;
+        const wrap = document.getElementById(selectEl.dataset.linkWrap || '');
+        const urlEl = document.getElementById(selectEl.dataset.linkUrl || '');
+        const labelEl = document.getElementById(selectEl.dataset.linkLabel || '');
+        const option = selectEl.options[selectEl.selectedIndex];
+        const catId = selectEl.value;
+        const info = categoryPages[catId];
+        const name = (option && option.dataset.name) || (info && info.label) || '';
+        const isSoftware = !!(info && info.is_software) || /software/i.test(name);
+        if (!wrap) return;
+        if (isSoftware && catId) {
+            wrap.style.display = '';
+            if (forceFill || (urlEl && !urlEl.value)) {
+                if (urlEl && info) urlEl.value = info.url || '';
+                if (labelEl && (!labelEl.value || forceFill)) labelEl.value = (info && info.label) ? (info.label + ' page') : 'Software page';
+            }
+        } else if (urlEl && urlEl.value) {
+            wrap.style.display = '';
+        } else {
+            wrap.style.display = 'none';
+            if (forceFill) {
+                if (urlEl) urlEl.value = '';
+                if (labelEl) labelEl.value = '';
+            }
+        }
+    }
+
+    document.querySelectorAll('.js-category-select').forEach(function (selectEl) {
+        selectEl.addEventListener('change', function () {
+            syncCategoryLink(selectEl, true);
+        });
+        syncCategoryLink(selectEl, false);
     });
 });
 </script>

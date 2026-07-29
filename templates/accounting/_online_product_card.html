@@ -1,28 +1,45 @@
 {% load accounting_extras %}
 <article class="product-card">
     <div class="product-media">
-        {% if product.image %}
-        <a href="{% tenant_url 'accounting:online_product_detail' product.id %}">
-            <img src="{{ product.image.url }}" alt="{{ product.name }}">
+        {% if product.primary_image or product.image %}
+        <a href="{{ product.click_href|default:'' }}"{% if product.click_external %} target="_blank" rel="noopener"{% endif %}>
+            <img src="{% if product.primary_image %}{{ product.primary_image.url }}{% else %}{{ product.image.url }}{% endif %}" alt="{{ product.display_name|default:product.name }}">
         </a>
         {% else %}
-        <div class="ph">No image</div>
+        <div class="ph">{% ui "eshop.no_image" %}</div>
         {% endif %}
+        {% if not product.is_software_item %}
         <form class="quick-add" method="post" action="{% tenant_url 'accounting:online_add_to_cart' %}">
             {% csrf_token %}
             <input type="hidden" name="product_id" value="{{ product.id }}">
             <input type="hidden" name="qty" value="1">
-            <button type="submit" class="btn block">Add to cart</button>
+            <button type="submit" class="btn block">{% ui "eshop.add_to_cart" %}</button>
         </form>
+        {% endif %}
     </div>
     <div class="product-meta">
         <p class="code">{{ product.code }}</p>
-        <h3><a href="{% tenant_url 'accounting:online_product_detail' product.id %}">{{ product.name }}</a></h3>
+        <h3>
+            <a href="{{ product.click_href|default:'' }}"{% if product.click_external %} target="_blank" rel="noopener"{% endif %}>
+                {{ product.display_name|default:product.name }}
+            </a>
+        </h3>
+        {% if product.display_description or product.description %}
+        <p class="desc">{{ product.display_description|default:product.description|truncatechars:140 }}</p>
+        {% endif %}
+        {% if not product.is_software_item %}
         <div class="price">
             {{ product.online_display_price|currency }}
             {% if has_promo_price and product.promo_price and product.promo_price > 0 and product.promo_price < product.price %}
             <span class="old-price">{{ product.normal_display_price|currency }}</span>
             {% endif %}
         </div>
+        {% elif product.display_link_label or product.online_link_label or product.online_link_url %}
+        <p style="margin:8px 0 0;">
+            <a class="section-link" href="{{ product.click_href }}"{% if product.click_external %} target="_blank" rel="noopener"{% endif %}>
+                {% if product.display_link_label %}{{ product.display_link_label }}{% elif product.online_link_label %}{{ product.online_link_label }}{% else %}{% ui "eshop.software_page" %}{% endif %} →
+            </a>
+        </p>
+        {% endif %}
     </div>
 </article>

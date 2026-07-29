@@ -1,7 +1,7 @@
 {% extends 'accounting/online_store_base.html' %}
 {% load accounting_extras %}
 
-{% block page_title %}Basket{% endblock %}
+{% block page_title %}{% ui "eshop.cart" %}{% endblock %}
 
 {% block extra_head %}
 <style>
@@ -52,10 +52,10 @@
 {% block content %}
 <div class="page" style="padding-top:28px;">
 <div class="stack-between mb-3">
-    <h1 class="section-title">Cart</h1>
-    <a href="{% tenant_url 'accounting:online_products' %}" class="btn secondary">Continue shopping</a>
+    <h1 class="section-title">{% ui "eshop.cart" %}</h1>
+    <a href="{% tenant_url 'accounting:online_products' %}" class="btn secondary">{% ui "eshop.continue_shopping" %}</a>
 </div>
-<p class="muted mb-2">VAT mode: {{ ecommerce_vat_mode|default:'inclusive'|upper }} ({{ ecommerce_vat_rate_percent }}%)</p>
+<p class="muted mb-2">{% ui "eshop.vat_mode" %}: {{ ecommerce_vat_mode|default:'inclusive'|upper }} ({{ ecommerce_vat_rate_percent }}%)</p>
 
 <div class="panel">
     <form method="post">
@@ -64,11 +64,11 @@
         <table class="store-table">
             <thead>
                 <tr>
-                    <th>Product</th>
-                    <th>Price</th>
-                    <th>Sale</th>
-                    <th>Qty</th>
-                    <th class="text-end">Total</th>
+                    <th>{% ui "eshop.product" %}</th>
+                    <th>{% ui "eshop.price" %}</th>
+                    <th>{% ui "eshop.sale" %}</th>
+                    <th>{% ui "eshop.qty" %}</th>
+                    <th class="text-end">{% ui "eshop.total" %}</th>
                 </tr>
             </thead>
             <tbody>
@@ -77,18 +77,18 @@
                     <td>
                         <div class="cart-item-product">
                             {% if row.product.image %}
-                            <img src="{{ row.product.image.url }}" alt="{{ row.product.name }}" class="cart-item-thumb">
+                            <img src="{{ row.product.image.url }}" alt="{{ row.product.display_name|default:row.product.name }}" class="cart-item-thumb">
                             {% else %}
-                            <div class="cart-item-thumb cart-item-thumb--empty">No image</div>
+                            <div class="cart-item-thumb cart-item-thumb--empty">{% ui "eshop.no_image" %}</div>
                             {% endif %}
-                            <span>{{ row.product.code }} — {{ row.product.name }}</span>
+                            <span>{{ row.product.code }} — {{ row.product.display_name|default:row.product.name }}</span>
                             <button
                                 type="submit"
                                 class="cart-remove-btn"
                                 name="remove_pid"
                                 value="{{ row.product.id }}"
-                                title="Remove item"
-                                aria-label="Remove item"
+                                title="{% ui "eshop.remove_item" %}"
+                                aria-label="{% ui "eshop.remove_item" %}"
                             >×</button>
                         </div>
                     </td>
@@ -99,22 +99,22 @@
                     </td>
                     <td class="text-end">
                         <strong>{{ row.amount|currency }}</strong>
-                        <div class="small muted">ex VAT {{ row.line_ex_vat|currency }} + VAT {{ row.line_vat|currency }}</div>
+                        <div class="small muted">{% ui "eshop.ex_vat" %} {{ row.line_ex_vat|currency }} + {% ui "eshop.vat" %} {{ row.line_vat|currency }}</div>
                     </td>
                 </tr>
                 {% empty %}
                 <tr>
-                    <td colspan="5" class="muted">Your cart is empty</td>
+                    <td colspan="5" class="muted">{% ui "eshop.cart_empty" %}</td>
                 </tr>
                 {% endfor %}
             </tbody>
         </table>
         <div class="stack-between mt-3">
-            <button type="submit" class="btn secondary">Update cart</button>
+            <button type="submit" class="btn secondary">{% ui "eshop.update_cart" %}</button>
             <div style="font-size:15px;letter-spacing:.04em;text-transform:uppercase;text-align:right;">
-                <div>Subtotal {{ subtotal_ex_vat|currency }}</div>
-                <div>VAT {{ total_vat|currency }}</div>
-                <div style="font-size:18px;">Total {{ total|currency }}</div>
+                <div>{% ui "eshop.subtotal" %} {{ subtotal_ex_vat|currency }}</div>
+                <div>{% ui "eshop.vat" %} {{ total_vat|currency }}</div>
+                <div style="font-size:18px;">{% ui "eshop.total" %} {{ total|currency }}</div>
             </div>
         </div>
     </form>
@@ -122,10 +122,10 @@
         <form method="post">
             {% csrf_token %}
             <input type="hidden" name="action" value="clear">
-            <button type="submit" class="btn secondary">Clear</button>
+            <button type="submit" class="btn secondary">{% ui "eshop.clear_cart" %}</button>
         </form>
         {% if rows %}
-        <a href="{% tenant_url 'accounting:online_checkout' %}" class="btn">Checkout</a>
+        <a href="{% tenant_url 'accounting:online_checkout' %}" class="btn">{% ui "eshop.checkout" %}</a>
         {% endif %}
     </div>
 </div>

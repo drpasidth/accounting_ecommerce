@@ -1,10 +1,10 @@
 {% load accounting_extras %}
 <!DOCTYPE html>
-<html lang="th">
+<html lang="{{ ui_language|default:'th' }}">
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>{% block page_title %}{% if ecommerce_setting and ecommerce_setting.store_name %}{{ ecommerce_setting.store_name }}{% else %}E-Shop{% endif %}{% endblock %}</title>
+    <title>{% block page_title %}{% if ecommerce_setting and ecommerce_setting.display_store_name %}{{ ecommerce_setting.display_store_name }}{% elif ecommerce_setting and ecommerce_setting.store_name %}{{ ecommerce_setting.store_name }}{% else %}E-Shop{% endif %}{% endblock %}</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     {% if ecommerce_setting and ecommerce_setting.get_google_fonts_url %}
@@ -67,6 +67,35 @@
             flex-wrap: wrap;
         }
         .nav-right { justify-content: flex-end; }
+        .lang-switch {
+            display: inline-flex;
+            align-items: center;
+            gap: 2px;
+            margin-right: 4px;
+        }
+        .lang-switch form { display: inline; margin: 0; }
+        .lang-switch button {
+            border: 0;
+            background: transparent;
+            font: inherit;
+            font-size: 11px;
+            letter-spacing: .12em;
+            text-transform: uppercase;
+            color: var(--muted);
+            cursor: pointer;
+            padding: 2px 5px;
+        }
+        .lang-switch button:hover { color: var(--ink); }
+        .lang-switch button.is-active {
+            color: var(--ink);
+            font-weight: 600;
+            border-bottom: 1px solid var(--ink);
+        }
+        .lang-switch .sep {
+            color: var(--line);
+            font-size: 11px;
+            user-select: none;
+        }
         .nav-left a, .nav-right a {
             font-size: 12px;
             letter-spacing: .12em;
@@ -83,8 +112,18 @@
             text-transform: uppercase;
             font-weight: 500;
             line-height: 1;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 12px;
         }
-        .brand img { height: 36px; width: auto; margin: 0 auto; }
+        .brand img { height: 36px; width: auto; margin: 0; display: block; flex-shrink: 0; }
+        .brand-name {
+            white-space: nowrap;
+            max-width: min(42vw, 320px);
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
         .basket-link {
             position: relative;
             display: inline-flex;
@@ -324,6 +363,16 @@
             font-size: 15px;
             font-weight: 500;
         }
+        .product-meta .desc {
+            margin: 8px 0 0;
+            color: var(--muted);
+            font-size: 13px;
+            line-height: 1.55;
+            display: -webkit-box;
+            -webkit-line-clamp: 3;
+            -webkit-box-orient: vertical;
+            overflow: hidden;
+        }
         .price {
             margin-top: 8px;
             font-weight: 600;
@@ -515,7 +564,9 @@
         @media (max-width: 800px) {
             .header-inner { grid-template-columns: 1fr auto; }
             .nav-left { display: none; }
-            .brand { justify-self: start; font-size: 22px; }
+            .brand { justify-self: start; font-size: 18px; gap: 8px; letter-spacing: .08em; }
+            .brand img { height: 28px; }
+            .brand-name { max-width: 46vw; }
             .category-grid, .promo-grid, .grid-2, .footer-inner { grid-template-columns: 1fr; }
             .product-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
             .quick-add { opacity: 1; transform: none; }
@@ -529,40 +580,62 @@
     {% block extra_head %}{% endblock %}
 </head>
 <body>
-    {% if ecommerce_setting and ecommerce_setting.announcement_text %}
-    <div class="announcement">{{ ecommerce_setting.announcement_text }}</div>
+    {% if ecommerce_setting and ecommerce_setting.display_announcement %}
+    <div class="announcement">{{ ecommerce_setting.display_announcement }}</div>
     {% endif %}
 
     <header class="site-header">
         <div class="header-inner">
             <nav class="nav-left">
                 {% if ecommerce_setting %}
-                    {% for item in ecommerce_setting.get_nav_items %}
+                    {% for item in ecommerce_setting.display_nav_items %}
                     <a href="{% if item.href == '#' %}{% tenant_url 'accounting:online_products' %}{% elif item.href|slice:':1' == '#' %}{% tenant_url 'accounting:online_products' %}{{ item.href }}{% else %}{{ item.href }}{% endif %}">{{ item.label }}</a>
                     {% empty %}
-                    <a href="{% tenant_url 'accounting:online_products' %}">Home</a>
-                    <a href="{% tenant_url 'accounting:online_products' %}#shop">Shop</a>
+                    <a href="{% tenant_url 'accounting:online_products' %}">{% ui "eshop.home" %}</a>
+                    <a href="{% tenant_url 'accounting:online_products' %}#shop">{% ui "eshop.shop" %}</a>
                     {% endfor %}
                 {% else %}
-                <a href="{% tenant_url 'accounting:online_products' %}">Home</a>
-                <a href="{% tenant_url 'accounting:online_products' %}#shop">Shop</a>
+                <a href="{% tenant_url 'accounting:online_products' %}">{% ui "eshop.home" %}</a>
+                <a href="{% tenant_url 'accounting:online_products' %}#shop">{% ui "eshop.shop" %}</a>
                 {% endif %}
             </nav>
 
             <a href="{% tenant_url 'accounting:online_products' %}" class="brand">
                 {% if ecommerce_setting and ecommerce_setting.logo %}
-                <img src="{{ ecommerce_setting.logo.url }}" alt="{{ ecommerce_setting.store_name|default:'Store' }}">
-                {% else %}
-                {% if ecommerce_setting and ecommerce_setting.store_name %}{{ ecommerce_setting.store_name }}{% else %}E-Shop{% endif %}
+                <img src="{{ ecommerce_setting.logo.url }}" alt="{% if ecommerce_setting.display_store_name %}{{ ecommerce_setting.display_store_name }}{% elif ecommerce_setting.store_name %}{{ ecommerce_setting.store_name }}{% elif current_company_setting and current_company_setting.company_name %}{{ current_company_setting.company_name }}{% else %}E-Shop{% endif %}">
                 {% endif %}
+                <span class="brand-name"{% if ecommerce_setting %} style="{{ ecommerce_setting.get_brand_style }}"{% endif %}>
+                    {% if ecommerce_setting and ecommerce_setting.display_store_name %}
+                        {{ ecommerce_setting.display_store_name }}
+                    {% elif current_company_setting and current_company_setting.company_name %}
+                        {{ current_company_setting.company_name }}
+                    {% else %}
+                        E-Shop
+                    {% endif %}
+                </span>
             </a>
 
             <div class="nav-right">
-                {% if ecommerce_setting and ecommerce_setting.about_text %}
-                <a href="{% tenant_url 'accounting:online_products' %}#about">About</a>
+                <div class="lang-switch" aria-label="Language">
+                    <form method="post" action="{% tenant_url 'accounting:set_language' %}">
+                        {% csrf_token %}
+                        <input type="hidden" name="language" value="th">
+                        <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                        <button type="submit" class="{% if ui_language == 'th' %}is-active{% endif %}">{% ui "eshop.lang_th" %}</button>
+                    </form>
+                    <span class="sep">/</span>
+                    <form method="post" action="{% tenant_url 'accounting:set_language' %}">
+                        {% csrf_token %}
+                        <input type="hidden" name="language" value="en">
+                        <input type="hidden" name="next" value="{{ request.get_full_path }}">
+                        <button type="submit" class="{% if ui_language == 'en' %}is-active{% endif %}">{% ui "eshop.lang_en" %}</button>
+                    </form>
+                </div>
+                {% if ecommerce_setting and ecommerce_setting.display_about_text %}
+                <a href="{% tenant_url 'accounting:online_products' %}#about">{% ui "eshop.about" %}</a>
                 {% endif %}
-                <a href="{% tenant_url 'accounting:online_cart' %}" class="basket-link" aria-label="Cart">
-                    Cart
+                <a href="{% tenant_url 'accounting:online_cart' %}" class="basket-link" aria-label="{% ui "eshop.cart" %}">
+                    {% ui "eshop.cart" %}
                     {% if cart_count %}<span class="basket-count">{{ cart_count }}</span>{% endif %}
                 </a>
             </div>
@@ -582,33 +655,33 @@
     <footer class="site-footer">
         <div class="footer-inner">
             <div>
-                <h4>{% if ecommerce_setting and ecommerce_setting.about_title %}{{ ecommerce_setting.about_title }}{% else %}About the house{% endif %}</h4>
+                <h4>{% if ecommerce_setting and ecommerce_setting.display_about_title %}{{ ecommerce_setting.display_about_title }}{% else %}{% ui "eshop.about_house" %}{% endif %}</h4>
                 <p>
-                    {% if ecommerce_setting and ecommerce_setting.footer_note %}
-                        {{ ecommerce_setting.footer_note }}
-                    {% elif ecommerce_setting and ecommerce_setting.about_text %}
-                        {{ ecommerce_setting.about_text|truncatechars:180 }}
+                    {% if ecommerce_setting and ecommerce_setting.display_footer_note %}
+                        {{ ecommerce_setting.display_footer_note }}
+                    {% elif ecommerce_setting and ecommerce_setting.display_about_text %}
+                        {{ ecommerce_setting.display_about_text|truncatechars:180 }}
                     {% else %}
-                        Premium online boutique.
+                        {% ui "eshop.premium_default" %}
                     {% endif %}
                 </p>
             </div>
             <div>
-                <h4>Contact</h4>
-                <p>{% if ecommerce_setting and ecommerce_setting.contact_text %}{{ ecommerce_setting.contact_text|linebreaksbr }}{% else %}-{% endif %}</p>
+                <h4>{% ui "eshop.contact" %}</h4>
+                <p>{% if ecommerce_setting and ecommerce_setting.display_contact_text %}{{ ecommerce_setting.display_contact_text|linebreaksbr }}{% else %}-{% endif %}</p>
             </div>
             <div>
-                <h4>{% if ecommerce_setting and ecommerce_setting.newsletter_title %}{{ ecommerce_setting.newsletter_title }}{% else %}Newsletter{% endif %}</h4>
-                <p>{% if ecommerce_setting and ecommerce_setting.newsletter_text %}{{ ecommerce_setting.newsletter_text }}{% else %}Subscribe for new arrivals{% endif %}</p>
+                <h4>{% if ecommerce_setting and ecommerce_setting.display_newsletter_title %}{{ ecommerce_setting.display_newsletter_title }}{% else %}{% ui "eshop.newsletter" %}{% endif %}</h4>
+                <p>{% if ecommerce_setting and ecommerce_setting.display_newsletter_text %}{{ ecommerce_setting.display_newsletter_text }}{% else %}{% ui "eshop.newsletter_default" %}{% endif %}</p>
             </div>
         </div>
         <div class="footer-bottom">
-            {% if ecommerce_setting and ecommerce_setting.copyright_text %}
-                {{ ecommerce_setting.copyright_text }}
-            {% elif ecommerce_setting and ecommerce_setting.store_name %}
-                {{ ecommerce_setting.store_name }} ©{% now "Y" %}. All rights reserved.
+            {% if ecommerce_setting and ecommerce_setting.display_copyright %}
+                {{ ecommerce_setting.display_copyright }}
+            {% elif ecommerce_setting and ecommerce_setting.display_store_name %}
+                {{ ecommerce_setting.display_store_name }} ©{% now "Y" %}. {% ui "eshop.rights" %}
             {% else %}
-                ©{% now "Y" %}. All rights reserved.
+                ©{% now "Y" %}. {% ui "eshop.rights" %}
             {% endif %}
         </div>
     </footer>
