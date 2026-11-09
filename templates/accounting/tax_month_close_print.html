@@ -5,9 +5,10 @@
     <meta charset="utf-8">
     <title>รายงานปิดงวดภาษี {{ vat_report.tax_month_label }}</title>
     <style>
-        body { font-family: "Sarabun", "TH Sarabun New", sans-serif; color: #111; margin: 24px; font-size: 14px; }
-        h1 { font-size: 1.4rem; margin: 0 0 .25rem; }
-        h2 { font-size: 1.1rem; margin: 1.5rem 0 .5rem; border-bottom: 1px solid #ccc; padding-bottom: .25rem; }
+        :root { --doc-fs: 14px; }
+        body { font-family: "Sarabun", "TH Sarabun New", sans-serif; color: #111; margin: 24px; font-size: var(--doc-fs); }
+        h1 { font-size: calc(var(--doc-fs) * 1.6); margin: 0 0 .25rem; }
+        h2 { font-size: calc(var(--doc-fs) * 1.2571); margin: 1.5rem 0 .5rem; border-bottom: 1px solid #ccc; padding-bottom: .25rem; }
         .muted { color: #666; }
         table { width: 100%; border-collapse: collapse; margin-bottom: 1rem; }
         th, td { border: 1px solid #bbb; padding: .35rem .5rem; }
@@ -24,6 +25,7 @@
 </head>
 <body>
     <div class="actions">
+        {% include 'accounting/_print_fontsize.html' with fs_key='tax_month_close' fs_default='14' fs_min=9 fs_max=20 %}
         <button onclick="window.print()">พิมพ์</button>
         <a href="{% tenant_url 'accounting:export_rd_prep_combined_zip' %}?month={{ tax_month_value }}">ดาวน์โหลด RD Prep ZIP</a>
         <a href="{% tenant_url 'accounting:tax_month_close' %}?tax_month={{ tax_month_value }}">กลับ</a>
@@ -47,7 +49,10 @@
             <strong>ภาษีมูลค่าเพิ่ม (ภ.พ.30)</strong>
             <div>ภาษีขาย: {{ vat_report.sales_vat_total|currency }}</div>
             <div>ภาษีซื้อ: {{ vat_report.purchase_vat_total|currency }}</div>
-            <div><strong>VAT สุทธิ: {{ vat_report.net_vat_payable|currency }}</strong></div>
+            <div>สุทธิ (ขาย-ซื้อ): {{ vat_report.net_vat_payable|currency }}</div>
+            <div>ภาษีชำระเกินยกมา: {{ vat_report.vat_excess_brought_forward|currency }}</div>
+            <div><strong>ยอดที่ต้องชำระ: {{ vat_report.vat_amount_to_pay|currency }}</strong></div>
+            <div>ภาษีชำระเกินยกไป: {{ vat_report.vat_excess_carry_forward|currency }}</div>
         </div>
         <div class="box">
             <strong>ภาษีหัก ณ ที่จ่าย</strong>

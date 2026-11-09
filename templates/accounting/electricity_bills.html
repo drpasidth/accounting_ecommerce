@@ -4,11 +4,11 @@
 
 <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
     <div>
-        <h1 class="mb-0">⚡ ค่าไฟฟ้า</h1>
-        <small class="text-muted">บันทึกค่าพลังงานไฟฟ้า พร้อม KWH และ Peak Demand</small>
+        <h1 class="mb-0">{% ui_t %}⚡ ค่าไฟฟ้า{% endui_t %}</h1>
+        <small class="text-muted">{% ui_t %}บันทึกค่าพลังงานไฟฟ้า พร้อม KWH และ Peak Demand{% endui_t %}</small>
     </div>
     <button class="btn btn-warning" data-bs-toggle="modal" data-bs-target="#addBillModal">
-        + บันทึกค่าไฟฟ้า
+   {% ui_t %}     + บันทึกค่าไฟฟ้า{% endui_t %}
     </button>
 </div>
 
@@ -22,25 +22,25 @@
 <div class="row g-3 mb-4">
     <div class="col-6 col-md-3">
         <div class="card panel p-3 text-center">
-            <div class="text-muted small">รายการทั้งหมด</div>
+            <div class="text-muted small">{% ui_t %}รายการทั้งหมด{% endui_t %}</div>
             <div class="fs-4 fw-bold">{{ bills|length }}</div>
         </div>
     </div>
     <div class="col-6 col-md-3">
         <div class="card panel p-3 text-center">
-            <div class="text-muted small">KWH รวม</div>
+            <div class="text-muted small">KWH{% ui_t %} รวม{% endui_t %}</div>
             <div class="fs-4 fw-bold text-warning">{{ total_kwh|floatformat:2 }}</div>
         </div>
     </div>
     <div class="col-6 col-md-3">
         <div class="card panel p-3 text-center">
-            <div class="text-muted small">Peak Demand เฉลี่ย</div>
+            <div class="text-muted small">Peak Demand{% ui_t %} เฉลี่ย{% endui_t %}</div>
             <div class="fs-4 fw-bold text-danger">{{ avg_peak_demand|floatformat:2 }} <small class="fs-6 text-muted">kW</small></div>
         </div>
     </div>
     <div class="col-6 col-md-3">
         <div class="card panel p-3 text-center">
-            <div class="text-muted small">Peak Demand สูงสุด</div>
+            <div class="text-muted small">Peak Demand{% ui_t %} สูงสุด{% endui_t %}</div>
             <div class="fs-4 fw-bold text-danger">{{ max_peak_demand|floatformat:2 }} <small class="fs-6 text-muted">kW</small></div>
         </div>
     </div>
@@ -50,13 +50,13 @@
 <div class="row g-3 mb-4">
     <div class="col-lg-6">
         <div class="card panel p-3">
-            <h3 class="h6 mb-3">ค่าพลังงานไฟฟ้า (บาท)</h3>
+            <h3 class="h6 mb-3">{% ui_t %}ค่าพลังงานไฟฟ้า (บาท){% endui_t %}</h3>
             <div style="height:240px;"><canvas id="energyChargeChart"></canvas></div>
         </div>
     </div>
     <div class="col-lg-6">
         <div class="card panel p-3">
-            <h3 class="h6 mb-3">Peak Demand (kW) และ ค่า Peak Demand (บาท)</h3>
+            <h3 class="h6 mb-3">Peak Demand (kW{% ui_t %}) และ ค่า Peak Demand (บาท){% endui_t %}</h3>
             <div style="height:240px;"><canvas id="peakDemandChart"></canvas></div>
         </div>
     </div>
@@ -65,10 +65,10 @@
 <!-- Table -->
 <div class="card panel p-3">
     <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
-        <h3 class="mb-0">รายการค่าไฟฟ้า</h3>
+        <h3 class="mb-0">{% ui_t %}รายการค่าไฟฟ้า{% endui_t %}</h3>
         <div class="d-flex flex-wrap gap-2">
-            <button type="button" class="btn btn-outline-secondary btn-sm" id="toggleSelectAllBills">เลือกทั้งหมด</button>
-            <button type="submit" class="btn btn-outline-primary btn-sm" form="electricity-bills-form" name="action" value="export_selected_bills_pdf">🖨️ พิมพ์รายการที่เลือก</button>
+            <button type="button" class="btn btn-outline-secondary btn-sm" id="toggleSelectAllBills">{% ui_t %}เลือกทั้งหมด{% endui_t %}</button>
+            <button type="submit" class="btn btn-outline-primary btn-sm" form="electricity-bills-form" name="action" value="export_selected_bills_pdf">{% ui_t %}🖨️ พิมพ์รายการที่เลือก{% endui_t %}</button>
         </div>
     </div>
     <form method="post" id="electricity-bills-form" class="d-none">
@@ -79,21 +79,21 @@
             <thead class="table-dark">
                 <tr>
                     <th style="width:36px;"></th>
-                    <th>เลขที่</th>
-                    <th>วันที่</th>
-                    <th>งวดบิล</th>
-                    <th class="text-end">เลขมิเตอร์เริ่ม</th>
-                    <th class="text-end">เลขมิเตอร์สิ้นสุด</th>
+                    <th>{% ui_t %}เลขที่{% endui_t %}</th>
+                    <th>{% ui_t %}วันที่{% endui_t %}</th>
+                    <th>{% ui_t %}งวดบิล{% endui_t %}</th>
+                    <th class="text-end">{% ui_t %}เลขมิเตอร์เริ่ม{% endui_t %}</th>
+                    <th class="text-end">{% ui_t %}เลขมิเตอร์สิ้นสุด{% endui_t %}</th>
                     <th class="text-end text-warning">⚡ KWH</th>
                     <th class="text-end text-danger">Peak (kW)</th>
-                    <th class="text-end">ค่าพลังงาน</th>
-                    <th class="text-end">ค่าบริการ</th>
-                    <th class="text-end">ค่า Ft</th>
-                    <th class="text-end">ค่า Peak</th>
+                    <th class="text-end">{% ui_t %}ค่าพลังงาน{% endui_t %}</th>
+                    <th class="text-end">{% ui_t %}ค่าบริการ{% endui_t %}</th>
+                    <th class="text-end">{% ui_t %}ค่า Ft{% endui_t %}</th>
+                    <th class="text-end">{% ui_t %}ค่า Peak{% endui_t %}</th>
                     <th class="text-end">VAT</th>
-                    <th class="text-end fw-bold">ยอดรวม</th>
-                    <th class="text-center">บัญชี</th>
-                    <th class="text-center">บิล</th>
+                    <th class="text-end fw-bold">{% ui_t %}ยอดรวม{% endui_t %}</th>
+                    <th class="text-center">{% ui_t %}บัญชี{% endui_t %}</th>
+                    <th class="text-center">{% ui_t %}บิล{% endui_t %}</th>
                     <th></th>
                 </tr>
             </thead>
@@ -119,9 +119,9 @@
                     <td class="text-center"><span class="badge bg-secondary">{{ bill.payment_account }}</span></td>
                     <td class="text-center">
                         {% if bill.bill_file %}
-                        <a href="{{ bill.bill_file.url }}" target="_blank" rel="noopener" class="btn btn-sm btn-outline-secondary" title="{{ bill.bill_file_name|default:'เปิดไฟล์บิล' }}">
+                        <a href="{{ bill.bill_file.url }}" target="_blank" rel="noopener" class="btn btn-sm btn-outline-secondary" title="{% if bill.bill_file_name %}{{ bill.bill_file_name }}{% else %}{% ui_t %}เปิดไฟล์บิล{% endui_t %}{% endif %}">
                             {% if bill.bill_file_is_image %}🖼️{% elif bill.bill_file_is_pdf %}📄{% else %}📎{% endif %}
-                            {{ bill.bill_file_name|default:'บิล'|truncatechars:12 }}
+                            {{ bill.bill_file_name|default:'{% ui_t %}บิล{% endui_t %}'|truncatechars:12 }}
                         </a>
                         {% else %}
                         <span class="text-muted">—</span>
@@ -134,23 +134,23 @@
                                 {% csrf_token %}
                                 <input type="hidden" name="action" value="repost_journal">
                                 <input type="hidden" name="bill_id" value="{{ bill.id }}">
-                                <button type="submit" class="btn btn-outline-warning btn-sm" title="ลงบัญชีใหม่เพราะครั้งก่อนไม่สำเร็จ">🔄 Reset ลงบัญชี</button>
+                                <button type="submit" class="btn btn-outline-warning btn-sm" title="{% ui_t %}ลงบัญชีใหม่เพราะครั้งก่อนไม่สำเร็จ{% endui_t %}">🔄 Reset{% ui_t %} ลงบัญชี{% endui_t %}</button>
                             </form>
                             {% endif %}
                             <a href="{% tenant_url 'accounting:export_electricity_bill_pdf' bill.id %}?v=1"
                                class="btn btn-outline-primary btn-sm" target="_blank" rel="noopener"
-                               title="พิมพ์รายงานพร้อมไฟล์แนบ">🖨️ พิมพ์</a>
-                            <form method="post" class="d-inline" onsubmit="return confirm('ลบรายการนี้?')">
+                               title="{% ui_t %}พิมพ์รายงานพร้อมไฟล์แนบ{% endui_t %}">{% ui_t %}🖨️ พิมพ์{% endui_t %}</a>
+                            <form method="post" class="d-inline" onsubmit="return confirm('{% ui_t %}ลบรายการนี้?{% endui_t %}')">
                                 {% csrf_token %}
                                 <input type="hidden" name="action" value="delete">
                                 <input type="hidden" name="bill_id" value="{{ bill.id }}">
-                                <button class="btn btn-outline-danger btn-sm">ลบ</button>
+                                <button class="btn btn-outline-danger btn-sm">{% ui_t %}ลบ{% endui_t %}</button>
                             </form>
                         </div>
                     </td>
                 </tr>
             {% empty %}
-                <tr><td colspan="17" class="text-center text-muted py-4">ยังไม่มีรายการค่าไฟฟ้า</td></tr>
+                <tr><td colspan="17" class="text-center text-muted py-4">{% ui_t %}ยังไม่มีรายการค่าไฟฟ้า{% endui_t %}</td></tr>
             {% endfor %}
             </tbody>
         </table>
@@ -165,43 +165,43 @@
             <input type="hidden" name="action" value="create">
             <div class="modal-content">
                 <div class="modal-header bg-warning text-dark">
-                    <h5 class="modal-title">⚡ บันทึกค่าไฟฟ้า</h5>
+                    <h5 class="modal-title">{% ui_t %}⚡ บันทึกค่าไฟฟ้า{% endui_t %}</h5>
                     <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
                 </div>
                 <div class="modal-body">
                     <div class="row g-3">
                         <!-- Row 1: Date + Period -->
                         <div class="col-md-4">
-                            <label class="form-label fw-semibold">วันที่ <span class="text-danger">*</span></label>
+                            <label class="form-label fw-semibold">{% ui_t %}วันที่{% endui_t %} <span class="text-danger">*</span></label>
                             <input type="date" name="bill_date" class="form-control" value="{{ today|date:'Y-m-d' }}" required>
                         </div>
                         <div class="col-md-4">
-                            <label class="form-label fw-semibold">งวดบิล</label>
-                            <input type="text" name="billing_period" class="form-control" placeholder="เช่น พ.ค. 2568">
+                            <label class="form-label fw-semibold">{% ui_t %}งวดบิล{% endui_t %}</label>
+                            <input type="text" name="billing_period" class="form-control" placeholder="{% ui_t %}เช่น พ.ค. 2568{% endui_t %}">
                         </div>
                         <div class="col-md-4">
                             <label class="form-label fw-semibold">VAT</label>
                             <select name="vat_type" class="form-select">
-                                <option value="exclusive">+ VAT {{ vat_rate_percent|default:'7' }}% (นอก)</option>
-                                <option value="inclusive">รวม VAT แล้ว</option>
-                                <option value="none">ไม่มี VAT</option>
+                                <option value="exclusive">+ VAT {{ vat_rate_percent|default:'7' }}{% ui_t %}% (นอก){% endui_t %}</option>
+                                <option value="inclusive">{% ui_t %}รวม VAT แล้ว{% endui_t %}</option>
+                                <option value="none">{% ui_t %}ไม่มี VAT{% endui_t %}</option>
                             </select>
                         </div>
 
                         <!-- Row 2: Meters -->
-                        <div class="col-12"><hr class="my-1"><strong>🔌 มิเตอร์ไฟฟ้า</strong></div>
+                        <div class="col-12"><hr class="my-1"><strong>{% ui_t %}🔌 มิเตอร์ไฟฟ้า{% endui_t %}</strong></div>
                         <div class="col-md-3">
-                            <label class="form-label">เลขมิเตอร์เริ่มต้น</label>
+                            <label class="form-label">{% ui_t %}เลขมิเตอร์เริ่มต้น{% endui_t %}</label>
                             <input type="number" name="meter_start" id="meterStart" class="form-control" placeholder="0.00" step="0.01">
                         </div>
                         <div class="col-md-3">
-                            <label class="form-label">เลขมิเตอร์สิ้นสุด</label>
+                            <label class="form-label">{% ui_t %}เลขมิเตอร์สิ้นสุด{% endui_t %}</label>
                             <input type="number" name="meter_end" id="meterEnd" class="form-control" placeholder="0.00" step="0.01">
                         </div>
                         <div class="col-md-3">
-                            <label class="form-label fw-bold text-warning">⚡ หน่วยไฟฟ้า (KWH) <span class="text-danger">*</span></label>
+                            <label class="form-label fw-bold text-warning">{% ui_t %}⚡ หน่วยไฟฟ้า (KWH){% endui_t %} <span class="text-danger">*</span></label>
                             <input type="number" name="kwh" id="kwh" class="form-control fw-bold" placeholder="0.00" step="0.01" required>
-                            <div class="form-text">คำนวณอัตโนมัติถ้ากรอกเลขมิเตอร์</div>
+                            <div class="form-text">{% ui_t %}คำนวณอัตโนมัติถ้ากรอกเลขมิเตอร์{% endui_t %}</div>
                         </div>
                         <div class="col-md-3">
                             <label class="form-label fw-bold text-danger">Peak Demand (kW)</label>
@@ -209,21 +209,21 @@
                         </div>
 
                         <!-- Row 3: Charges -->
-                        <div class="col-12"><hr class="my-1"><strong>💰 ค่าใช้จ่าย</strong></div>
+                        <div class="col-12"><hr class="my-1"><strong>{% ui_t %}💰 ค่าใช้จ่าย{% endui_t %}</strong></div>
                         <div class="col-md-3">
-                            <label class="form-label">ค่าพลังงานไฟฟ้า <span class="text-danger">*</span></label>
+                            <label class="form-label">{% ui_t %}ค่าพลังงานไฟฟ้า{% endui_t %} <span class="text-danger">*</span></label>
                             <input type="number" name="energy_charge" id="energyCharge" class="form-control charge-field" placeholder="0.00" step="0.01" min="0" required>
                         </div>
                         <div class="col-md-3">
-                            <label class="form-label">ค่าบริการ</label>
+                            <label class="form-label">{% ui_t %}ค่าบริการ{% endui_t %}</label>
                             <input type="number" name="service_charge" id="serviceCharge" class="form-control charge-field" placeholder="0.00" step="0.01" min="0" value="0">
                         </div>
                         <div class="col-md-3">
-                            <label class="form-label">ค่า Ft</label>
+                            <label class="form-label">{% ui_t %}ค่า Ft{% endui_t %}</label>
                             <input type="number" name="ft_charge" id="ftCharge" class="form-control charge-field" placeholder="0.00" step="0.01" value="0">
                         </div>
                         <div class="col-md-3">
-                            <label class="form-label">ค่า Peak Demand</label>
+                            <label class="form-label">{% ui_t %}ค่า Peak Demand{% endui_t %}</label>
                             <input type="number" name="peak_demand_charge" id="peakDemandCharge" class="form-control charge-field" placeholder="0.00" step="0.01" min="0" value="0">
                         </div>
 
@@ -231,19 +231,19 @@
                         <div class="col-12">
                             <div class="bg-light rounded p-3">
                                 <div class="row text-end">
-                                    <div class="col-6 text-muted small">รวมก่อน VAT</div>
-                                    <div class="col-6 fw-semibold" id="previewSubtotal">0.00 บาท</div>
+                                    <div class="col-6 text-muted small">{% ui_t %}รวมก่อน VAT{% endui_t %}</div>
+                                    <div class="col-6 fw-semibold" id="previewSubtotal">0.00{% ui_t %} บาท{% endui_t %}</div>
                                     <div class="col-6 text-muted small">VAT {{ vat_rate_percent|default:'7' }}%</div>
-                                    <div class="col-6" id="previewVat">0.00 บาท</div>
-                                    <div class="col-6 fw-bold text-success">ยอดรวมสุทธิ</div>
-                                    <div class="col-6 fw-bold fs-5 text-success" id="previewTotal">0.00 บาท</div>
+                                    <div class="col-6" id="previewVat">0.00{% ui_t %} บาท{% endui_t %}</div>
+                                    <div class="col-6 fw-bold text-success">{% ui_t %}ยอดรวมสุทธิ{% endui_t %}</div>
+                                    <div class="col-6 fw-bold fs-5 text-success" id="previewTotal">0.00{% ui_t %} บาท{% endui_t %}</div>
                                 </div>
                             </div>
                         </div>
 
                         <!-- Row 5: Payment account + Note -->
                         <div class="col-md-6">
-                            <label class="form-label fw-semibold">บัญชีเจ้าหนี้/จ่ายชำระ</label>
+                            <label class="form-label fw-semibold">{% ui_t %}บัญชีเจ้าหนี้/จ่ายชำระ{% endui_t %}</label>
                             <select name="payment_account" class="form-select">
                                 {% for acc in pay_accounts %}
                                 <option value="{{ acc.code }}" {% if acc.code == '2101' %}selected{% endif %}>{{ acc.code }} - {{ acc.name }}</option>
@@ -251,19 +251,19 @@
                             </select>
                         </div>
                         <div class="col-md-6">
-                            <label class="form-label">หมายเหตุ</label>
-                            <input type="text" name="note" class="form-control" placeholder="หมายเหตุ (ถ้ามี)">
+                            <label class="form-label">{% ui_t %}หมายเหตุ{% endui_t %}</label>
+                            <input type="text" name="note" class="form-control" placeholder="{% ui_t %}หมายเหตุ (ถ้ามี){% endui_t %}">
                         </div>
                         <div class="col-12">
-                            <label class="form-label fw-semibold" for="bill_file">แนบไฟล์บิลค่าไฟฟ้า</label>
+                            <label class="form-label fw-semibold" for="bill_file">{% ui_t %}แนบไฟล์บิลค่าไฟฟ้า{% endui_t %}</label>
                             <input type="file" name="bill_file" id="bill_file" class="form-control" accept=".pdf,.jpg,.jpeg,.png,image/jpeg,image/png,application/pdf">
-                            <div class="form-text">รองรับ PDF, JPG, PNG — ขนาดไม่เกิน 10 MB (ไม่บังคับ)</div>
+                            <div class="form-text">{% ui_t %}รองรับ PDF, JPG, PNG{% endui_t %}{% ui_t %} — ขนาดไม่เกิน 10 MB (ไม่บังคับ){% endui_t %}</div>
                         </div>
                     </div>
                 </div>
                 <div class="modal-footer">
-                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">ยกเลิก</button>
-                    <button type="submit" class="btn btn-warning">⚡ บันทึกค่าไฟฟ้า</button>
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">{% ui_t %}ยกเลิก{% endui_t %}</button>
+                    <button type="submit" class="btn btn-warning">{% ui_t %}⚡ บันทึกค่าไฟฟ้า{% endui_t %}</button>
                 </div>
             </div>
         </form>
@@ -312,7 +312,7 @@
             total = chargeSum;
             subtotal = chargeSum;
         }
-        const fmt = v => v.toLocaleString('th-TH', {minimumFractionDigits: 2, maximumFractionDigits: 2}) + ' บาท';
+        const fmt = v => v.toLocaleString('th-TH', {minimumFractionDigits: 2, maximumFractionDigits: 2}) + '{% ui_t %} บาท{% endui_t %}';
         document.getElementById('previewSubtotal').textContent = fmt(subtotal);
         document.getElementById('previewVat').textContent = fmt(vat);
         document.getElementById('previewTotal').textContent = fmt(total);
@@ -331,7 +331,7 @@
             billChecks.forEach(function (input) {
                 input.checked = hasUnchecked;
             });
-            selectAllBtn.textContent = hasUnchecked ? 'ยกเลิกเลือกทั้งหมด' : 'เลือกทั้งหมด';
+            selectAllBtn.textContent = hasUnchecked ? '{% ui_t %}ยกเลิกเลือกทั้งหมด{% endui_t %}' : '{% ui_t %}เลือกทั้งหมด{% endui_t %}';
         });
     }
 
@@ -343,7 +343,7 @@
         callbacks: {
             label: function (ctx) {
                 const v = ctx.parsed.y;
-                return ' ' + ctx.dataset.label + ': ฿' + Number(v).toLocaleString('th-TH', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+                return ' ' + ctx.dataset.label + '{% ui_t %}: ฿{% endui_t %}' + Number(v).toLocaleString('th-TH', {minimumFractionDigits: 2, maximumFractionDigits: 2});
             }
         }
     };
@@ -362,7 +362,7 @@
             data: {
                 labels: labels,
                 datasets: [{
-                    label: 'ค่าพลังงานไฟฟ้า',
+                    label: '{% ui_t %}ค่าพลังงานไฟฟ้า{% endui_t %}',
                     data: energyData,
                     backgroundColor: 'rgba(255, 193, 7, 0.75)',
                     borderColor: 'rgba(255, 152, 0, 1)',
@@ -389,7 +389,7 @@
                         fill: true,
                     },
                     {
-                        label: 'ค่า Peak Demand (บาท)',
+                        label: '{% ui_t %}ค่า Peak Demand (บาท){% endui_t %}',
                         data: peakChargeData,
                         borderColor: 'rgba(13, 110, 253, 1)',
                         backgroundColor: 'rgba(13, 110, 253, 0.1)',
@@ -408,7 +408,7 @@
                             label: function (ctx) {
                                 const v = ctx.parsed.y;
                                 if (ctx.dataset.yAxisID === 'y1') {
-                                    return ' ' + ctx.dataset.label + ': ฿' + Number(v).toLocaleString('th-TH', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+                                    return ' ' + ctx.dataset.label + '{% ui_t %}: ฿{% endui_t %}' + Number(v).toLocaleString('th-TH', {minimumFractionDigits: 2, maximumFractionDigits: 2});
                                 }
                                 return ' ' + ctx.dataset.label + ': ' + Number(v).toLocaleString('th-TH', {minimumFractionDigits: 2, maximumFractionDigits: 2}) + ' kW';
                             }
@@ -428,7 +428,7 @@
                         position: 'right',
                         beginAtZero: true,
                         grid: { drawOnChartArea: false },
-                        title: { display: true, text: 'บาท' },
+                        title: { display: true, text: '{% ui_t %}บาท{% endui_t %}' },
                         ticks: { callback: v => Number(v).toLocaleString('th-TH') }
                     }
                 }

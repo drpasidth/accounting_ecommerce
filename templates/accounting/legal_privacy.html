@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>ประกาศความเป็นส่วนตัว — {{ app_title }}</title>
+    <meta name="description" content="ประกาศความเป็นส่วนตัวตาม พ.ร.บ.คุ้มครองข้อมูลส่วนบุคคล พ.ศ. 2562 ของ {{ controller_name }}">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --brand: #0d9488;
+            --brand-deep: #115e59;
+            --ink: #0f1f2e;
+            --ink-soft: #4a5d6e;
+            --surface: #ffffff;
+            --mist: #f0fdfa;
+            --line: rgba(15, 31, 46, 0.08);
+        }
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body {
+            font-family: 'Prompt', sans-serif;
+            color: var(--ink);
+            background: var(--mist);
+            line-height: 1.7;
+        }
+        a { color: var(--brand-deep); }
+        .wrap { width: min(820px, calc(100% - 2rem)); margin: 0 auto; padding: 2rem 0 4rem; }
+        .top {
+            display: flex; justify-content: space-between; align-items: center;
+            gap: 1rem; margin-bottom: 1.5rem; flex-wrap: wrap;
+        }
+        .back {
+            display: inline-flex; align-items: center; gap: 0.35rem;
+            font-size: 0.92rem; font-weight: 500; text-decoration: none;
+            color: var(--brand-deep);
+        }
+        .card {
+            background: var(--surface);
+            border: 1px solid var(--line);
+            border-radius: 1rem;
+            padding: 1.75rem 1.5rem;
+        }
+        h1 { font-size: 1.55rem; line-height: 1.35; margin-bottom: 0.35rem; }
+        .meta { color: var(--ink-soft); font-size: 0.9rem; margin-bottom: 1.5rem; }
+        h2 {
+            font-size: 1.1rem; margin: 1.6rem 0 0.55rem;
+            color: var(--brand-deep); padding-top: 0.4rem;
+            border-top: 1px solid var(--line);
+        }
+        h2:first-of-type { border-top: 0; padding-top: 0; }
+        p, li { margin-bottom: 0.55rem; font-size: 0.95rem; }
+        ul { padding-left: 1.25rem; margin-bottom: 0.75rem; }
+        .contact-box {
+            background: var(--mist);
+            border: 1px solid var(--line);
+            border-radius: 0.75rem;
+            padding: 1rem 1.1rem;
+            margin: 0.75rem 0 1rem;
+        }
+        .contact-box dt { font-weight: 600; font-size: 0.85rem; color: var(--ink-soft); margin-top: 0.55rem; }
+        .contact-box dt:first-child { margin-top: 0; }
+        .contact-box dd { margin: 0.15rem 0 0; font-size: 0.95rem; }
+        .note {
+            font-size: 0.85rem; color: var(--ink-soft);
+            border-left: 3px solid var(--brand);
+            padding-left: 0.75rem; margin-top: 1.25rem;
+        }
+        .footer-links { margin-top: 1.25rem; font-size: 0.9rem; }
+        .footer-links a { margin-right: 1rem; }
+    </style>
+</head>
+<body>
+<div class="wrap">
+    <div class="top">
+        <a class="back" href="{% url 'home' %}">← กลับหน้าแรก</a>
+        <div style="display:flex;gap:.75rem;flex-wrap:wrap;align-items:center;">
+            <a class="back" href="{% url 'privacy_document_download' %}">⬇ ดาวน์โหลด PDF</a>
+            <a class="back" href="{% url 'terms_of_service' %}">เงื่อนไขการใช้บริการ →</a>
+        </div>
+    </div>
+
+    <article class="card">
+        {% include 'accounting/legal_privacy_body.html' %}
+
+        <div class="footer-links">
+            <a href="{% url 'terms_of_service' %}">เงื่อนไขการใช้บริการ</a>
+            <a href="{% url 'dpa_notice' %}">DPA / ผู้ประมวลผล</a>
+            <a href="{% url 'manual_pdpa' %}">คู่มือ PDPA</a>
+            <a href="{% url 'contact' %}">ติดต่อเรา</a>
+            <a href="{% url 'home' %}">หน้าแรก</a>
+        </div>
+    </article>
+</div>
+</body>
+</html>

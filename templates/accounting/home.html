@@ -1,3 +1,4 @@
+{% load static %}
 <!DOCTYPE html>
 <html lang="th">
 <head>
@@ -540,6 +541,9 @@
             list-style: none;
             margin-bottom: 1.75rem;
             flex: 1;
+            max-height: 22rem;
+            overflow-y: auto;
+            padding-right: 0.25rem;
         }
 
         .plan-features li {
@@ -558,7 +562,17 @@
             font-weight: 700;
         }
 
+        .plan-features li.plan-intro {
+            padding-left: 0;
+            font-weight: 600;
+            font-size: 0.82rem;
+            color: var(--ink-soft);
+        }
+
+        .plan-features li.plan-intro::before { content: none; }
+
         .featured .plan-features li::before { color: #5eead4; }
+        .featured .plan-features li.plan-intro { color: rgba(255, 255, 255, 0.78); }
 
         .price-plan .btn { width: 100%; }
 
@@ -587,6 +601,108 @@
             opacity: 0.9;
             margin-bottom: 1.75rem;
         }
+
+        .contact-strip {
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: center;
+            gap: 0.85rem 1.25rem;
+            margin-bottom: 1.75rem;
+        }
+
+        .contact-chip {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.55rem;
+            background: rgba(255, 255, 255, 0.12);
+            border: 1px solid rgba(255, 255, 255, 0.22);
+            border-radius: 999px;
+            padding: 0.55rem 1rem;
+            font-size: 0.92rem;
+            color: #fff;
+            transition: background .2s ease, transform .2s ease;
+        }
+
+        .contact-chip:hover {
+            background: rgba(255, 255, 255, 0.2);
+            transform: translateY(-1px);
+            color: #fff;
+        }
+
+        .contact-chip svg {
+            flex-shrink: 0;
+        }
+
+        .contact-social {
+            display: flex;
+            justify-content: center;
+            gap: 0.75rem;
+            margin-bottom: 1.5rem;
+        }
+
+        .contact-social-btn {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            width: 2.75rem;
+            height: 2.75rem;
+            border-radius: 999px;
+            background: rgba(255, 255, 255, 0.14);
+            border: 1px solid rgba(255, 255, 255, 0.24);
+            color: #fff;
+            transition: background .2s ease, transform .2s ease;
+        }
+
+        .contact-social-btn:hover {
+            background: rgba(255, 255, 255, 0.24);
+            transform: translateY(-2px);
+            color: #fff;
+        }
+
+        .contact-social-btn.facebook:hover { background: #1877F2; border-color: #1877F2; }
+        .contact-social-btn.line:hover { background: #06C755; border-color: #06C755; }
+
+        .footer-contact-list {
+            list-style: none;
+            display: grid;
+            gap: 0.55rem;
+            margin-top: 1rem;
+        }
+
+        .footer-contact-list a {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.45rem;
+        }
+
+        .footer-contact-list a:hover { color: #5eead4; }
+
+        .footer-social {
+            display: flex;
+            gap: 0.65rem;
+            margin-top: 1rem;
+        }
+
+        .footer-social-btn {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            width: 2.25rem;
+            height: 2.25rem;
+            border-radius: 999px;
+            background: rgba(255, 255, 255, 0.08);
+            border: 1px solid rgba(255, 255, 255, 0.14);
+            color: rgba(255, 255, 255, 0.85);
+            transition: background .2s ease, transform .2s ease;
+        }
+
+        .footer-social-btn:hover {
+            transform: translateY(-2px);
+            color: #fff;
+        }
+
+        .footer-social-btn.facebook:hover { background: #1877F2; border-color: #1877F2; }
+        .footer-social-btn.line:hover { background: #06C755; border-color: #06C755; }
 
         .cta-band .hero-cta {
             justify-content: center;
@@ -747,6 +863,20 @@
             margin-bottom: .35rem;
             letter-spacing: -0.02em;
         }
+        .signup-package {
+            display: none;
+            text-align: center;
+            margin: 0 auto .85rem;
+            padding: .35rem .85rem;
+            width: fit-content;
+            max-width: 100%;
+            border-radius: 999px;
+            background: #eff6ff;
+            color: #1d4ed8;
+            font-size: .95rem;
+            font-weight: 600;
+        }
+        .signup-package.is-visible { display: inline-flex; align-items: center; gap: .35rem; }
         .signup-sub {
             text-align: center;
             color: var(--ink-soft);
@@ -817,6 +947,170 @@
         }
         .btn-trial:hover { filter: brightness(1.05); transform: translateY(-1px); }
         .btn-trial:disabled { opacity: .65; cursor: wait; transform: none; }
+
+        .consent-modal {
+            display: none;
+            position: fixed;
+            inset: 0;
+            z-index: 1200;
+            background: rgba(15, 31, 46, 0.55);
+            align-items: center;
+            justify-content: center;
+            padding: 1.25rem;
+        }
+        .consent-modal.open { display: flex; }
+        .consent-dialog {
+            width: min(720px, 100%);
+            max-height: min(90vh, 820px);
+            background: #fff;
+            border-radius: 1rem;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+            box-shadow: 0 24px 60px rgba(15, 31, 46, 0.28);
+        }
+        .consent-header {
+            padding: 1.1rem 1.25rem 0.75rem;
+            border-bottom: 1px solid var(--line);
+            position: relative;
+        }
+        .consent-header h2 {
+            font-size: 1.15rem;
+            margin: 0 2rem 0.35rem 0;
+            color: var(--brand-deep);
+        }
+        .consent-steps {
+            display: flex;
+            gap: 0.5rem;
+            font-size: 0.78rem;
+            color: var(--ink-soft);
+            flex-wrap: wrap;
+        }
+        .consent-steps span {
+            padding: 0.2rem 0.55rem;
+            border-radius: 999px;
+            background: #f1f5f9;
+        }
+        .consent-steps span.active {
+            background: #ccfbf1;
+            color: var(--brand-deep);
+            font-weight: 600;
+        }
+        .consent-steps span.done {
+            background: #ecfdf5;
+            color: #047857;
+        }
+        .consent-close {
+            position: absolute;
+            top: 0.75rem;
+            right: 0.85rem;
+            border: none;
+            background: transparent;
+            font-size: 1.5rem;
+            line-height: 1;
+            color: #94a3b8;
+            cursor: pointer;
+        }
+        .consent-body {
+            flex: 1 1 auto;
+            min-height: 0; /* allow scroll inside flex dialog */
+            overflow-y: auto;
+            -webkit-overflow-scrolling: touch;
+            padding: 1rem 1.25rem;
+            font-size: 0.9rem;
+            line-height: 1.65;
+            overscroll-behavior: contain;
+        }
+        .consent-scroll-pad {
+            height: max(48vh, 260px);
+            width: 100%;
+            pointer-events: none;
+            flex-shrink: 0;
+        }
+        .consent-scroll-sentinel {
+            height: 8px;
+            width: 100%;
+            pointer-events: none;
+            flex-shrink: 0;
+        }
+        .consent-body h1 { font-size: 1.2rem; margin-bottom: 0.35rem; }
+        .consent-body h2 {
+            font-size: 1rem;
+            margin: 1.15rem 0 0.45rem;
+            color: var(--brand-deep);
+            border-top: 1px solid var(--line);
+            padding-top: 0.75rem;
+        }
+        .consent-body h2:first-of-type { border-top: 0; padding-top: 0; }
+        .consent-body .meta, .consent-body .note { color: var(--ink-soft); font-size: 0.82rem; }
+        .consent-body ul { padding-left: 1.2rem; margin-bottom: 0.65rem; }
+        .consent-body .contact-box {
+            background: #f0fdfa;
+            border: 1px solid var(--line);
+            border-radius: 0.65rem;
+            padding: 0.85rem 1rem;
+            margin: 0.65rem 0;
+        }
+        .consent-body .contact-box dt { font-weight: 600; font-size: 0.8rem; color: var(--ink-soft); margin-top: 0.45rem; }
+        .consent-body .contact-box dt:first-child { margin-top: 0; }
+        .consent-body .contact-box dd { margin: 0.1rem 0 0; }
+        .consent-body .footer-links, .consent-body .top { display: none; }
+        .consent-body .loading {
+            color: var(--ink-soft);
+            text-align: center;
+            padding: 2rem 1rem;
+        }
+        .consent-footer {
+            padding: 0.85rem 1.25rem 1.1rem;
+            border-top: 1px solid var(--line);
+            background: #fff;
+            display: grid;
+            gap: 0.45rem;
+        }
+        .consent-hint {
+            font-size: 0.8rem;
+            color: var(--ink-soft);
+            min-height: 1.2em;
+        }
+        .consent-actions { display: flex; gap: 0.6rem; justify-content: flex-end; flex-wrap: wrap; }
+        .consent-btn {
+            border: none;
+            border-radius: 0.6rem;
+            padding: 0.7rem 1.15rem;
+            font: inherit;
+            font-weight: 700;
+            cursor: pointer;
+        }
+        .consent-btn-primary {
+            background: var(--brand);
+            color: #fff;
+        }
+        .consent-btn-primary:disabled {
+            opacity: 0.45;
+            cursor: not-allowed;
+            pointer-events: none;
+            filter: none;
+        }
+        .consent-btn-ghost {
+            background: #f1f5f9;
+            color: var(--ink-soft);
+        }
+        @media (max-width: 640px) {
+            .consent-dialog { max-height: 94vh; }
+            .consent-actions { flex-direction: column-reverse; }
+            .consent-btn { width: 100%; }
+        }
+
+        .pricing.pricing-pick-hint {
+            outline: 3px solid rgba(13, 148, 136, 0.45);
+            outline-offset: 8px;
+            border-radius: 1rem;
+            animation: pricingPulse 1.2s ease-in-out 2;
+        }
+        @keyframes pricingPulse {
+            0%, 100% { outline-color: rgba(13, 148, 136, 0.25); }
+            50% { outline-color: rgba(13, 148, 136, 0.7); }
+        }
         .signup-login-line {
             text-align: center;
             margin: .9rem 0 1rem;
@@ -888,6 +1182,15 @@
             font-size: .85rem;
             margin-bottom: .85rem;
         }
+        .signup-alert.ok {
+            background: #ecfdf5;
+            color: #047857;
+            border-color: #a7f3d0;
+        }
+        .signup-dialog {
+            max-height: min(92vh, 900px);
+            overflow-y: auto;
+        }
     </style>
 </head>
 <body>
@@ -901,6 +1204,7 @@
         <ul class="nav-links" id="navLinks">
             <li><a href="#features">ฟังก์ชั่น</a></li>
             <li><a href="#pricing">ราคา</a></li>
+            <li><a href="#compare">เปรียบเทียบ</a></li>
             <li><a href="#contact">ติดต่อเรา</a></li>
         </ul>
 
@@ -965,16 +1269,16 @@
     <section class="stats">
         <div class="container stats-grid">
             <div>
-                <div class="stat-num">ครบวงจร</div>
-                <div class="stat-label">ขาย ซื้อ สต็อก บัญชี และภาษี</div>
+                <div class="stat-num">บัญชีเสมือน</div>
+                <div class="stat-label">ลดข้อผิดพลาดการลงบัญชีก่อนลงสมุดจริง</div>
             </div>
             <div>
-                <div class="stat-num">เรียลไทม์</div>
-                <div class="stat-label">งบการเงินและรายงานพร้อมใช้</div>
+                <div class="stat-num">XBRL</div>
+                <div class="stat-label">เตรียมไฟล์ยื่นงบออนไลน์ผ่าน DBD</div>
             </div>
             <div>
-                <div class="stat-num">มัลติเทแนนท์</div>
-                <div class="stat-label">รองรับหลายบริษัทในระบบเดียว</div>
+                <div class="stat-num">งบเปรียบเทียบ</div>
+                <div class="stat-label">งบการเงินปีต่อปีตามหลัก DBD</div>
             </div>
         </div>
     </section>
@@ -983,7 +1287,7 @@
         <div class="container">
             <div class="section-head">
                 <h2>ฟังก์ชั่นที่ช่วยให้ทำบัญชีได้ง่ายขึ้น</h2>
-                <p>ครบทั้งงานเอกสารรายวัน งานบัญชี และการวิเคราะห์ธุรกิจ</p>
+                <p>ครบทั้งงานเอกสารรายวัน งานบัญชี การตรวจทาน และการยื่นงบ</p>
             </div>
             <div class="feature-list">
                 <article class="feature">
@@ -993,28 +1297,33 @@
                 </article>
                 <article class="feature">
                     <div class="feature-icon">02</div>
-                    <h3>สมุดบัญชีและงบทดลอง</h3>
-                    <p>บันทึกสมุดรายวัน อัตโนมัติจากเอกสารธุรกิจ และดูบัญชีแยกประเภทได้ชัดเจน</p>
+                    <h3>สมุดรายวันเสมือน</h3>
+                    <p>ตรวจทานรายการก่อนลงสมุดจริง — ลดข้อผิดพลาดการลงบัญชี และควบคุมสิทธิ์การ Post ได้ชัดเจน</p>
                 </article>
                 <article class="feature">
                     <div class="feature-icon">03</div>
-                    <h3>จัดการสต็อก</h3>
-                    <p>ติดตามสินค้า คงเหลือ และการเคลื่อนไหวสต็อก พร้อมรายงานต้นทุน</p>
+                    <h3>งบการเงินเปรียบเทียบ</h3>
+                    <p>เปรียบเทียบงบปีต่อปี พร้อม % เปลี่ยนแปลงตามหลัก DBD เพื่อวิเคราะห์ผลประกอบการได้เร็วขึ้น</p>
                 </article>
                 <article class="feature">
                     <div class="feature-icon">04</div>
-                    <h3>ภาษีและหัก ณ ที่จ่าย</h3>
-                    <p>จัดการ VAT ภ.พ. และเอกสารหัก ณ ที่จ่ายให้ออกง่าย ถูกต้องตามรูปแบบ</p>
+                    <h3>ยื่นงบออนไลน์ XBRL</h3>
+                    <p>สร้างชุดไฟล์ XBRL สำหรับนำส่งงบการเงินผ่านระบบ DBD e-Filing ได้จากในโปรแกรม</p>
                 </article>
                 <article class="feature">
                     <div class="feature-icon">05</div>
-                    <h3>เงินเดือนพนักงาน</h3>
-                    <p>คำนวณเงินเดือน ประกันสังคม และภาษีเงินได้บุคคลธรรมดาได้ในระบบเดียวกัน</p>
+                    <h3>ภาษีและหัก ณ ที่จ่าย</h3>
+                    <p>จัดการ VAT ภ.พ. และเอกสารหัก ณ ที่จ่ายให้ออกง่าย ถูกต้องตามรูปแบบ</p>
                 </article>
                 <article class="feature">
                     <div class="feature-icon">06</div>
                     <h3>วิเคราะห์ธุรกิจ</h3>
                     <p>ดูแดชบอร์ด กำไรขาดทุน กระแสเงินสด และอายุลูกหนี้–เจ้าหนี้แบบเรียลไทม์</p>
+                </article>
+                <article class="feature">
+                    <div class="feature-icon">07</div>
+                    <h3>AI-OCR อ่านใบเสร็จ</h3>
+                    <p>ถ่ายใบเสร็จ/ใบกำกับ → OCR อ่านยอด VAT → ร่างสมุดบัญชี ใบสำคัญจ่าย หรือใบสั่งซื้อ พร้อมแนบไฟล์</p>
                 </article>
             </div>
         </div>
@@ -1024,24 +1333,33 @@
         <div class="container">
             <div class="section-head">
                 <h2>เลือกแพ็กเกจที่เหมาะกับธุรกิจของคุณ</h2>
-                <p>Starter ทดลองฟรี 3 เดือน · อัปเกรดเป็น Business หรือ Enterprise ได้ทุกเมื่อ</p>
+                <p>ทุกแพ็กเกจทดลองฟรี 1 เดือน · ปรับจำนวนวันทดลองได้ตามแพ็กเกจ</p>
             </div>
             <div class="price-grid">
                 {% for pkg in packages %}
                 <article class="price-plan {% if pkg.is_featured %}featured{% endif %}">
                     <span class="plan-tag">{% if pkg.tagline %}{{ pkg.tagline }}{% elif pkg.is_featured %}แนะนำ{% else %}แพ็กเกจ{% endif %}</span>
                     <h3 class="plan-name">{{ pkg.name }}</h3>
-                    <div class="plan-price">{{ pkg.price_label|default:pkg.name }}{% if pkg.trial_days %} <span>/ ทดลองใช้</span>{% endif %}</div>
+                    <div class="plan-price">{{ pkg.display_price_label }}{% if pkg.trial_days %} <span>/ ทดลองใช้ {{ pkg.trial_days }} วัน</span>{% endif %}</div>
                     <p class="plan-desc">{{ pkg.description }}</p>
                     <ul class="plan-features">
-                        {% for item in pkg.highlight_features %}
+                        <li>ผู้ใช้สูงสุด {{ pkg.effective_max_users }} คน</li>
+                        {% if pkg.public_feature_intro %}
+                        <li class="plan-intro">{{ pkg.public_feature_intro }}</li>
+                        {% endif %}
+                        {% for item in pkg.public_feature_items %}
                         <li>{{ item }}</li>
-                        {% empty %}
-                        <li>{{ pkg.feature_keys|length }} ฟีเจอร์ในแพ็กเกจ</li>
                         {% endfor %}
+                        {% if not pkg.public_feature_intro and not pkg.public_feature_items %}
+                        <li>{{ pkg.feature_keys|length }} ฟีเจอร์ในแพ็กเกจ</li>
+                        {% endif %}
                     </ul>
                     {% if pkg.trial_days %}
-                    <button type="button" class="btn {% if pkg.is_featured %}btn-primary{% else %}btn-login{% endif %} js-open-signup w-100">เริ่มทดลองฟรี</button>
+                    <button type="button"
+                            class="btn {% if pkg.is_featured %}btn-primary{% else %}btn-login{% endif %} js-select-package w-100"
+                            data-package-id="{{ pkg.id }}"
+                            data-package-name="{{ pkg.name }}"
+                            data-trial-days="{{ pkg.trial_days }}">เริ่มทดลองฟรี</button>
                     {% else %}
                     <a class="btn {% if pkg.is_featured %}btn-primary{% else %}btn-login{% endif %}" href="{% url 'login' %}">เข้าสู่ระบบ</a>
                     {% endif %}
@@ -1057,7 +1375,7 @@
                         <li>ผังบัญชีมาตรฐาน</li>
                         <li>รายงานสรุปยอดขาย</li>
                     </ul>
-                    <a class="btn btn-login js-open-signup" href="#">เริ่มต้นใช้งาน</a>
+                    <a class="btn btn-login js-select-package" href="#">เริ่มต้นใช้งาน</a>
                 </article>
                 <article class="price-plan featured">
                     <span class="plan-tag">แนะนำ</span>
@@ -1085,12 +1403,52 @@
                 </article>
                 {% endfor %}
             </div>
+
+            {% include 'accounting/partials/package_compare_table.html' with compare_heading='เปรียบเทียบแพ็กเกจแบบละเอียด' compare_subheading='ดูราคา จำนวนผู้ใช้ และฟีเจอร์ที่รวมในแต่ละแพ็กเกจ' %}
         </div>
     </section>
 
     <section class="cta-band" id="contact">
         <div class="container">
-            <h2>พร้อมเริ่มทำบัญชีออนไลน์แล้วหรือยัง?</h2>
+            <h2>ติดต่อเรา</h2>
+            <p>สอบถามแพ็กเกจ การใช้งาน หรือขอเดโม — ทีมงานพร้อมช่วยเหลือ</p>
+            {% if contact_phone or contact_email or contact_line %}
+            <div class="contact-strip">
+                {% if contact_phone %}
+                <a class="contact-chip" href="{{ contact_phone_href|default:'#' }}"{% if not contact_phone_href %} onclick="return false;"{% endif %}>
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.127.96.361 1.903.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0 1 22 16.92z"/></svg>
+                    {{ contact_phone }}
+                </a>
+                {% endif %}
+                {% if contact_email %}
+                <a class="contact-chip" href="{{ contact_email_href }}">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 4h16v16H4z"/><path d="m22 6-10 7L2 6"/></svg>
+                    {{ contact_email }}
+                </a>
+                {% endif %}
+                {% if contact_line %}
+                <a class="contact-chip" href="{{ contact_line_url|default:'#' }}"{% if not contact_line_url %} onclick="return false;"{% endif %} target="_blank" rel="noopener">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M19.365 9.863c.349 0 .63.285.63.631 0 .345-.281.63-.63.63H17.61v1.125h1.755c.349 0 .63.283.63.63 0 .344-.281.629-.63.629h-2.386c-.345 0-.627-.285-.627-.629V8.108c0-.345.282-.63.63-.63h2.386c.346 0 .627.285.627.63 0 .349-.281.63-.63.63H17.61v1.125h1.755zm-3.855 3.016c0 .27-.174.51-.432.596-.064.021-.133.031-.199.031-.211 0-.391-.09-.51-.25l-2.443-3.317v2.94c0 .344-.279.629-.631.629-.346 0-.626-.285-.626-.629V8.108c0-.27.173-.51.43-.595.06-.023.136-.033.194-.033.195 0 .375.104.495.254l2.462 3.33V8.108c0-.345.282-.63.63-.63.345 0 .63.285.63.63v4.771zm-5.741 0c0 .344-.282.629-.631.629-.345 0-.627-.285-.627-.629V8.108c0-.345.282-.63.63-.63.346 0 .628.285.628.63v4.771zm-2.466.629H4.917c-.345 0-.63-.285-.63-.629V8.108c0-.345.285-.63.63-.63.348 0 .63.285.63.63v4.141h1.756c.348 0 .629.283.629.63 0 .344-.282.629-.629.629M24 10.314C24 4.943 18.615.572 12 .572S0 4.943 0 10.314c0 4.811 4.27 8.842 10.035 9.608.391.082.923.258 1.058.59.12.301.079.766.038 1.08l-.164 1.02c-.045.301-.24 1.186 1.049.645 1.291-.539 6.916-4.078 9.436-6.975C23.176 14.393 24 12.458 24 10.314"/></svg>
+                    LINE: {{ contact_line }}
+                </a>
+                {% endif %}
+            </div>
+            {% endif %}
+            {% if contact_facebook or contact_line_url %}
+            <div class="contact-social">
+                {% if contact_facebook %}
+                <a class="contact-social-btn facebook" href="{{ contact_facebook }}" target="_blank" rel="noopener" aria-label="Facebook">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M24 12.07C24 5.41 18.63 0 12 0S0 5.41 0 12.07C0 18.1 4.39 23.09 10.13 24v-8.44H7.08v-3.49h3.04V9.4c0-3.02 1.8-4.7 4.54-4.7 1.31 0 2.68.24 2.68.24v2.97h-1.51c-1.49 0-1.95.93-1.95 1.89v2.26h3.32l-.53 3.49h-2.79V24C19.61 23.09 24 18.1 24 12.07z"/></svg>
+                </a>
+                {% endif %}
+                {% if contact_line_url %}
+                <a class="contact-social-btn line" href="{{ contact_line_url }}" target="_blank" rel="noopener" aria-label="LINE">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M19.365 9.863c.349 0 .63.285.63.631 0 .345-.281.63-.63.63H17.61v1.125h1.755c.349 0 .63.283.63.63 0 .344-.281.629-.63.629h-2.386c-.345 0-.627-.285-.627-.629V8.108c0-.345.282-.63.63-.63h2.386c.346 0 .627.285.627.63 0 .349-.281.63-.63.63H17.61v1.125h1.755zm-3.855 3.016c0 .27-.174.51-.432.596-.064.021-.133.031-.199.031-.211 0-.391-.09-.51-.25l-2.443-3.317v2.94c0 .344-.279.629-.631.629-.346 0-.626-.285-.626-.629V8.108c0-.27.173-.51.43-.595.06-.023.136-.033.194-.033.195 0 .375.104.495.254l2.462 3.33V8.108c0-.345.282-.63.63-.63.345 0 .63.285.63.63v4.771zm-5.741 0c0 .344-.282.629-.631.629-.345 0-.627-.285-.627-.629V8.108c0-.345.282-.63.63-.63.346 0 .628.285.628.63v4.771zm-2.466.629H4.917c-.345 0-.63-.285-.63-.629V8.108c0-.345.285-.63.63-.63.348 0 .63.285.63.63v4.141h1.756c.348 0 .629.283.629.63 0 .344-.282.629-.629.629M24 10.314C24 4.943 18.615.572 12 .572S0 4.943 0 10.314c0 4.811 4.27 8.842 10.035 9.608.391.082.923.258 1.058.59.12.301.079.766.038 1.08l-.164 1.02c-.045.301-.24 1.186 1.049.645 1.291-.539 6.916-4.078 9.436-6.975C23.176 14.393 24 12.458 24 10.314"/></svg>
+                </a>
+                {% endif %}
+            </div>
+            {% endif %}
+            <h2 style="font-size:clamp(1.25rem,2.5vw,1.65rem);margin-top:.5rem;">พร้อมเริ่มทำบัญชีออนไลน์แล้วหรือยัง?</h2>
             <p>เข้าสู่ระบบเพื่อใช้งาน {{ app_title }} ได้ทันที</p>
             <div class="hero-cta">
                 <button type="button" class="btn btn-primary js-open-signup" style="background:#fff;color:var(--brand-deep);box-shadow:none;">สมัครใช้งานฟรี</button>
@@ -1106,6 +1464,48 @@
             <div>
                 <div class="footer-brand">{{ app_title }}</div>
                 <p>{{ app_subtitle }} — โปรแกรมบัญชีออนไลน์ที่ช่วยให้ธุรกิจทำงานได้เร็วและถูกต้องมากขึ้น</p>
+                {% if contact_phone or contact_email or contact_line %}
+                <ul class="footer-contact-list">
+                    {% if contact_phone %}
+                    <li>
+                        <a href="{{ contact_phone_href|default:'#' }}"{% if not contact_phone_href %} onclick="return false;"{% endif %}>
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.127.96.361 1.903.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0 1 22 16.92z"/></svg>
+                            {{ contact_phone }}
+                        </a>
+                    </li>
+                    {% endif %}
+                    {% if contact_email %}
+                    <li>
+                        <a href="{{ contact_email_href }}">
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 4h16v16H4z"/><path d="m22 6-10 7L2 6"/></svg>
+                            {{ contact_email }}
+                        </a>
+                    </li>
+                    {% endif %}
+                    {% if contact_line %}
+                    <li>
+                        <a href="{{ contact_line_url|default:'#' }}"{% if not contact_line_url %} onclick="return false;"{% endif %} target="_blank" rel="noopener">
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M19.365 9.863c.349 0 .63.285.63.631 0 .345-.281.63-.63.63H17.61v1.125h1.755c.349 0 .63.283.63.63 0 .344-.281.629-.63.629h-2.386c-.345 0-.627-.285-.627-.629V8.108c0-.345.282-.63.63-.63h2.386c.346 0 .627.285.627.63 0 .349-.281.63-.63.63H17.61v1.125h1.755zm-3.855 3.016c0 .27-.174.51-.432.596-.064.021-.133.031-.199.031-.211 0-.391-.09-.51-.25l-2.443-3.317v2.94c0 .344-.279.629-.631.629-.346 0-.626-.285-.626-.629V8.108c0-.27.173-.51.43-.595.06-.023.136-.033.194-.033.195 0 .375.104.495.254l2.462 3.33V8.108c0-.345.282-.63.63-.63.345 0 .63.285.63.63v4.771zm-5.741 0c0 .344-.282.629-.631.629-.345 0-.627-.285-.627-.629V8.108c0-.345.282-.63.63-.63.346 0 .628.285.628.63v4.771zm-2.466.629H4.917c-.345 0-.63-.285-.63-.629V8.108c0-.345.285-.63.63-.63.348 0 .63.285.63.63v4.141h1.756c.348 0 .629.283.629.63 0 .344-.282.629-.629.629M24 10.314C24 4.943 18.615.572 12 .572S0 4.943 0 10.314c0 4.811 4.27 8.842 10.035 9.608.391.082.923.258 1.058.59.12.301.079.766.038 1.08l-.164 1.02c-.045.301-.24 1.186 1.049.645 1.291-.539 6.916-4.078 9.436-6.975C23.176 14.393 24 12.458 24 10.314"/></svg>
+                            LINE: {{ contact_line }}
+                        </a>
+                    </li>
+                    {% endif %}
+                </ul>
+                {% endif %}
+                {% if contact_facebook or contact_line_url %}
+                <div class="footer-social">
+                    {% if contact_facebook %}
+                    <a class="footer-social-btn facebook" href="{{ contact_facebook }}" target="_blank" rel="noopener" aria-label="Facebook">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M24 12.07C24 5.41 18.63 0 12 0S0 5.41 0 12.07C0 18.1 4.39 23.09 10.13 24v-8.44H7.08v-3.49h3.04V9.4c0-3.02 1.8-4.7 4.54-4.7 1.31 0 2.68.24 2.68.24v2.97h-1.51c-1.49 0-1.95.93-1.95 1.89v2.26h3.32l-.53 3.49h-2.79V24C19.61 23.09 24 18.1 24 12.07z"/></svg>
+                    </a>
+                    {% endif %}
+                    {% if contact_line_url %}
+                    <a class="footer-social-btn line" href="{{ contact_line_url }}" target="_blank" rel="noopener" aria-label="LINE">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M19.365 9.863c.349 0 .63.285.63.631 0 .345-.281.63-.63.63H17.61v1.125h1.755c.349 0 .63.283.63.63 0 .344-.281.629-.63.629h-2.386c-.345 0-.627-.285-.627-.629V8.108c0-.345.282-.63.63-.63h2.386c.346 0 .627.285.627.63 0 .349-.281.63-.63.63H17.61v1.125h1.755zm-3.855 3.016c0 .27-.174.51-.432.596-.064.021-.133.031-.199.031-.211 0-.391-.09-.51-.25l-2.443-3.317v2.94c0 .344-.279.629-.631.629-.346 0-.626-.285-.626-.629V8.108c0-.27.173-.51.43-.595.06-.023.136-.033.194-.033.195 0 .375.104.495.254l2.462 3.33V8.108c0-.345.282-.63.63-.63.345 0 .63.285.63.63v4.771zm-5.741 0c0 .344-.282.629-.631.629-.345 0-.627-.285-.627-.629V8.108c0-.345.282-.63.63-.63.346 0 .628.285.628.63v4.771zm-2.466.629H4.917c-.345 0-.63-.285-.63-.629V8.108c0-.345.285-.63.63-.63.348 0 .63.285.63.63v4.141h1.756c.348 0 .629.283.629.63 0 .344-.282.629-.629.629M24 10.314C24 4.943 18.615.572 12 .572S0 4.943 0 10.314c0 4.811 4.27 8.842 10.035 9.608.391.082.923.258 1.058.59.12.301.079.766.038 1.08l-.164 1.02c-.045.301-.24 1.186 1.049.645 1.291-.539 6.916-4.078 9.436-6.975C23.176 14.393 24 12.458 24 10.314"/></svg>
+                    </a>
+                    {% endif %}
+                </div>
+                {% endif %}
             </div>
             <div class="footer-col">
                 <h4>ผลิตภัณฑ์</h4>
@@ -1127,6 +1527,16 @@
                 <h4>ช่วยเหลือ</h4>
                 <ul>
                     <li><a href="{% url 'login' %}">เข้าสู่ระบบ</a></li>
+                    <li><a href="{% url 'privacy_notice' %}">ประกาศความเป็นส่วนตัว</a></li>
+                    <li><a href="{% url 'manual_pdpa' %}">คู่มือ PDPA</a></li>
+                    <li><a href="{% url 'terms_of_service' %}">เงื่อนไขการใช้บริการ</a></li>
+                    <li><a href="{% url 'dpa_notice' %}">DPA / ผู้ประมวลผล</a></li>
+                    <li><a href="{% url 'sla_notice' %}">SLA สำรองข้อมูล / กู้คืน</a></li>
+                    <li><a href="{% static 'brochure/biz-flow-customer-features-brochure.html' %}" target="_blank" rel="noopener">โบรชัวร์ฟีเจอร์สำหรับลูกค้า</a></li>
+                    <li><a href="{% static 'brochure/biz-flow-latest-features-infographic.html' %}" target="_blank" rel="noopener">อินโฟกราฟิกฟีเจอร์ล่าสุด (Backup · Version · SLA)</a></li>
+                    <li><a href="{% static 'brochure/biz-flow-all-features-infographic.html' %}" target="_blank" rel="noopener">อินโฟกราฟิกฟีเจอร์ทั้งหมด</a></li>
+                    <li><a href="{% static 'brochure/biz-flow-infographic.html' %}" target="_blank" rel="noopener">อินโฟกราฟิกฟังก์ชัน + ภาษีสรรพากร</a></li>
+                    <li><a href="{% static 'brochure/biz-flow-ai-ocr-infographic.html' %}" target="_blank" rel="noopener">อินโฟกราฟิก AI-OCR อ่านใบเสร็จ</a></li>
                     <li><a href="#pricing">ราคา</a></li>
                     <li><a href="#contact">ติดต่อเรา</a></li>
                 </ul>
@@ -1134,19 +1544,86 @@
         </div>
         <div class="footer-bottom">
             <span>© {% now "Y" %} {{ app_title }}</span>
-            <span>ใช้งานง่าย ครบทุกฟังก์ชั่นบัญชี</span>
+            <span>
+                <a href="{% url 'privacy_notice' %}" style="color:inherit;text-decoration:underline;">PDPA</a>
+                ·
+                <a href="{% url 'terms_of_service' %}" style="color:inherit;text-decoration:underline;">เงื่อนไข</a>
+                ·
+                <a href="{% url 'dpa_notice' %}" style="color:inherit;text-decoration:underline;">DPA</a>
+                ·
+                <a href="{% url 'sla_notice' %}" style="color:inherit;text-decoration:underline;">SLA สำรองข้อมูล</a>
+            </span>
         </div>
+        {% if rd_software_notice %}
+        <div class="footer-rd-notice" style="margin-top:1.25rem;padding-top:1rem;border-top:1px solid var(--line);font-size:0.78rem;color:var(--ink-soft);line-height:1.55;max-width:52rem;">
+            {{ rd_software_notice|linebreaksbr }}
+        </div>
+        {% endif %}
     </div>
 </footer>
+
+<div class="consent-modal" id="consentModal" aria-hidden="true" data-consent-lock="scroll-v2">
+    <div class="consent-dialog" role="dialog" aria-modal="true" aria-labelledby="consentTitle">
+        <div class="consent-header">
+            <button type="button" class="consent-close" id="consentClose" aria-label="ปิด">&times;</button>
+            <h2 id="consentTitle">ประกาศความเป็นส่วนตัว (PDPA)</h2>
+            <div class="consent-steps" aria-hidden="true">
+                <span id="consentStepBadge1" class="active">1. ประกาศ PDPA</span>
+                <span id="consentStepBadge2">2. เงื่อนไขการใช้บริการ</span>
+            </div>
+        </div>
+        <div class="consent-body" id="consentBody">
+            <div class="loading">กำลังโหลดเอกสาร…</div>
+        </div>
+        <div class="consent-footer">
+            <div class="consent-hint" id="consentHint"></div>
+            <div class="consent-actions">
+                <button type="button" class="consent-btn consent-btn-ghost" id="consentCancel">ยกเลิก</button>
+                <button type="button" class="consent-btn consent-btn-primary" id="consentAction" disabled>รับทราบ</button>
+            </div>
+        </div>
+    </div>
+</div>
 
 <div class="signup-modal" id="signupModal" aria-hidden="true">
     <div class="signup-dialog" role="dialog" aria-modal="true" aria-labelledby="signupTitle">
         <button type="button" class="signup-close" id="signupClose" aria-label="ปิด">&times;</button>
         <h2 class="signup-title" id="signupTitle">สมัครใช้งานฟรี!</h2>
-        <p class="signup-sub">ใช้งานได้ครบทุกฟังก์ชันของแพ็กเกจ Starter · ไม่ต้องใช้บัตรเครดิต · ทดลอง 3 เดือน</p>
+        <div class="signup-package" id="signupPackageLabel" aria-live="polite"></div>
+        <p class="signup-sub" id="signupSub">กรอกข้อมูลบริษัทและผู้สมัคร · รอแอดมินอนุมัติก่อนเริ่มใช้งาน · ทดลองใช้ฟรี 1 เดือน</p>
         <div class="signup-alert" id="signupAlert"></div>
         <form id="signupForm" novalidate>
             {% csrf_token %}
+            <input type="hidden" name="package_id" id="signupPackageId" value="">
+            <input type="hidden" name="accepted_privacy" id="acceptedPrivacy" value="">
+            <input type="hidden" name="accepted_terms" id="acceptedTerms" value="">
+            <div class="signup-field">
+                <label for="signupCompanyName">ชื่อบริษัท*</label>
+                <input type="text" id="signupCompanyName" name="company_name" placeholder="ชื่อบริษัทตามใบกำกับภาษี" required autocomplete="organization">
+                <div class="error-text" id="err-company_name"></div>
+            </div>
+            <div class="signup-field">
+                <label for="signupAddress">ที่อยู่ (สำหรับออกใบกำกับภาษี)*</label>
+                <textarea id="signupAddress" name="address" rows="2" placeholder="ที่อยู่บริษัทสำหรับออกใบกำกับภาษี" required style="width:100%;padding:.7rem .85rem;border:1px solid #d1d5db;border-radius:10px;font:inherit;resize:vertical;"></textarea>
+                <div class="error-text" id="err-address"></div>
+            </div>
+            <div class="signup-field">
+                <label for="signupTaxId">เลขประจำตัวผู้เสียภาษี*</label>
+                <input type="text" id="signupTaxId" name="tax_id" placeholder="เลขผู้เสียภาษี 13 หลัก" required inputmode="numeric" maxlength="20" autocomplete="off">
+                <div class="error-text" id="err-tax_id"></div>
+            </div>
+            <div class="signup-field" style="display:grid;grid-template-columns:1fr 1fr;gap:.75rem;">
+                <div>
+                    <label for="signupFirstName">ชื่อผู้สมัคร*</label>
+                    <input type="text" id="signupFirstName" name="first_name" placeholder="ชื่อ" required autocomplete="given-name">
+                    <div class="error-text" id="err-first_name"></div>
+                </div>
+                <div>
+                    <label for="signupLastName">นามสกุล*</label>
+                    <input type="text" id="signupLastName" name="last_name" placeholder="นามสกุล" required autocomplete="family-name">
+                    <div class="error-text" id="err-last_name"></div>
+                </div>
+            </div>
             <div class="signup-field">
                 <label for="signupEmail">อีเมล*</label>
                 <input type="email" id="signupEmail" name="email" placeholder="name@example.com" required autocomplete="email">
@@ -1156,6 +1633,12 @@
                 <label for="signupPhone">เบอร์ของผู้สมัครใช้งาน*</label>
                 <input type="tel" id="signupPhone" name="phone" placeholder="09XXXXXXXX" required autocomplete="tel">
                 <div class="error-text" id="err-phone"></div>
+            </div>
+            <div class="signup-field">
+                <label for="signupUsername">ชื่อผู้ใช้ (สำหรับล็อกอิน)*</label>
+                <input type="text" id="signupUsername" name="username" placeholder="เช่น company01" required minlength="3" maxlength="150" autocomplete="username" pattern="[A-Za-z0-9.@+_\-]+" title="ใช้ได้เฉพาะตัวอักษร ตัวเลข และ . @ + _ -">
+                <div class="hint">ใช้เข้าสู่ระบบร่วมกับรหัสผ่าน · ใช้ได้เฉพาะ a-z, 0-9 และ . @ + _ -</div>
+                <div class="error-text" id="err-username"></div>
             </div>
             <div class="signup-field">
                 <label for="signupPassword">รหัสผ่าน*</label>
@@ -1168,7 +1651,20 @@
                 <div class="hint">รหัสผ่านควรมีทั้งตัวอักษร ตัวเลข และสัญลักษณ์ผสมกัน</div>
                 <div class="error-text" id="err-password"></div>
             </div>
-            <button type="submit" class="btn-trial" id="signupSubmit">ทดลองใช้งานฟรี</button>
+            {% if trial_promo_enabled %}
+            <div class="signup-field" id="signupPromoField">
+                <label for="signupPromoCode">รหัสโปรโมชัน (ถ้ามี)</label>
+                <input type="text" id="signupPromoCode" name="promo_code" placeholder="กรอกรหัสเพื่อทดลองใช้ {{ trial_promo_months }} เดือน" autocomplete="off" style="text-transform:uppercase;">
+                <div class="hint">มีรหัสโปรโมชัน? ทดลองใช้ฟรี {{ trial_promo_months }} เดือนเมื่อกรอกรหัสถูกต้อง</div>
+                <div class="error-text" id="err-promo_code"></div>
+            </div>
+            {% endif %}
+            <div class="signup-field">
+                <label for="signupNote">หมายเหตุ</label>
+                <textarea id="signupNote" name="signup_note" rows="2" placeholder="รายละเอียดเพิ่มเติม (ถ้ามี)" style="width:100%;padding:.7rem .85rem;border:1px solid #d1d5db;border-radius:10px;font:inherit;resize:vertical;"></textarea>
+                <div class="error-text" id="err-signup_note"></div>
+            </div>
+            <button type="submit" class="btn-trial" id="signupSubmit">ส่งคำขอสมัครใช้งาน</button>
         </form>
         <p class="signup-login-line">มีบัญชีกับเราแล้ว? <a href="{% url 'login' %}">ล็อกอินเข้าสู่ระบบ</a></p>
         <div class="or-sep">หรือ</div>
@@ -1186,11 +1682,16 @@
                 Apple
             </button>
         </div>
+        <p class="signup-legal" style="margin-top:.35rem;">
+            หากขึ้น Error <code>redirect_uri_mismatch</code>
+            <a href="{% url 'google_oauth_setup' %}" target="_blank" rel="noopener">ดูค่าที่ต้องใส่ใน Google Console</a>
+        </p>
         <p class="signup-legal">
-            ในการสมัครใช้งาน ฉันได้ยอมรับ
-            <a href="#">ประกาศความเป็นส่วนตัวสำหรับลูกค้าและผู้รับบริการ</a>
+            ท่านได้อ่านและยอมรับ
+            <a href="{% url 'privacy_notice' %}" target="_blank" rel="noopener">ประกาศความเป็นส่วนตัว</a>
             และ
-            <a href="#">เงื่อนไขการใช้บริการ</a>
+            <a href="{% url 'terms_of_service' %}" target="_blank" rel="noopener">เงื่อนไขการใช้บริการ</a>
+            แล้วก่อนกรอกแบบฟอร์มนี้
         </p>
     </div>
 </div>
@@ -1206,25 +1707,268 @@
     }
 
     const modal = document.getElementById('signupModal');
+    const consentModal = document.getElementById('consentModal');
+    const consentBody = document.getElementById('consentBody');
+    const consentTitle = document.getElementById('consentTitle');
+    const consentHint = document.getElementById('consentHint');
+    const consentAction = document.getElementById('consentAction');
+    const consentStepBadge1 = document.getElementById('consentStepBadge1');
+    const consentStepBadge2 = document.getElementById('consentStepBadge2');
+    const acceptedPrivacy = document.getElementById('acceptedPrivacy');
+    const acceptedTerms = document.getElementById('acceptedTerms');
     const form = document.getElementById('signupForm');
     const alertBox = document.getElementById('signupAlert');
     const submitBtn = document.getElementById('signupSubmit');
+    const signupTitle = document.getElementById('signupTitle');
+    const signupSub = document.getElementById('signupSub');
+    const signupPackageLabel = document.getElementById('signupPackageLabel');
+    const signupPackageId = document.getElementById('signupPackageId');
     const csrfToken = form?.querySelector('[name=csrfmiddlewaretoken]')?.value || '';
+    const defaultSignupTitle = signupTitle ? signupTitle.textContent : 'สมัครใช้งานฟรี!';
+    const defaultSignupSub = signupSub ? signupSub.textContent : '';
+    const trialPromoEnabled = {{ trial_promo_enabled|yesno:"true,false" }};
+    const trialPromoMonths = {{ trial_promo_months|default:6 }};
+    const PRIVACY_URL = '{% url "privacy_notice" %}';
+    const TERMS_URL = '{% url "terms_of_service" %}';
+    const legalCache = {};
+    let consentStep = 1;
+    let docScrolledToEnd = false;
+    let consentUserScrolled = false;
+    let pendingSignupTrigger = null;
+    let legalConsentDone = false;
+    let ignorePackageClickUntil = 0;
+    let consentEndObserver = null;
 
     function getCookie(name) {
         const match = document.cookie.match(new RegExp('(?:^|; )' + name.replace(/([.$?*|{}()[\]\\/+^])/g, '\\$1') + '=([^;]*)'));
         return match ? decodeURIComponent(match[1]) : '';
     }
 
-    function openSignup(e) {
-        if (e) e.preventDefault();
+    function setSignupPackage(trigger) {
+        const packageId = (trigger && trigger.dataset && trigger.dataset.packageId) || '';
+        const packageName = (trigger && trigger.dataset && trigger.dataset.packageName) || '';
+        const trialDays = (trigger && trigger.dataset && trigger.dataset.trialDays) || '';
+        if (signupPackageId) signupPackageId.value = packageId;
+        if (packageName) {
+            if (signupTitle) signupTitle.textContent = 'สมัครใช้งานฟรี — ' + packageName;
+            if (signupPackageLabel) {
+                signupPackageLabel.textContent = 'แพ็กเกจ ' + packageName;
+                signupPackageLabel.classList.add('is-visible');
+            }
+            if (signupSub) {
+                let daysText = trialDays
+                    ? ('ทดลองใช้ฟรี ' + trialDays + ' วัน')
+                    : 'ทดลองใช้ฟรี 1 เดือน';
+                if (trialPromoEnabled) {
+                    daysText += ' · มีรหัสโปรโมชันรับ ' + trialPromoMonths + ' เดือน';
+                }
+                signupSub.textContent = 'กรอกข้อมูลบริษัทและผู้สมัคร · รอแอดมินอนุมัติก่อนเริ่มใช้งาน · ' + daysText;
+            }
+        } else {
+            if (signupTitle) signupTitle.textContent = defaultSignupTitle;
+            if (signupPackageLabel) {
+                signupPackageLabel.textContent = '';
+                signupPackageLabel.classList.remove('is-visible');
+            }
+            if (signupSub) signupSub.textContent = defaultSignupSub;
+        }
+    }
+
+    function isNearBottom(el) {
+        if (!el) return false;
+        const maxScroll = el.scrollHeight - el.clientHeight;
+        if (maxScroll <= 8) return false; // ไม่ปลดล็อกถ้ายังเลื่อนไม่ได้ — รอ spacer/layout
+        // ต้องเลื่อนจริงจากด้านบนก่อน
+        if (el.scrollTop < 24) return false;
+        return el.scrollTop >= maxScroll - 24;
+    }
+
+    function disconnectConsentEndObserver() {
+        if (consentEndObserver) {
+            consentEndObserver.disconnect();
+            consentEndObserver = null;
+        }
+    }
+
+    function markConsentScrolledToEnd() {
+        if (docScrolledToEnd) return;
+        // ต้องมีการเลื่อนโดยผู้ใช้ก่อนเสมอ — กันปลดล็อกจาก IntersectionObserver ตอนโหลด
+        if (!consentUserScrolled && (!consentBody || consentBody.scrollTop < 24)) return;
+        docScrolledToEnd = true;
+        updateConsentChrome();
+        disconnectConsentEndObserver();
+    }
+
+    function attachConsentEndWatcher() {
+        if (!consentBody) return;
+        disconnectConsentEndObserver();
+        const sentinel = consentBody.querySelector('.consent-scroll-sentinel');
+        if (!sentinel || typeof IntersectionObserver === 'undefined') return;
+        consentEndObserver = new IntersectionObserver(
+            (entries) => {
+                const hit = entries.some((entry) => entry.isIntersecting && entry.intersectionRatio > 0);
+                if (!hit) return;
+                if (consentBody.scrollTop < 24 && !consentUserScrolled) return;
+                markConsentScrolledToEnd();
+            },
+            { root: consentBody, threshold: [0, 0.01, 1], rootMargin: '0px' }
+        );
+        consentEndObserver.observe(sentinel);
+    }
+
+    async function loadLegalContent(url) {
+        if (legalCache[url]) return legalCache[url];
+        const res = await fetch(url, { credentials: 'same-origin', cache: 'no-store' });
+        if (!res.ok) throw new Error('load failed');
+        const html = await res.text();
+        const doc = new DOMParser().parseFromString(html, 'text/html');
+        const article = doc.querySelector('article.card') || doc.querySelector('article') || doc.querySelector('.card');
+        const content = article ? article.innerHTML : '<p>ไม่สามารถโหลดเอกสารได้</p>';
+        legalCache[url] = content;
+        return content;
+    }
+
+    function updateConsentChrome() {
+        const actionLabel = consentStep === 1 ? 'รับทราบ' : 'ยอมรับ';
+        if (consentStep === 1) {
+            if (consentTitle) consentTitle.textContent = 'ประกาศความเป็นส่วนตัว (PDPA)';
+            consentStepBadge1?.classList.add('active');
+            consentStepBadge1?.classList.remove('done');
+            consentStepBadge2?.classList.remove('active', 'done');
+        } else {
+            if (consentTitle) consentTitle.textContent = 'เงื่อนไขการใช้บริการ';
+            consentStepBadge1?.classList.remove('active');
+            consentStepBadge1?.classList.add('done');
+            consentStepBadge2?.classList.add('active');
+            consentStepBadge2?.classList.remove('done');
+        }
+        if (consentAction) {
+            consentAction.textContent = actionLabel;
+            consentAction.disabled = !docScrolledToEnd;
+            consentAction.setAttribute('aria-disabled', docScrolledToEnd ? 'false' : 'true');
+        }
+        if (consentHint) {
+            consentHint.textContent = docScrolledToEnd
+                ? (consentStep === 1
+                    ? 'เลื่อนถึงท้ายเอกสารแล้ว — กด «รับทราบ» เพื่อไปขั้นตอนถัดไป'
+                    : 'เลื่อนถึงท้ายเอกสารแล้ว — กด «ยอมรับ» เพื่อเลือกแพ็กเกจ')
+                : (consentStep === 1
+                    ? 'กรุณาเลื่อนอ่านประกาศ PDPA จนถึงท้ายเอกสารก่อน จึงกด «รับทราบ» ได้'
+                    : 'กรุณาเลื่อนอ่านเงื่อนไขการใช้บริการจนถึงท้ายเอกสารก่อน จึงกด «ยอมรับ» ได้');
+        }
+    }
+
+    function syncScrollUnlock() {
+        if (docScrolledToEnd || !consentBody) return;
+        if (consentBody.scrollTop > 8) consentUserScrolled = true;
+        if (isNearBottom(consentBody)) {
+            markConsentScrolledToEnd();
+        }
+    }
+
+    async function showConsentStep(step) {
+        if (!consentBody) return;
+        consentStep = step;
+        docScrolledToEnd = false;
+        consentUserScrolled = false;
+        disconnectConsentEndObserver();
+        consentBody.innerHTML = '<div class="loading">กำลังโหลดเอกสาร…</div>';
+        updateConsentChrome();
+        try {
+            const url = step === 1 ? PRIVACY_URL : TERMS_URL;
+            // spacer บังคับให้ต้องเลื่อน — กันเอกสารสั้น/จอใหญ่ปลดล็อกทันที
+            consentBody.innerHTML = await loadLegalContent(url)
+                + '<div class="consent-scroll-pad" aria-hidden="true"></div>'
+                + '<div class="consent-scroll-sentinel" aria-hidden="true"></div>';
+            consentBody.scrollTop = 0;
+            attachConsentEndWatcher();
+        } catch (err) {
+            disconnectConsentEndObserver();
+            consentBody.innerHTML = '<p class="loading">โหลดเอกสารไม่สำเร็จ กรุณารีเฟรชหน้าแล้วลองใหม่</p>';
+            if (consentAction) consentAction.disabled = true;
+            if (consentHint) consentHint.textContent = '';
+        }
+    }
+
+    function openConsentWizard() {
+        if (!consentModal) {
+            goToPackageSelect();
+            return;
+        }
+        pendingSignupTrigger = null;
+        if (!legalConsentDone) {
+            if (acceptedPrivacy) acceptedPrivacy.value = '';
+            if (acceptedTerms) acceptedTerms.value = '';
+        }
+        consentModal.classList.add('open');
+        consentModal.setAttribute('aria-hidden', 'false');
+        document.body.style.overflow = 'hidden';
+        showConsentStep(1);
+        setTimeout(() => consentAction?.focus(), 50);
+    }
+
+    function closeConsentWizard() {
+        if (!consentModal) return;
+        consentModal.classList.remove('open');
+        consentModal.setAttribute('aria-hidden', 'true');
+        if (!modal?.classList.contains('open')) {
+            document.body.style.overflow = '';
+        }
+        pendingSignupTrigger = null;
+    }
+
+    function goToPackageSelect() {
+        document.body.style.overflow = '';
+        const pricing = document.getElementById('pricing');
+        if (!pricing) return;
+        pricing.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        pricing.classList.add('pricing-pick-hint');
+        window.clearTimeout(goToPackageSelect._hintTimer);
+        goToPackageSelect._hintTimer = window.setTimeout(() => {
+            pricing.classList.remove('pricing-pick-hint');
+        }, 4500);
+    }
+
+    function openSignupForm(trigger) {
         if (!modal) return;
+        if (!legalConsentDone) {
+            openConsentWizard();
+            return;
+        }
+        if (acceptedPrivacy) acceptedPrivacy.value = '1';
+        if (acceptedTerms) acceptedTerms.value = '1';
+        setSignupPackage(trigger);
         modal.classList.add('open');
         modal.setAttribute('aria-hidden', 'false');
         document.body.style.overflow = 'hidden';
-        const email = document.getElementById('signupEmail');
-        if (email) setTimeout(() => email.focus(), 50);
+        const first = document.getElementById('signupCompanyName') || document.getElementById('signupEmail');
+        if (first) setTimeout(() => first.focus(), 50);
     }
+
+    function openSignup(e) {
+        if (e) e.preventDefault();
+        if (legalConsentDone) {
+            goToPackageSelect();
+            return;
+        }
+        openConsentWizard();
+    }
+
+    function onSelectPackage(e) {
+        if (e) e.preventDefault();
+        if (Date.now() < ignorePackageClickUntil) return;
+        const trigger = e && e.currentTarget ? e.currentTarget : null;
+        if (!legalConsentDone) {
+            openConsentWizard();
+            return;
+        }
+        if (!(trigger && trigger.dataset && trigger.dataset.packageId)) {
+            goToPackageSelect();
+            return;
+        }
+        openSignupForm(trigger);
+    }
+
     function closeSignup() {
         if (!modal) return;
         modal.classList.remove('open');
@@ -1232,10 +1976,61 @@
         document.body.style.overflow = '';
     }
 
+    consentBody?.addEventListener('scroll', syncScrollUnlock, { passive: true });
+
+    consentAction?.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        // Hard block: ปุ่มยอมรับ/รับทราบใช้ได้เมื่อเลื่อนถึงท้ายเอกสารแล้วเท่านั้น
+        if (!docScrolledToEnd || consentAction.disabled) {
+            syncScrollUnlock();
+            if (!docScrolledToEnd) {
+                if (consentHint) {
+                    consentHint.textContent = consentStep === 2
+                        ? 'ยังเลื่อนไม่ถึงท้ายเงื่อนไขการใช้บริการ — กรุณาเลื่อนอ่านให้ครบก่อนยอมรับ'
+                        : 'ยังเลื่อนไม่ถึงท้ายเอกสาร — กรุณาเลื่อนอ่านให้ครบก่อน';
+                }
+                return;
+            }
+        }
+        if (consentStep === 1) {
+            if (acceptedPrivacy) acceptedPrivacy.value = '1';
+            showConsentStep(2);
+            return;
+        }
+        if (acceptedPrivacy) acceptedPrivacy.value = '1';
+        if (acceptedTerms) acceptedTerms.value = '1';
+        legalConsentDone = true;
+        // Closing the modal under the cursor can click-through onto a package CTA.
+        ignorePackageClickUntil = Date.now() + 500;
+        if (consentAction) consentAction.blur();
+        closeConsentWizard();
+        window.setTimeout(() => {
+            goToPackageSelect();
+        }, 80);
+    });
+
+    function onConsentDismiss() {
+        closeConsentWizard();
+        document.body.style.overflow = '';
+    }
+
+    document.getElementById('consentClose')?.addEventListener('click', onConsentDismiss);
+    document.getElementById('consentCancel')?.addEventListener('click', onConsentDismiss);
+    consentModal?.addEventListener('click', (e) => { if (e.target === consentModal) onConsentDismiss(); });
+
     document.querySelectorAll('.js-open-signup').forEach(el => el.addEventListener('click', openSignup));
+    document.querySelectorAll('.js-select-package').forEach(el => el.addEventListener('click', onSelectPackage));
     document.getElementById('signupClose')?.addEventListener('click', closeSignup);
     modal?.addEventListener('click', (e) => { if (e.target === modal) closeSignup(); });
-    document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeSignup(); });
+    document.addEventListener('keydown', (e) => {
+        if (e.key !== 'Escape') return;
+        if (consentModal?.classList.contains('open')) {
+            onConsentDismiss();
+            return;
+        }
+        closeSignup();
+    });
 
     document.getElementById('pwToggle')?.addEventListener('click', () => {
         const input = document.getElementById('signupPassword');
@@ -1250,20 +2045,34 @@
     });
 
     function clearFieldErrors() {
-        ['email', 'phone', 'password'].forEach(k => {
+        ['company_name', 'address', 'tax_id', 'first_name', 'last_name', 'email', 'phone', 'username', 'password', 'signup_note'].forEach(k => {
             const el = document.getElementById('err-' + k);
             if (el) { el.style.display = 'none'; el.textContent = ''; }
         });
-        if (alertBox) { alertBox.style.display = 'none'; alertBox.textContent = ''; }
+        if (alertBox) {
+            alertBox.style.display = 'none';
+            alertBox.textContent = '';
+            alertBox.classList.remove('ok');
+        }
     }
 
     function showSignupError(msg) {
         if (alertBox) {
             alertBox.textContent = msg;
             alertBox.style.display = 'block';
+            alertBox.classList.remove('ok');
             alertBox.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
         } else {
             alert(msg);
+        }
+    }
+
+    function showSignupSuccess(msg) {
+        if (alertBox) {
+            alertBox.textContent = msg;
+            alertBox.style.display = 'block';
+            alertBox.classList.add('ok');
+            alertBox.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
         }
     }
 
@@ -1288,6 +2097,8 @@
             nonce: randomNonce(),
             prompt: 'select_account',
         });
+        // Help diagnose mismatch: stash used URI for the setup page
+        try { sessionStorage.setItem('google_oauth_redirect_uri', GOOGLE_REDIRECT_URI); } catch (err) {}
         window.location.href = 'https://accounts.google.com/o/oauth2/v2/auth?' + params.toString();
     }
 
@@ -1297,7 +2108,7 @@
         e.preventDefault();
         clearFieldErrors();
         submitBtn.disabled = true;
-        submitBtn.textContent = 'กำลังสมัคร...';
+        submitBtn.textContent = 'กำลังส่งคำขอ...';
         try {
             const res = await fetch('{% url "register_trial" %}', {
                 method: 'POST',
@@ -1326,12 +2137,19 @@
                 if (!data.errors && !data.error) showSignupError('สมัครไม่สำเร็จ กรุณาลองใหม่');
                 return;
             }
-            window.location.href = data.redirect || '{% url "login" %}';
+            form.reset();
+            showSignupSuccess(data.message || 'ส่งคำขอสมัครแล้ว กรุณารอแอดมินอนุมัติ');
+            submitBtn.textContent = 'ส่งคำขอแล้ว';
+            if (data.redirect) {
+                window.location.href = data.redirect;
+            }
         } catch (err) {
             showSignupError('เกิดข้อผิดพลาดในการเชื่อมต่อ กรุณาลองใหม่');
         } finally {
             submitBtn.disabled = false;
-            submitBtn.textContent = 'ทดลองใช้งานฟรี';
+            if (submitBtn.textContent !== 'ส่งคำขอแล้ว') {
+                submitBtn.textContent = 'ส่งคำขอสมัครใช้งาน';
+            }
         }
     });
 

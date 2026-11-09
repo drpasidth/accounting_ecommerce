@@ -1,0 +1,718 @@
+{% extends 'accounting/base.html' %}
+{% load accounting_extras static %}
+
+{% block extra_head %}
+<style>
+.js-mobile-attach .js-attach-preview img {
+    max-height: 120px;
+    border-radius: 8px;
+}
+.ai-ocr-hero {
+    border: 1px solid #dbe4ef;
+    border-radius: 1rem;
+    background: linear-gradient(135deg, #f8fbff, #eef6ff);
+    padding: 1.25rem 1.5rem;
+}
+.ocr-json {
+    max-height: 280px;
+    overflow: auto;
+    font-size: .85rem;
+    background: #0f172a;
+    color: #e2e8f0;
+    border-radius: .75rem;
+    padding: 1rem;
+}
+.ai-ocr-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 2400;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    padding: 1.25rem;
+    background:
+        radial-gradient(ellipse 70% 50% at 20% 10%, rgba(124, 58, 237, .28), transparent 55%),
+        radial-gradient(ellipse 60% 45% at 90% 90%, rgba(20, 184, 166, .22), transparent 50%),
+        rgba(7, 18, 32, .72);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+}
+.ai-ocr-overlay.show { display: flex; }
+.ai-ocr-overlay-card {
+    width: min(420px, 100%);
+    text-align: center;
+    color: #fff;
+    padding: 2rem 1.6rem 1.7rem;
+    border-radius: 1.4rem;
+    background: linear-gradient(165deg, rgba(255,255,255,.12), rgba(255,255,255,.05));
+    border: 1px solid rgba(255,255,255,.18);
+    box-shadow: 0 28px 70px rgba(0,0,0,.35);
+}
+.ai-ocr-stage {
+    position: relative;
+    width: 148px;
+    height: 148px;
+    margin: 0 auto 1.15rem;
+}
+.ai-ocr-ring,
+.ai-ocr-ring-2 {
+    position: absolute;
+    inset: 0;
+    border-radius: 50%;
+    border: 2px solid transparent;
+}
+.ai-ocr-ring {
+    border-top-color: #14b8a6;
+    border-right-color: rgba(20, 184, 166, .35);
+    animation: aiOcrSpin 1.15s linear infinite;
+}
+.ai-ocr-ring-2 {
+    inset: 12px;
+    border-bottom-color: #a78bfa;
+    border-left-color: rgba(167, 139, 250, .4);
+    animation: aiOcrSpin 1.7s linear infinite reverse;
+}
+.ai-ocr-doc {
+    position: absolute;
+    inset: 28px;
+    border-radius: 14px;
+    background: linear-gradient(180deg, #f8fafc, #e2e8f0);
+    box-shadow: 0 10px 24px rgba(15, 23, 42, .28);
+    overflow: hidden;
+}
+.ai-ocr-doc::before {
+    content: '';
+    position: absolute;
+    left: 16%;
+    right: 16%;
+    top: 18%;
+    height: 8px;
+    border-radius: 99px;
+    background: #cbd5e1;
+    box-shadow: 0 14px 0 #dbe4ef, 0 28px 0 #e2e8f0, 0 42px 0 #dbe4ef;
+}
+.ai-ocr-scan {
+    position: absolute;
+    left: 0; right: 0;
+    height: 3px;
+    background: linear-gradient(90deg, transparent, #14b8a6, #7c3aed, transparent);
+    box-shadow: 0 0 16px #14b8a6;
+    animation: aiOcrScan 1.8s ease-in-out infinite;
+}
+.ai-ocr-spark {
+    position: absolute;
+    width: 8px; height: 8px;
+    border-radius: 50%;
+    background: #fde68a;
+    box-shadow: 0 0 10px #fde68a;
+    animation: aiOcrSpark 2.2s ease-in-out infinite;
+}
+.ai-ocr-spark.s2 { top: 10px; right: 18px; animation-delay: .4s; background: #67e8f9; box-shadow: 0 0 10px #67e8f9; }
+.ai-ocr-spark.s3 { bottom: 14px; left: 16px; animation-delay: .9s; background: #c4b5fd; box-shadow: 0 0 10px #c4b5fd; }
+.ai-ocr-overlay-card h2 {
+    font-size: 1.15rem;
+    font-weight: 800;
+    margin: 0 0 .35rem;
+    letter-spacing: -.02em;
+}
+.ai-ocr-status {
+    min-height: 1.4em;
+    font-size: .92rem;
+    color: rgba(255,255,255,.86);
+    margin-bottom: .9rem;
+}
+.ai-ocr-dots { display: flex; justify-content: center; gap: .4rem; margin-bottom: .85rem; }
+.ai-ocr-dots span {
+    width: 7px; height: 7px; border-radius: 50%;
+    background: rgba(255,255,255,.35);
+    animation: aiOcrDot 1.2s ease-in-out infinite;
+}
+.ai-ocr-dots span:nth-child(2) { animation-delay: .15s; }
+.ai-ocr-dots span:nth-child(3) { animation-delay: .3s; }
+.ai-ocr-bar {
+    height: 4px;
+    border-radius: 99px;
+    background: rgba(255,255,255,.12);
+    overflow: hidden;
+}
+.ai-ocr-bar i {
+    display: block;
+    height: 100%;
+    width: 38%;
+    border-radius: 99px;
+    background: linear-gradient(90deg, #14b8a6, #7c3aed, #fde68a);
+    animation: aiOcrBar 1.6s ease-in-out infinite;
+}
+.ai-ocr-hint {
+    margin-top: .85rem;
+    font-size: .75rem;
+    color: rgba(255,255,255,.55);
+}
+@keyframes aiOcrSpin { to { transform: rotate(360deg); } }
+@keyframes aiOcrScan {
+    0% { top: 8%; opacity: .2; }
+    50% { opacity: 1; }
+    100% { top: 86%; opacity: .2; }
+}
+@keyframes aiOcrSpark {
+    0%, 100% { transform: scale(.6); opacity: .4; }
+    50% { transform: scale(1.2); opacity: 1; }
+}
+@keyframes aiOcrDot {
+    0%, 80%, 100% { transform: scale(.7); background: rgba(255,255,255,.3); }
+    40% { transform: scale(1.15); background: #14b8a6; }
+}
+@keyframes aiOcrBar {
+    0% { transform: translateX(-120%); }
+    100% { transform: translateX(320%); }
+}
+@media (prefers-reduced-motion: reduce) {
+    .ai-ocr-ring, .ai-ocr-ring-2, .ai-ocr-scan, .ai-ocr-spark, .ai-ocr-dots span, .ai-ocr-bar i {
+        animation: none;
+    }
+}
+.ai-ocr-error-modal .modal-content {
+    border: 0;
+    border-radius: 1.15rem;
+    overflow: hidden;
+    box-shadow: 0 24px 60px rgba(15, 23, 42, .28);
+}
+.ai-ocr-error-modal .modal-header {
+    background: linear-gradient(120deg, #7c3aed, #0f766e);
+    color: #fff;
+    border: 0;
+}
+.ai-ocr-error-modal .modal-title { font-weight: 800; }
+.ai-ocr-error-modal .btn-close { filter: invert(1); }
+.ai-ocr-error-icon {
+    width: 64px; height: 64px;
+    border-radius: 50%;
+    display: inline-flex; align-items: center; justify-content: center;
+    background: #fef2f2;
+    color: #dc2626;
+    font-size: 1.8rem;
+    margin-bottom: .75rem;
+}
+.ai-ocr-error-try {
+    font-size: 1.35rem;
+    font-weight: 800;
+    letter-spacing: -.02em;
+    color: #0b3d3a;
+}
+</style>
+{% endblock %}
+
+{% block content %}
+<div id="aiOcrOverlay" class="ai-ocr-overlay" aria-hidden="true" role="status" aria-live="polite">
+    <div class="ai-ocr-overlay-card">
+        <div class="ai-ocr-stage" aria-hidden="true">
+            <div class="ai-ocr-ring"></div>
+            <div class="ai-ocr-ring-2"></div>
+            <div class="ai-ocr-doc"><div class="ai-ocr-scan"></div></div>
+            <span class="ai-ocr-spark" style="top:12px;left:22px;"></span>
+            <span class="ai-ocr-spark s2"></span>
+            <span class="ai-ocr-spark s3"></span>
+        </div>
+        <h2>🤖 AI กำลังอ่านเอกสาร</h2>
+        <div class="ai-ocr-status" id="aiOcrStatusText">กำลังส่งไฟล์ไป OCR…</div>
+        <div class="ai-ocr-dots" aria-hidden="true"><span></span><span></span><span></span></div>
+        <div class="ai-ocr-bar" aria-hidden="true"><i></i></div>
+        <div class="ai-ocr-hint">อาจใช้เวลาสักครู่ — อย่าปิดหน้านี้จนกว่าจะเสร็จ</div>
+    </div>
+</div>
+
+{% if ocr_error %}
+<div class="modal fade ai-ocr-error-modal" id="aiOcrErrorModal" tabindex="-1" aria-labelledby="aiOcrErrorTitle" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="aiOcrErrorTitle">AI-OCR ไม่สำเร็จ</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body text-center px-4 py-4">
+                <div class="ai-ocr-error-icon" aria-hidden="true"><i class="bi bi-exclamation-triangle-fill"></i></div>
+                <div class="ai-ocr-error-try mb-2">Try again</div>
+                <p class="text-muted mb-0">{{ ocr_error }}</p>
+            </div>
+            <div class="modal-footer justify-content-center border-0 pt-0 pb-4">
+                <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">ปิด</button>
+                <button type="button" class="btn btn-primary px-4" id="aiOcrTryAgainBtn">Try again</button>
+            </div>
+        </div>
+    </div>
+</div>
+{% endif %}
+<div class="d-flex justify-content-between align-items-start mb-3 flex-wrap gap-2">
+    <div>
+        <h1 class="mb-0">🤖 AI-OCR → Journal Draft</h1>
+        <small class="text-muted">ถ่าย/อัปโหลดใบเสร็จหรือใบกำกับ → ส่ง n8n OCR → สร้างรายการบัญชีแบบร่าง</small>
+    </div>
+    <div class="d-flex gap-2 flex-wrap">
+        {% if nav_can.virtual_journals %}
+        <a href="{% tenant_url 'accounting:virtual_journals' %}" class="btn btn-outline-warning">สมุดรายวันเสมือน</a>
+        {% endif %}
+        <a href="{% tenant_url 'accounting:journals' %}" class="btn btn-outline-secondary">บันทึกรายการ</a>
+    </div>
+</div>
+
+<div class="ai-ocr-hero mb-3">
+    <div class="row g-3 align-items-center">
+        <div class="col-lg-8">
+            <div class="fw-semibold mb-1">วิธีใช้</div>
+            <ol class="mb-0 small ps-3">
+                <li>มือถือ: สแกน QR → ถ่ายใบกำกับ → กด <strong>บันทึกรูปไว้ทำทีหลัง</strong></li>
+                <li>คอมพิวเตอร์: เปิดหน้านี้อีกครั้ง → กด <strong>ทำรายการ</strong> บนรูปที่บันทึก → ส่ง OCR</li>
+                <li>เลือกปลายทาง: ลงสมุดบัญชี (เสมือน) / ใบสำคัญจ่าย / ใบสั่งซื้อ-สั่งจ้าง</li>
+            </ol>
+        </div>
+        <div class="col-lg-4 small text-muted">
+            {% if saved_docs_count %}
+            <div class="alert alert-warning py-2 mb-2 mb-lg-0">
+                มีเอกสารรอทำรายการ <strong>{{ saved_docs_count }}</strong> ไฟล์
+            </div>
+            {% endif %}
+            Webhook:<br>
+            <code class="text-break">{{ webhook_url }}</code>
+        </div>
+    </div>
+</div>
+
+{% if saved_docs %}
+<div class="panel mb-3" id="savedDocsPanel">
+    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+        <h3 class="mb-0">📁 เอกสารที่บันทึกค้างไว้ (รอทำรายการ)</h3>
+        <span class="badge text-bg-warning">{{ saved_docs|length }} ไฟล์</span>
+    </div>
+    <div class="row g-3">
+        {% for doc in saved_docs %}
+        <div class="col-md-6 col-xl-4">
+            <div class="border rounded p-3 h-100 bg-light">
+                {% if doc.is_image %}
+                <a href="{% tenant_url 'accounting:ai_ocr_saved_file' doc.id %}" target="_blank" rel="noopener">
+                    <img src="{% tenant_url 'accounting:ai_ocr_saved_file' doc.id %}"
+                         alt="{{ doc.original_name }}"
+                         class="img-fluid rounded mb-2"
+                         style="max-height:160px;width:100%;object-fit:contain;background:#fff;">
+                </a>
+                {% else %}
+                <div class="mb-2 small"><i class="bi bi-file-earmark-pdf"></i> PDF / ไฟล์</div>
+                {% endif %}
+                <div class="fw-semibold text-truncate" title="{{ doc.original_name }}">{{ doc.original_name }}</div>
+                <div class="small text-muted mb-2">
+                    {{ doc.created_at|date:"d/m/Y H:i" }}
+                    {% if doc.uploaded_by %} · {{ doc.uploaded_by.username }}{% endif %}
+                    {% if doc.note %}<br>{{ doc.note }}{% endif %}
+                </div>
+                <div class="d-flex flex-wrap gap-2">
+                    <form method="post" class="d-inline js-ocr-process-form">
+                        {% csrf_token %}
+                        <input type="hidden" name="process_saved" value="1">
+                        <input type="hidden" name="saved_id" value="{{ doc.id }}">
+                        <input type="hidden" name="accepted_ocr_privacy" value="1">
+                        <button type="submit" class="btn btn-primary btn-sm"
+                                onclick="return confirm('ยืนยันประมวลผลเอกสารนี้ด้วย AI-OCR ตามประกาศความเป็นส่วนตัว?');">ทำรายการ (OCR)</button>
+                    </form>
+                    <a href="{% tenant_url 'accounting:ai_ocr_saved_file' doc.id %}" class="btn btn-outline-secondary btn-sm" target="_blank" rel="noopener">ดูไฟล์</a>
+                    <form method="post" class="d-inline" onsubmit="return confirm('ลบเอกสารนี้?');">
+                        {% csrf_token %}
+                        <input type="hidden" name="delete_saved" value="1">
+                        <input type="hidden" name="saved_id" value="{{ doc.id }}">
+                        <button type="submit" class="btn btn-outline-danger btn-sm">ลบ</button>
+                    </form>
+                </div>
+            </div>
+        </div>
+        {% endfor %}
+    </div>
+</div>
+{% endif %}
+
+<div class="panel mb-3">
+    <form method="post" enctype="multipart/form-data" id="aiOcrForm">
+        {% csrf_token %}
+        <input type="hidden" name="auto_create" id="autoCreateFlag" value="0">
+
+        {% include 'accounting/includes/mobile_handoff_qr.html' with show_always='1' qr_image=qr_image_url mobile_url=mobile_page_url card_id='aiOcrHandoff' img_id='aiOcrQrImg' link_id='aiOcrMobileUrl' title='สแกน QR เพื่อถ่ายเอกสารบนมือถือ' help_text='มือถือ: ถ่ายรูปแล้วกด «บันทึกรูปไว้ทำทีหลัง» · คอมพิวเตอร์: เปิดหน้านี้อีกครั้งแล้วกด «ทำรายการ»' %}
+
+        <div class="mb-3">
+            {% include 'accounting/includes/mobile_file_attach.html' with name='document' multiple='' label='เอกสารใบเสร็จ / ใบกำกับ (ถ่ายจากมือถือหรือเลือกไฟล์)' help_text='รองรับ JPG, PNG, WEBP, PDF · ไม่เกิน 10 MB' input_id='aiOcrDocument' %}
+        </div>
+        <div class="mb-3">
+            <label class="form-label">หมายเหตุ (ถ้ามี)</label>
+            <input type="text" name="note" class="form-control" placeholder="เช่น ค่าใช้จ่ายสำนักงาน / ซื้อวัตถุดิบ">
+        </div>
+        <div class="mb-3 form-check" style="font-size:0.92rem;line-height:1.55;">
+            <input class="form-check-input" type="checkbox" name="accepted_ocr_privacy" value="1" id="ocrConsent" required>
+            <label class="form-check-label" for="ocrConsent">
+                ยินยอมให้ระบบประมวลผลเอกสารที่อัปโหลดด้วย AI-OCR ตาม
+                <a href="{% url 'privacy_notice' %}" target="_blank" rel="noopener">ประกาศความเป็นส่วนตัว</a>
+                (อาจส่งไฟล์ไปยังผู้ให้บริการประมวลผลภายนอก)
+            </label>
+        </div>
+        <div class="d-flex flex-wrap gap-2">
+            <button type="submit" name="save_for_later" value="1" class="btn btn-success" id="aiOcrSaveBtn">
+                บันทึกรูปไว้ทำทีหลัง
+            </button>
+            <button type="submit" class="btn btn-primary" id="aiOcrSubmitBtn">
+                ส่งไป OCR เลย
+            </button>
+        </div>
+        <div class="form-text mt-2">แนะนำบนมือถือ: ใช้ปุ่มเขียวเพื่อเซฟรูป แล้วมาทำ OCR บนคอมพิวเตอร์</div>
+    </form>
+</div>
+
+{% if processed_docs %}
+<details class="panel mb-3 p-3">
+    <summary class="fw-semibold">เอกสารที่ทำรายการแล้ว (ล่าสุด {{ processed_docs|length }})</summary>
+    <ul class="mb-0 mt-2 small">
+        {% for doc in processed_docs %}
+        <li class="mb-1">
+            <a href="{% tenant_url 'accounting:ai_ocr_saved_file' doc.id %}" target="_blank" rel="noopener">{{ doc.original_name }}</a>
+            · {{ doc.processed_at|date:"d/m/Y H:i" }}
+            <form method="post" class="d-inline" onsubmit="return confirm('ลบเอกสารนี้?');">
+                {% csrf_token %}
+                <input type="hidden" name="delete_saved" value="1">
+                <input type="hidden" name="saved_id" value="{{ doc.id }}">
+                <button type="submit" class="btn btn-link btn-sm text-danger p-0 align-baseline">ลบ</button>
+            </form>
+        </li>
+        {% endfor %}
+    </ul>
+</details>
+{% endif %}
+
+{% if has_pending_draft or ocr_result or ocr_raw %}
+<div class="panel mb-3">
+    <h3 class="mb-3">ผลจาก n8n</h3>
+    {% if has_pending_draft or ocr_action %}
+    <div class="alert alert-success">
+        ได้ข้อมูลจาก OCR แล้ว — ตรวจ Debit/Credit ด้านล่าง เลือกปลายทาง แล้วกดดำเนินการต่อ
+    </div>
+
+    {% if draft_meta %}
+    <div class="row g-2 small text-muted mb-2">
+        {% if draft_meta.vendor_name %}<div class="col-12"><strong>ผู้ขาย:</strong> {{ draft_meta.vendor_name }}</div>{% endif %}
+        {% if draft_meta.description %}<div class="col-12"><strong>รายละเอียด:</strong> {{ draft_meta.description }}</div>{% endif %}
+        {% if draft_meta.date %}<div class="col-sm-4"><strong>วันที่:</strong> {{ draft_meta.date }}</div>{% endif %}
+        {% if draft_meta.invoice_number %}<div class="col-sm-4"><strong>เลขที่ใบกำกับ:</strong> {{ draft_meta.invoice_number }}</div>{% endif %}
+        {% if draft_meta.vendor_tax_id %}<div class="col-sm-4"><strong>เลขผู้เสียภาษี:</strong> {{ draft_meta.vendor_tax_id }}</div>{% endif %}
+    </div>
+    {% endif %}
+
+    <form method="post" enctype="multipart/form-data" class="mb-3" id="aiOcrConfirmForm">
+        {% csrf_token %}
+        <input type="hidden" name="confirm_draft" value="1">
+
+        <div class="mb-3">
+            <div class="fw-semibold mb-2">เลือกปลายทาง</div>
+            <div class="list-group">
+                <label class="list-group-item list-group-item-action">
+                    <div class="form-check">
+                        <input class="form-check-input" type="radio" name="destination" id="destJournal" value="journal" {% if preferred_destination != 'payment_voucher' and preferred_destination != 'purchase_order' %}checked{% endif %}>
+                        <label class="form-check-label w-100" for="destJournal">
+                            <strong>1. ลงสมุดบัญชี</strong>
+                            <div class="small text-muted">สร้าง Journal Draft ในสมุดรายวันเสมือน — แก้บัญชี / รายละเอียด / จำนวนเงินได้ก่อนบันทึก</div>
+                        </label>
+                    </div>
+                </label>
+                <label class="list-group-item list-group-item-action">
+                    <div class="form-check">
+                        <input class="form-check-input" type="radio" name="destination" id="destPv" value="payment_voucher" {% if preferred_destination == 'payment_voucher' %}checked{% endif %}>
+                        <label class="form-check-label w-100" for="destPv">
+                            <strong>2. สร้างใบสำคัญจ่าย</strong>
+                            <div class="small text-muted">เปิดฟอร์มใบสำคัญจ่ายค่าใช้จ่าย พร้อมเติมข้อมูลจาก OCR แล้วบันทึกตามปกติ</div>
+                        </label>
+                    </div>
+                </label>
+                <label class="list-group-item list-group-item-action">
+                    <div class="form-check">
+                        <input class="form-check-input" type="radio" name="destination" id="destPo" value="purchase_order" {% if preferred_destination == 'purchase_order' %}checked{% endif %}>
+                        <label class="form-check-label w-100" for="destPo">
+                            <strong>3. สร้างใบสั่งซื้อ / สั่งจ้าง</strong>
+                            <div class="small text-muted">เปิดฟอร์มใบสั่งซื้อ พร้อมบรรทัดรายการจาก OCR แล้วบันทึกตามปกติ</div>
+                        </label>
+                    </div>
+                </label>
+            </div>
+        </div>
+
+        {% if draft_preview %}
+        <div class="mb-3" id="aiOcrJournalLines">
+            <div class="fw-semibold mb-2">รายการลงสมุดบัญชี (Debit / Credit)</div>
+            {% if draft_meta %}
+            <div class="mb-2">
+                <label class="form-label small mb-1">รายละเอียดเอกสาร (หัวรายการ)</label>
+                <input type="text" name="header_description" class="form-control form-control-sm js-ocr-edit"
+                       value="{{ draft_meta.description }}">
+            </div>
+            {% endif %}
+            <div class="table-responsive mb-2">
+                <table class="table table-bordered table-sm align-middle mb-0" id="aiOcrLinesTable">
+                    <thead class="table-light">
+                        <tr>
+                            <th style="min-width:220px;">รหัสบัญชี</th>
+                            <th style="min-width:200px;">รายละเอียด</th>
+                            <th class="text-end" style="width:140px;">เดบิต (Debit)</th>
+                            <th class="text-end" style="width:140px;">เครดิต (Credit)</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for row in draft_preview.rows %}
+                        <tr {% if not row.matched %}class="table-warning"{% endif %}>
+                            <td>
+                                <select name="line_account" class="form-select form-select-sm js-ocr-account js-ocr-edit" required>
+                                    <option value="">— เลือกบัญชี —</option>
+                                    {% for a in journal_accounts %}
+                                    <option value="{{ a.code }}" {% if row.code == a.code %}selected{% endif %}>
+                                        {{ a.code }} — {{ a.name }}
+                                    </option>
+                                    {% endfor %}
+                                    {% if row.code and not row.matched %}
+                                    <option value="{{ row.code }}" selected>{{ row.code }} — {{ row.name }} (ยังไม่อยู่ในผัง)</option>
+                                    {% endif %}
+                                </select>
+                            </td>
+                            <td>
+                                <input type="text" name="line_description" class="form-control form-control-sm js-ocr-edit"
+                                       value="{{ row.description }}">
+                            </td>
+                            <td>
+                                <input type="number" step="0.01" min="0" name="line_debit"
+                                       class="form-control form-control-sm text-end js-ocr-amt js-ocr-debit js-ocr-edit"
+                                       value="{{ row.debit|floatformat:2 }}">
+                            </td>
+                            <td>
+                                <input type="number" step="0.01" min="0" name="line_credit"
+                                       class="form-control form-control-sm text-end js-ocr-amt js-ocr-credit js-ocr-edit"
+                                       value="{{ row.credit|floatformat:2 }}">
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                    <tfoot>
+                        <tr class="fw-bold" id="aiOcrTotalsRow">
+                            <td colspan="2" class="text-end">รวม</td>
+                            <td class="text-end" id="aiOcrTotalDebit">{{ draft_preview.total_debit|floatformat:2 }}</td>
+                            <td class="text-end" id="aiOcrTotalCredit">{{ draft_preview.total_credit|floatformat:2 }}</td>
+                        </tr>
+                    </tfoot>
+                </table>
+            </div>
+            <div id="aiOcrBalanceHint" class="form-text">
+                แก้รายละเอียดและจำนวนเงินได้ก่อนกดดำเนินการต่อ (ใช้เมื่อเลือกปลายทางข้อ 1)
+            </div>
+            <div id="aiOcrBalanceWarn" class="alert alert-warning py-2 small mb-0 d-none">
+                เดบิตและเครดิตยังไม่สมดุล — ปรับจำนวนเงินให้เท่ากันก่อนลงสมุดบัญชี
+            </div>
+        </div>
+        {% endif %}
+
+        <div class="mb-2" id="aiOcrAttachWrap">
+            <label class="form-label">แนบไฟล์ต้นฉบับอีกครั้ง (สำหรับลงสมุดบัญชี)</label>
+            <input type="file" name="document" class="form-control" accept="image/*,.pdf,application/pdf">
+        </div>
+        <div class="d-flex flex-wrap gap-2">
+            <button type="submit" class="btn btn-success" id="aiOcrConfirmBtn">ดำเนินการต่อ</button>
+            <button type="submit" class="btn btn-outline-secondary" name="discard_draft" value="1" formnovalidate>ล้างผล OCR</button>
+        </div>
+    </form>
+
+    <details class="mb-2">
+        <summary class="small text-muted">ดู JSON ดิบจาก OCR</summary>
+        {% if ocr_action_json %}<pre class="ocr-json mt-2">{{ ocr_action_json }}</pre>{% endif %}
+    </details>
+    {% endif %}
+    {% if ocr_result %}
+    <details class="mt-2">
+        <summary class="small text-muted">JSON ตอบกลับทั้งหมด</summary>
+        <pre class="ocr-json mt-2">{{ ocr_result }}</pre>
+    </details>
+    {% elif ocr_raw %}
+    <details class="mt-2">
+        <summary class="small text-muted">ข้อความตอบกลับ</summary>
+        <pre class="ocr-json mt-2">{{ ocr_raw }}</pre>
+    </details>
+    {% endif %}
+</div>
+{% endif %}
+
+<script src="{% static 'accounting/js/mobile_file_attach.js' %}"></script>
+<script>
+(function () {
+    const OCR_STATUS_LINES = [
+        'กำลังส่งไฟล์ไป OCR…',
+        'กำลังสแกนใบเสร็จ / ใบกำกับ…',
+        'กำลังอ่านผู้ขาย ยอดเงิน และ VAT…',
+        'กำลังร่างรายการเดบิต–เครดิต…',
+        'เกือบเสร็จแล้ว — กำลังจัดสมดุลบัญชี…',
+    ];
+    const overlay = document.getElementById('aiOcrOverlay');
+    const statusEl = document.getElementById('aiOcrStatusText');
+    let statusTimer = null;
+    let sending = false;
+
+    function showOcrSpinner(startMessage) {
+        if (!overlay) return;
+        overlay.classList.add('show');
+        overlay.setAttribute('aria-hidden', 'false');
+        document.body.style.overflow = 'hidden';
+        let i = 0;
+        if (statusEl) statusEl.textContent = startMessage || OCR_STATUS_LINES[0];
+        clearInterval(statusTimer);
+        statusTimer = setInterval(function () {
+            i = (i + 1) % OCR_STATUS_LINES.length;
+            if (statusEl) statusEl.textContent = OCR_STATUS_LINES[i];
+        }, 2200);
+    }
+
+    const errorModalEl = document.getElementById('aiOcrErrorModal');
+    if (errorModalEl && window.bootstrap) {
+        const errorModal = new bootstrap.Modal(errorModalEl);
+        errorModal.show();
+        document.getElementById('aiOcrTryAgainBtn')?.addEventListener('click', function () {
+            errorModal.hide();
+            const formEl = document.getElementById('aiOcrForm');
+            formEl?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            const fileInput = document.getElementById('aiOcrDocument');
+            if (fileInput) {
+                setTimeout(function () { fileInput.click(); }, 250);
+            }
+        });
+    }
+
+    const params = new URLSearchParams(location.search);
+    if (params.get('open') === 'upload') {
+        const cam = document.querySelector('#aiOcrForm .js-attach-camera');
+        if (cam) setTimeout(function () { cam.focus(); }, 300);
+        const saveBtn = document.getElementById('aiOcrSaveBtn');
+        if (saveBtn) saveBtn.classList.add('btn-lg');
+    }
+    const form = document.getElementById('aiOcrForm');
+    const ocrBtn = document.getElementById('aiOcrSubmitBtn');
+    const saveBtn = document.getElementById('aiOcrSaveBtn');
+    let submitter = null;
+    form?.querySelectorAll('button[type="submit"]').forEach(function (b) {
+        b.addEventListener('click', function () { submitter = b; });
+    });
+    form?.addEventListener('submit', function (event) {
+        if (sending) {
+            event.preventDefault();
+            return;
+        }
+        sending = true;
+        const isSave = submitter && submitter.name === 'save_for_later';
+        if (isSave && saveBtn) {
+            saveBtn.textContent = 'กำลังบันทึก…';
+            if (typeof showAppLoading === 'function') {
+                showAppLoading('กำลังบันทึกรูปไว้ทำทีหลัง…');
+            }
+        } else {
+            if (ocrBtn) ocrBtn.textContent = 'กำลังส่ง OCR…';
+            showOcrSpinner();
+        }
+        setTimeout(function () {
+            form.querySelectorAll('button[type="submit"]').forEach(function (b) {
+                b.disabled = true;
+            });
+        }, 0);
+    });
+    document.querySelectorAll('.js-ocr-process-form').forEach(function (savedForm) {
+        savedForm.addEventListener('submit', function (event) {
+            if (sending) {
+                event.preventDefault();
+                return;
+            }
+            sending = true;
+            savedForm.querySelectorAll('button[type="submit"]').forEach(function (b) {
+                b.disabled = true;
+            });
+            showOcrSpinner('กำลังเปิดเอกสารที่บันทึกไว้…');
+        });
+    });
+
+    function money(n) {
+        return (Math.round((Number(n) || 0) * 100) / 100);
+    }
+    function fmtMoney(n) {
+        return money(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    }
+    function recalcOcrTotals() {
+        let dr = 0;
+        let cr = 0;
+        document.querySelectorAll('.js-ocr-debit').forEach(function (el) { dr += money(el.value); });
+        document.querySelectorAll('.js-ocr-credit').forEach(function (el) { cr += money(el.value); });
+        const drEl = document.getElementById('aiOcrTotalDebit');
+        const crEl = document.getElementById('aiOcrTotalCredit');
+        const row = document.getElementById('aiOcrTotalsRow');
+        const warn = document.getElementById('aiOcrBalanceWarn');
+        const hint = document.getElementById('aiOcrBalanceHint');
+        if (drEl) drEl.textContent = fmtMoney(dr);
+        if (crEl) crEl.textContent = fmtMoney(cr);
+        const balanced = Math.abs(dr - cr) < 0.005 && dr > 0;
+        if (row) {
+            row.classList.toggle('table-success', balanced);
+            row.classList.toggle('table-danger', !balanced);
+        }
+        if (warn) warn.classList.toggle('d-none', balanced);
+        if (hint) hint.classList.toggle('d-none', !balanced);
+        return balanced;
+    }
+
+    function syncDestinationUI() {
+        const selected = document.querySelector('input[name="destination"]:checked');
+        const attachWrap = document.getElementById('aiOcrAttachWrap');
+        const linesWrap = document.getElementById('aiOcrJournalLines');
+        const confirmBtn = document.getElementById('aiOcrConfirmBtn');
+        if (!selected || !confirmBtn) return;
+        const isJournal = selected.value === 'journal';
+        if (attachWrap) {
+            attachWrap.classList.toggle('d-none', !isJournal);
+        }
+        if (linesWrap) {
+            linesWrap.classList.toggle('opacity-50', !isJournal);
+        }
+        document.querySelectorAll('.js-ocr-account').forEach(function (sel) {
+            sel.required = isJournal;
+            sel.disabled = !isJournal;
+        });
+        document.querySelectorAll('.js-ocr-edit').forEach(function (el) {
+            if (el.classList.contains('js-ocr-account')) return;
+            el.disabled = !isJournal;
+        });
+        const balanced = recalcOcrTotals();
+        if (isJournal) {
+            confirmBtn.textContent = 'ลงสมุดบัญชี (เสมือน)';
+            confirmBtn.disabled = !balanced;
+        } else if (selected.value === 'payment_voucher') {
+            confirmBtn.textContent = 'ไปสร้างใบสำคัญจ่าย';
+            confirmBtn.disabled = false;
+        } else {
+            confirmBtn.textContent = 'ไปสร้างใบสั่งซื้อ/สั่งจ้าง';
+            confirmBtn.disabled = false;
+        }
+    }
+    document.querySelectorAll('input[name="destination"]').forEach(function (el) {
+        el.addEventListener('change', syncDestinationUI);
+    });
+    document.querySelectorAll('.js-ocr-amt').forEach(function (el) {
+        el.addEventListener('input', syncDestinationUI);
+        el.addEventListener('change', syncDestinationUI);
+    });
+    // Keep only one side filled when typing (optional UX)
+    document.querySelectorAll('#aiOcrLinesTable tbody tr').forEach(function (tr) {
+        const debit = tr.querySelector('.js-ocr-debit');
+        const credit = tr.querySelector('.js-ocr-credit');
+        if (!debit || !credit) return;
+        debit.addEventListener('input', function () {
+            if (money(debit.value) > 0) credit.value = '0.00';
+            syncDestinationUI();
+        });
+        credit.addEventListener('input', function () {
+            if (money(credit.value) > 0) debit.value = '0.00';
+            syncDestinationUI();
+        });
+    });
+    syncDestinationUI();
+})();
+</script>
+{% endblock %}

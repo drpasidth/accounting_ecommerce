@@ -1,10 +1,13 @@
-from datetime import date, timedelta
+from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from pathlib import Path
+import uuid
 
 from django.conf import settings
 from django.db import models
 from django.db.models import Sum
+
+from .secret_crypto import EncryptedCharField
 
 
 VAT_RATE = Decimal('0.07')
@@ -17,7 +20,11 @@ ACCOUNT_TYPES = [
     ('expense', 'ค่าใช้จ่าย'),
 ]
 NORMAL_SIDES = [('debit', 'เดบิต'), ('credit', 'เครดิต')]
-STATUS_CHOICES = [('issued', 'Issued'), ('paid', 'Paid')]
+STATUS_CHOICES = [
+    ('issued', 'Issued'),
+    ('paid', 'Paid'),
+    ('voided', 'ยกเลิก'),
+]
 PAYMENT_METHODS = [('โอนเงิน', 'โอนเงิน'), ('เงินสด', 'เงินสด'), ('เช็ค', 'เช็ค'), ('บัตรเครดิต', 'บัตรเครดิต'), ('มัดจำ', 'มัดจำ')]
 MOVE_TYPES = [('in', 'รับเข้า'), ('out', 'จ่ายออก'), ('adjust', 'ปรับปรุง'), ('transfer', 'ย้ายคลัง')]
 WITHHOLDING_FORM_TYPES = [
@@ -54,10 +61,20 @@ WEB_THEME_PRESETS = [
 AI_ADVISOR_ICON_CHOICES = [
     ('ai', 'AI Symbol'),
     ('robot', 'Robot'),
+    ('cpu', 'AI Chip'),
+    ('stars', 'Stars'),
+    ('lightning', 'Lightning AI'),
+    ('magic', 'Smart Assist'),
+    ('nodes', 'Neural Network'),
+    ('chat', 'Chat Assistant'),
+    ('calculator', 'Calculator'),
+    ('gem', 'Premium Advisor'),
+    ('scan', 'Document Scan'),
+    ('shield', 'Trusted Advisor'),
+    ('graph', 'Analytics AI'),
+    # legacy values kept for existing tenants
     ('sparkles', 'Sparkles'),
     ('brain', 'Brain'),
-    ('chat', 'Chat'),
-    ('calculator', 'Calculator'),
 ]
 FIXED_ASSET_CATEGORIES = [
     ('building', 'อาคารถาวร (อัตราสูงสุด 5% ต่อปี)'),
@@ -139,6 +156,27 @@ class AppSetting(models.Model):
         verbose_name='อีเมลแจ้งเตือนเมื่อมีผู้สมัครแพ็กเกจ',
         help_text='ส่งอีเมลถึงที่อยู่นี้เมื่อมีผู้สมัครใหม่ (นอกเหนือจากอีเมล Superuser)',
     )
+    smtp_host = models.CharField(
+        max_length=255, blank=True, default='smtp.gmail.com',
+        verbose_name='SMTP Host (ระบบ)',
+        help_text='ใช้ส่งอีเมลแจ้งแอดมินเมื่อมีผู้สมัคร / ติดต่อเรา',
+    )
+    smtp_port = models.PositiveIntegerField(default=587, verbose_name='SMTP Port (ระบบ)')
+    smtp_use_tls = models.BooleanField(default=True, verbose_name='ใช้ TLS')
+    smtp_use_ssl = models.BooleanField(default=False, verbose_name='ใช้ SSL')
+    smtp_username = models.CharField(
+        max_length=255, blank=True, default='',
+        verbose_name='SMTP Username / Email (ระบบ)',
+    )
+    smtp_password = EncryptedCharField(
+        max_length=512, blank=True, default='',
+        verbose_name='SMTP App Password (ระบบ)',
+    )
+    smtp_from_email = models.EmailField(
+        blank=True, default='',
+        verbose_name='From Email (ระบบ)',
+        help_text='ถ้าว่าง จะใช้ SMTP Username',
+    )
     billing_company_name = models.CharField(
         max_length=255, blank=True, default='', verbose_name='ชื่อบริษัท (ใบแจ้งชำระ)',
     )
@@ -154,6 +192,49 @@ class AppSetting(models.Model):
     promptpay_account_name = models.CharField(
         max_length=255, blank=True, default='', verbose_name='ชื่อบัญชี PromptPay',
     )
+    PACKAGE_PAYMENT_QR_PROMPTPAY = 'promptpay'
+    PACKAGE_PAYMENT_QR_BANK = 'bank_transfer'
+    PACKAGE_PAYMENT_QR_MODE_CHOICES = [
+        (PACKAGE_PAYMENT_QR_PROMPTPAY, 'PromptPay (สแกน QR)'),
+        (PACKAGE_PAYMENT_QR_BANK, 'โอนเข้าบัญชีธนาคาร'),
+    ]
+    package_payment_qr_mode = models.CharField(
+        max_length=20,
+        choices=PACKAGE_PAYMENT_QR_MODE_CHOICES,
+        default=PACKAGE_PAYMENT_QR_PROMPTPAY,
+        verbose_name='รูปแบบ QR ชำระค่าแพ็กเกจ',
+        help_text='PromptPay และโอนเข้าบัญชีธนาคาร ใช้ QR PromptPay จากเบอร์โทรที่ตั้งค่า',
+    )
+    billing_bank_name = models.CharField(
+        max_length=100, blank=True, default='', verbose_name='ธนาคาร (รับชำระแพ็กเกจ)',
+    )
+    billing_bank_branch = models.CharField(
+        max_length=100, blank=True, default='', verbose_name='สาขาธนาคาร',
+    )
+    billing_bank_account_no = models.CharField(
+        max_length=30, blank=True, default='', verbose_name='เลขที่บัญชีธนาคาร',
+    )
+    billing_bank_account_name = models.CharField(
+        max_length=255, blank=True, default='', verbose_name='ชื่อบัญชีธนาคาร',
+    )
+    billing_tenant = models.ForeignKey(
+        'Tenant',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='platform_billing_settings',
+        verbose_name='Tenant ออกใบกำกับแพ็กเกจ',
+        help_text='Tenant ของบริษัทผู้ให้บริการ — ใช้บันทึกลูกค้าและออกใบกำกับภาษีจากการชำระแพ็กเกจ',
+    )
+    package_quotation_tenant = models.ForeignKey(
+        'Tenant',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='platform_quotation_settings',
+        verbose_name='Tenant รับใบเสนอราคา (ขอจากแพ็กเกจ)',
+        help_text='ใบเสนอราคาจากหน้าต่ออายุ/ชำระแพ็กเกจจะถูกบันทึกใน Tenant นี้ — ว่าง = ใช้ Tenant ออกใบกำกับ',
+    )
     contact_phone = models.CharField(max_length=50, blank=True, default='', verbose_name='เบอร์โทรติดต่อ')
     contact_email = models.EmailField(
         blank=True, default='',
@@ -162,6 +243,11 @@ class AppSetting(models.Model):
     )
     contact_website = models.URLField(max_length=255, blank=True, default='', verbose_name='เว็บไซต์')
     contact_line = models.CharField(max_length=100, blank=True, default='', verbose_name='LINE ID')
+    contact_facebook = models.URLField(
+        max_length=255, blank=True, default='',
+        verbose_name='Facebook Page URL',
+        help_text='ลิงก์เพจ Facebook สำหรับแสดงบนหน้า Home',
+    )
     contact_hours = models.CharField(
         max_length=255, blank=True, default='',
         verbose_name='เวลาทำการ',
@@ -175,7 +261,119 @@ class AppSetting(models.Model):
             'เป็นซอฟต์แวร์เลขที่ ก-0001 และเป็นซอฟต์แวร์ตามมาตรฐานซอฟต์แวร์เพื่อภาษีสรรพากรของกรมสรรพากร ชนิด ก.'
         ),
         verbose_name='ข้อความรับรองซอฟต์แวร์ (กรมสรรพากร)',
-        help_text='แสดงที่ท้ายหน้า Home — ว่าง = ไม่แสดง',
+        help_text='แสดงที่หน้าแรกและแถบด้านบนของระบบเมื่อเปิด Show',
+    )
+    show_rd_software_notice = models.BooleanField(
+        default=True,
+        verbose_name='แสดงเลขประจำตัวซอฟต์แวร์เฮ้าส์',
+        help_text='Show = แสดงข้อความรับรองบนหน้าจอ, No Show = ไม่แสดง',
+    )
+    privacy_document = models.FileField(
+        upload_to='legal/privacy/',
+        blank=True,
+        null=True,
+        verbose_name='ไฟล์ประกาศความเป็นส่วนตัว',
+        help_text='PDF / Word / ข้อความ — ผู้ใช้ดาวน์โหลดได้จากหน้า Privacy',
+    )
+    privacy_document_version = models.CharField(
+        max_length=20, blank=True, default='',
+        verbose_name='เวอร์ชันประกาศความเป็นส่วนตัว (ไฟล์)',
+        help_text='ว่าง = ใช้เวอร์ชันเริ่มต้นของระบบ',
+    )
+    terms_document = models.FileField(
+        upload_to='legal/terms/',
+        blank=True,
+        null=True,
+        verbose_name='ไฟล์เงื่อนไขการใช้บริการ',
+        help_text='PDF / Word / ข้อความ — ผู้ใช้ดาวน์โหลดได้จากหน้า Terms',
+    )
+    terms_document_version = models.CharField(
+        max_length=20, blank=True, default='',
+        verbose_name='เวอร์ชันเงื่อนไขการใช้บริการ (ไฟล์)',
+        help_text='ว่าง = ใช้เวอร์ชันเริ่มต้นของระบบ',
+    )
+    # --- Security anomaly alerts (PDPA incident response) ---
+    security_alert_emails = models.TextField(
+        blank=True, default='',
+        verbose_name='อีเมล Incident Response / DPO',
+        help_text='คั่นด้วยจุลภาคหรือขึ้นบรรทัดใหม่ — แจ้งทันทีเมื่อตรวจพบความผิดปกติ',
+    )
+    security_telegram_bot_token = EncryptedCharField(
+        max_length=512, blank=True, default='',
+        verbose_name='Telegram Bot Token',
+        help_text='จาก @BotFather เช่น 123456:ABC...',
+    )
+    security_telegram_chat_id = models.CharField(
+        max_length=64, blank=True, default='',
+        verbose_name='Telegram Chat ID',
+        help_text='Chat ID ของกลุ่มหรือผู้รับ (เช่น -100xxxx หรือ user id)',
+    )
+    security_slack_webhook_url = models.URLField(
+        max_length=500, blank=True, default='',
+        verbose_name='Slack Incoming Webhook URL',
+    )
+    security_webhook_url = models.URLField(
+        max_length=500, blank=True, default='',
+        verbose_name='Generic Webhook URL',
+        help_text='POST JSON เมื่อมีเหตุ — สำหรับ SOAR / custom IR',
+    )
+    security_pii_export_threshold = models.PositiveIntegerField(
+        default=1000,
+        verbose_name='เกณฑ์ export PII (จำนวนรายการ)',
+        help_text='เกินจำนวนนี้ภายในหน้าต่างเวลา → alert ทันที',
+    )
+    security_pii_export_window_minutes = models.PositiveIntegerField(
+        default=5,
+        verbose_name='หน้าต่างเวลา export PII (นาที)',
+    )
+    security_unusual_login_enabled = models.BooleanField(
+        default=True, verbose_name='แจ้งเตือน login จาก IP ใหม่',
+    )
+    security_privilege_alert_enabled = models.BooleanField(
+        default=True, verbose_name='แจ้งเตือนเมื่อยกระดับสิทธิ์',
+    )
+    trial_promo_enabled = models.BooleanField(
+        default=False,
+        verbose_name='เปิดใช้รหัสโปรโมชันทดลองใช้ฟรี',
+        help_text='เมื่อเปิด ผู้สมัครกรอกรหัสที่ตรงจะได้ระยะทดลองตามจำนวนเดือนที่กำหนด',
+    )
+    trial_promo_code = models.CharField(
+        max_length=50,
+        blank=True,
+        default='',
+        verbose_name='รหัสโปรโมชัน',
+        help_text='ไม่สนใจตัวพิมพ์เล็ก-ใหญ่ · ว่าง = ยังไม่พร้อมใช้งานแม้เปิดสวิตช์',
+    )
+    trial_promo_months = models.PositiveIntegerField(
+        default=6,
+        verbose_name='จำนวนเดือนทดลอง (เมื่อใช้รหัส)',
+        help_text='1 เดือน ≈ 30 วัน · ค่าเริ่มต้น 6 เดือน',
+    )
+    ai_ocr_webhook_url = models.URLField(
+        max_length=500,
+        blank=True,
+        default='',
+        verbose_name='AI-OCR Webhook URL',
+        help_text='n8n webhook สำหรับอ่านใบเสร็จ/ใบกำกับ → แนะนำการลงบัญชี (HTTPS เท่านั้น)',
+    )
+    ai_chat_webhook_url = models.URLField(
+        max_length=500,
+        blank=True,
+        default='',
+        verbose_name='AI Chat Webhook URL',
+        help_text='n8n webhook สำหรับ AI Accounting Advisor (HTTPS) — แยกจาก AI-OCR',
+    )
+    ai_chat_coa_ingest_webhook_url = models.URLField(
+        max_length=500,
+        blank=True,
+        default='',
+        verbose_name='AI Chat CoA Ingest Webhook URL',
+        help_text='n8n webhook อัปโหลดผังบัญชีเข้า Qdrant (HTTPS) — แยกจาก AI Chat',
+    )
+    ai_chat_timeout_seconds = models.PositiveIntegerField(
+        default=120,
+        verbose_name='AI Chat timeout (วินาที)',
+        help_text='เวลารอ n8n ตอบกลับ (30–300 วินาที)',
     )
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -197,6 +395,19 @@ class AppSetting(models.Model):
             },
         )
         return obj
+
+    def has_smtp_password_stored(self) -> bool:
+        """True if DB has a password blob (even when decrypt fails in this process)."""
+        if not self.pk:
+            return False
+        from django.db import connection
+        with connection.cursor() as cursor:
+            cursor.execute(
+                'SELECT smtp_password FROM accounting_appsetting WHERE id = %s',
+                [self.pk],
+            )
+            row = cursor.fetchone()
+        return bool(row and (row[0] or '').strip())
 
     def branding(self, lang='th'):
         if lang == 'en':
@@ -251,6 +462,41 @@ class AIChatSetting(models.Model):
         return self.name
 
 
+class AIChatQAEntry(models.Model):
+    tenant = models.ForeignKey(
+        'Tenant',
+        on_delete=models.CASCADE,
+        related_name='ai_chat_qa_entries',
+        null=True,
+        blank=True,
+        verbose_name='Tenant',
+    )
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='ai_chat_qa_entries',
+        verbose_name='ผู้บันทึก',
+    )
+    title = models.CharField(max_length=200, verbose_name='หัวข้อ')
+    question = models.TextField(verbose_name='คำถาม')
+    answer = models.TextField(verbose_name='คำตอบ')
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['-created_at']
+        verbose_name = 'AI Chat Q&A Library'
+        verbose_name_plural = 'AI Chat Q&A Library'
+        indexes = [
+            models.Index(fields=['tenant', '-created_at']),
+        ]
+
+    def __str__(self):
+        return self.title or self.question[:80]
+
+
 class Journal(models.Model):
     tenant = models.ForeignKey('Tenant', on_delete=models.CASCADE, related_name='journals', verbose_name='Tenant', null=True, blank=True)
     fiscal_year = models.ForeignKey(
@@ -263,6 +509,22 @@ class Journal(models.Model):
     description = models.CharField(max_length=255)
     ref_type = models.CharField(max_length=50, default='manual')
     ref_id = models.CharField(max_length=50, blank=True)
+    # False = สมุดรายวันเสมือน (ยังไม่กระทบยอดบัญชี); True = ลงสมุดรายวันจริงแล้ว
+    is_posted = models.BooleanField(default=True, db_index=True, verbose_name='ลงสมุดจริงแล้ว')
+    posted_at = models.DateTimeField(null=True, blank=True, verbose_name='เวลา Post')
+    posted_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
+        related_name='posted_journals', verbose_name='ผู้ Post',
+    )
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
+        related_name='created_journals', verbose_name='ผู้สร้าง',
+    )
+    fx_note = models.CharField(
+        max_length=255, blank=True, default='',
+        verbose_name='หมายเหตุอัตราแลกเปลี่ยน',
+        help_text='เช่น USD 1,000.00 @ 35.500000 = base 35,500.00',
+    )
 
     class Meta:
         ordering = ['-id']
@@ -281,12 +543,35 @@ class JournalLine(models.Model):
     )
 
 
+def _coerce_date_for_upload(value):
+    """FileField upload_to must use a real date; POST/create often leaves strings on the instance."""
+    if value is None or value == '':
+        return date.today()
+    if isinstance(value, datetime):
+        return value.date()
+    if isinstance(value, date):
+        return value
+    raw = str(value).strip()
+    if not raw:
+        return date.today()
+    try:
+        return date.fromisoformat(raw[:10])
+    except ValueError:
+        pass
+    for fmt in ('%d/%m/%Y', '%d-%m-%Y', '%Y/%m/%d', '%d/%m/%y'):
+        try:
+            return datetime.strptime(raw[:10], fmt).date()
+        except ValueError:
+            continue
+    return date.today()
+
+
 def journal_attachment_upload_to(instance, filename):
     from django.utils.text import get_valid_filename
     tenant_slug = 'default'
     if instance.journal and instance.journal.tenant:
         tenant_slug = instance.journal.tenant.slug
-    jdate = instance.journal.jdate if instance.journal else date.today()
+    jdate = _coerce_date_for_upload(instance.journal.jdate if instance.journal else None)
     safe_name = get_valid_filename(Path(filename).name)
     return f'journals/{tenant_slug}/{jdate:%Y/%m}/{safe_name}'
 
@@ -322,6 +607,12 @@ class JournalAttachment(models.Model):
 
 
 class Customer(models.Model):
+    BANK_ACCOUNT_TYPE_CHOICES = [
+        ('', '—'),
+        ('saving', 'Saving'),
+        ('current', 'Current'),
+    ]
+
     tenant = models.ForeignKey('Tenant', on_delete=models.CASCADE, related_name='customers', verbose_name='Tenant', null=True, blank=True)
     code = models.CharField(max_length=20)
     name = models.CharField(max_length=255)
@@ -332,8 +623,29 @@ class Customer(models.Model):
         help_text='สำนักงานใหญ่ = 00000',
     )
     address = models.TextField(blank=True)
+    contact_name = models.CharField(
+        max_length=255, blank=True, default='',
+        verbose_name='ชื่อผู้ติดต่อ',
+    )
     phone = models.CharField(max_length=50, blank=True)
+    email = models.EmailField(max_length=255, blank=True, default='', verbose_name='Email')
+    line_id = models.CharField(max_length=100, blank=True, default='', verbose_name='Line ID')
+    bank_name = models.CharField(max_length=100, blank=True, default='', verbose_name='Bank')
+    bank_account_name = models.CharField(max_length=255, blank=True, default='', verbose_name='Account Name')
+    bank_account_number = models.CharField(max_length=50, blank=True, default='', verbose_name='Account Number')
+    bank_account_type = models.CharField(
+        max_length=20, blank=True, default='',
+        choices=BANK_ACCOUNT_TYPE_CHOICES,
+        verbose_name='Account Type',
+    )
     credit_days = models.PositiveIntegerField(default=30)
+    pdpa_erased_at = models.DateTimeField(
+        null=True, blank=True, verbose_name='ลบ/ปกปิดตาม PDPA เมื่อ',
+    )
+    pdpa_retained_for_tax = models.BooleanField(
+        default=False,
+        verbose_name='คงข้อมูลระบุตัวตนเพื่อเอกสารภาษี',
+    )
 
     class Meta:
         ordering = ['name']
@@ -341,6 +653,12 @@ class Customer(models.Model):
 
 
 class Supplier(models.Model):
+    BANK_ACCOUNT_TYPE_CHOICES = [
+        ('', '—'),
+        ('saving', 'Saving'),
+        ('current', 'Current'),
+    ]
+
     tenant = models.ForeignKey('Tenant', on_delete=models.CASCADE, related_name='suppliers', verbose_name='Tenant', null=True, blank=True)
     code = models.CharField(max_length=20)
     name = models.CharField(max_length=255)
@@ -351,8 +669,29 @@ class Supplier(models.Model):
         help_text='สำนักงานใหญ่ = 00000',
     )
     address = models.TextField(blank=True)
+    contact_name = models.CharField(
+        max_length=255, blank=True, default='',
+        verbose_name='ชื่อผู้ติดต่อ',
+    )
     phone = models.CharField(max_length=50, blank=True)
+    email = models.EmailField(max_length=255, blank=True, default='', verbose_name='Email')
+    line_id = models.CharField(max_length=100, blank=True, default='', verbose_name='Line ID')
+    bank_name = models.CharField(max_length=100, blank=True, default='', verbose_name='Bank')
+    bank_account_name = models.CharField(max_length=255, blank=True, default='', verbose_name='Account Name')
+    bank_account_number = models.CharField(max_length=50, blank=True, default='', verbose_name='Account Number')
+    bank_account_type = models.CharField(
+        max_length=20, blank=True, default='',
+        choices=BANK_ACCOUNT_TYPE_CHOICES,
+        verbose_name='Account Type',
+    )
     credit_days = models.PositiveIntegerField(default=30)
+    pdpa_erased_at = models.DateTimeField(
+        null=True, blank=True, verbose_name='ลบ/ปกปิดตาม PDPA เมื่อ',
+    )
+    pdpa_retained_for_tax = models.BooleanField(
+        default=False,
+        verbose_name='คงข้อมูลระบุตัวตนเพื่อเอกสารภาษี',
+    )
 
     class Meta:
         ordering = ['name']
@@ -424,7 +763,7 @@ class Product(models.Model):
     online_link_url = models.CharField(
         max_length=500, blank=True, default='',
         verbose_name='ลิงก์ Ecommerce',
-        help_text='เช่น ลิงก์ไปหน้า Software',
+        help_text='เช่น ลิงก์ไปหน้ารายละเอียดโปรแกรม/สินค้า',
     )
     online_link_label = models.CharField(
         max_length=120, blank=True, default='',
@@ -433,6 +772,11 @@ class Product(models.Model):
     online_link_label_en = models.CharField(
         max_length=120, blank=True, default='',
         verbose_name='ข้อความลิงก์ (EN)',
+    )
+    online_show_cart = models.BooleanField(
+        default=True,
+        verbose_name='แสดงจำนวนและปุ่มตะกร้า',
+        help_text='ถ้าปิดและมีลิงก์ จะเปิดเฉพาะลิงก์รายละเอียดโดยไม่ใส่ตะกร้าได้',
     )
     is_active = models.BooleanField(default=True)
 
@@ -472,10 +816,12 @@ class OnlineOrder(models.Model):
     STATUS_PENDING = 'pending'
     STATUS_PENDING_APPROVAL = 'pending_approval'
     STATUS_APPROVED = 'approved'
+    STATUS_CANCELLED = 'cancelled'
     STATUS_CHOICES = [
         (STATUS_PENDING, 'รอชำระเงิน'),
         (STATUS_PENDING_APPROVAL, 'รออนุมัติ'),
         (STATUS_APPROVED, 'อนุมัติแล้ว'),
+        (STATUS_CANCELLED, 'ยกเลิก'),
     ]
     tenant = models.ForeignKey('Tenant', on_delete=models.CASCADE, related_name='online_orders')
     order_no = models.CharField(max_length=30, db_index=True)
@@ -526,6 +872,11 @@ class OnlineOrderItem(models.Model):
 
 
 class EcommerceSetting(models.Model):
+    STOREFRONT_STYLE_CHOICES = [
+        ('editorial', 'Editorial / Luxury (รูปแบบเดิม)'),
+        ('fresh_market', 'Fresh Market (ตามแบบ 137.184.86.182:8001)'),
+        ('software', 'Software Sales (ขายซอฟต์แวร์)'),
+    ]
     HERO_FONT_CHOICES = [
         ('Cormorant Garamond', 'Cormorant Garamond'),
         ('Playfair Display', 'Playfair Display'),
@@ -553,10 +904,22 @@ class EcommerceSetting(models.Model):
         ('exclusive', 'VAT Exclusive (บวก VAT เพิ่ม)'),
     ]
 
-    tenant = models.OneToOneField('Tenant', on_delete=models.CASCADE, related_name='ecommerce_setting')
+    tenant = models.ForeignKey('Tenant', on_delete=models.CASCADE, related_name='ecommerce_settings')
+    storefront_style = models.CharField(
+        max_length=30,
+        choices=STOREFRONT_STYLE_CHOICES,
+        default='editorial',
+        verbose_name='รูปแบบหน้าร้าน',
+    )
+    is_active_style = models.BooleanField(default=False, verbose_name='รูปแบบที่ใช้งานอยู่')
     store_name = models.CharField(max_length=255, blank=True, default='')
     store_name_en = models.CharField(max_length=255, blank=True, default='')
     logo = models.ImageField(upload_to='ecommerce/', null=True, blank=True)
+    logo_height = models.PositiveSmallIntegerField(
+        default=36,
+        verbose_name='ความสูงโลโก้ (px)',
+        help_text='ความสูงโลโก้บนแถบหัวหน้าร้าน (แนะนำ 24–96)',
+    )
     brand_font = models.CharField(
         max_length=80, blank=True, default='Cormorant Garamond', choices=HERO_FONT_CHOICES,
     )
@@ -675,6 +1038,31 @@ class EcommerceSetting(models.Model):
     promo_2_title = models.CharField(max_length=255, blank=True, default='')
     promo_2_image = models.ImageField(upload_to='ecommerce/', null=True, blank=True)
 
+    # Fresh Market carousel slides (Editorial style ignores these)
+    carousel_1_order = models.PositiveIntegerField(default=1, verbose_name='ลำดับสไลด์ 1')
+    carousel_1_image = models.ImageField(upload_to='ecommerce/carousel/', null=True, blank=True)
+    carousel_1_title = models.CharField(max_length=160, blank=True, default='')
+    carousel_1_title_en = models.CharField(max_length=160, blank=True, default='')
+    carousel_1_subtitle = models.CharField(max_length=255, blank=True, default='')
+    carousel_1_subtitle_en = models.CharField(max_length=255, blank=True, default='')
+    carousel_2_order = models.PositiveIntegerField(default=2, verbose_name='ลำดับสไลด์ 2')
+    carousel_2_image = models.ImageField(upload_to='ecommerce/carousel/', null=True, blank=True)
+    carousel_2_title = models.CharField(max_length=160, blank=True, default='')
+    carousel_2_title_en = models.CharField(max_length=160, blank=True, default='')
+    carousel_2_subtitle = models.CharField(max_length=255, blank=True, default='')
+    carousel_2_subtitle_en = models.CharField(max_length=255, blank=True, default='')
+    carousel_3_order = models.PositiveIntegerField(default=3, verbose_name='ลำดับสไลด์ 3')
+    carousel_3_image = models.ImageField(upload_to='ecommerce/carousel/', null=True, blank=True)
+    carousel_3_title = models.CharField(max_length=160, blank=True, default='')
+    carousel_3_title_en = models.CharField(max_length=160, blank=True, default='')
+    carousel_3_subtitle = models.CharField(max_length=255, blank=True, default='')
+    carousel_3_subtitle_en = models.CharField(max_length=255, blank=True, default='')
+    carousel_interval_ms = models.PositiveIntegerField(
+        default=3000,
+        verbose_name='ความเร็วเลื่อนสไลด์ (ms)',
+        help_text='เวลาแสดงต่อสไลด์ เช่น 3000 = 3 วินาที',
+    )
+
     world_title = models.CharField(max_length=255, blank=True, default='โลกของเรา')
     world_title_en = models.CharField(max_length=255, blank=True, default='Our World')
     world_subtitle = models.TextField(blank=True, default='')
@@ -706,6 +1094,11 @@ class EcommerceSetting(models.Model):
 
     about_title = models.CharField(max_length=255, blank=True, default='')
     about_title_en = models.CharField(max_length=255, blank=True, default='')
+    about_title_size = models.PositiveIntegerField(
+        default=34,
+        verbose_name='ขนาดหัวข้อ About (px)',
+        help_text='ขนาดตัวอักษรหัวข้อ About บนหน้าร้าน (แนะนำ 24–72)',
+    )
     about_text = models.TextField(blank=True, default='')
     about_text_en = models.TextField(blank=True, default='')
     contact_text = models.TextField(blank=True, default='')
@@ -723,6 +1116,12 @@ class EcommerceSetting(models.Model):
     class Meta:
         verbose_name = 'ตั้งค่า Ecommerce'
         verbose_name_plural = 'ตั้งค่า Ecommerce'
+        constraints = [
+            models.UniqueConstraint(
+                fields=['tenant', 'storefront_style'],
+                name='uniq_ecommerce_setting_tenant_style',
+            ),
+        ]
 
     def __str__(self):
         return self.store_name or f'Ecommerce ({self.tenant.slug})'
@@ -767,6 +1166,32 @@ class EcommerceSetting(models.Model):
             })
         banners.sort(key=lambda item: (item['order'], item['slot']))
         return banners
+
+    def get_carousel_slides(self, lang='th'):
+        """Fresh Market hero carousel slides, ordered; only configured slots appear."""
+        slides = []
+        for idx in range(1, 4):
+            image = getattr(self, f'carousel_{idx}_image', None)
+            title = self.localized(f'carousel_{idx}_title', lang)
+            subtitle = self.localized(f'carousel_{idx}_subtitle', lang)
+            if not image and not title:
+                continue
+            order = getattr(self, f'carousel_{idx}_order', idx) or idx
+            image_url = ''
+            try:
+                if image:
+                    image_url = image.url
+            except Exception:
+                image_url = ''
+            slides.append({
+                'order': int(order),
+                'slot': idx,
+                'image_url': image_url,
+                'title': title,
+                'subtitle': subtitle,
+            })
+        slides.sort(key=lambda item: (item['order'], item['slot']))
+        return slides
 
     def get_services(self, lang='th'):
         services = []
@@ -834,6 +1259,13 @@ class EcommerceSetting(models.Model):
             min_size=12, max_size=72,
         )
 
+    def get_about_title_style(self):
+        return self._get_text_style(
+            'Cormorant Garamond', '#151515', getattr(self, 'about_title_size', None) or 34,
+            default_font='Cormorant Garamond', default_color='#151515', default_size=34,
+            min_size=16, max_size=96,
+        )
+
     def get_hero_title_style(self):
         return self._get_text_style(
             self.hero_title_font, self.hero_title_color, self.hero_title_size,
@@ -888,6 +1320,92 @@ class EcommerceSetting(models.Model):
 
     def get_hero_google_fonts_url(self):
         return self.get_google_fonts_url()
+
+
+class StorefrontBlock(models.Model):
+    """Drag-and-drop layout blocks for Software (and future) storefronts."""
+
+    BLOCK_HERO = 'hero'
+    BLOCK_HEADING = 'heading'
+    BLOCK_TEXT = 'text'
+    BLOCK_IMAGE = 'image'
+    BLOCK_FEATURES = 'features'
+    BLOCK_PRODUCTS = 'products'
+    BLOCK_CONTACT = 'contact'
+    BLOCK_CTA = 'cta'
+    BLOCK_SPACER = 'spacer'
+    BLOCK_TYPE_CHOICES = [
+        (BLOCK_HERO, 'Hero / หัวแบนเนอร์'),
+        (BLOCK_HEADING, 'หัวข้อส่วน'),
+        (BLOCK_TEXT, 'ข้อความ'),
+        (BLOCK_IMAGE, 'รูปภาพ'),
+        (BLOCK_FEATURES, 'คุณสมบัติ (การ์ด)'),
+        (BLOCK_PRODUCTS, 'แพ็กเกจสินค้า'),
+        (BLOCK_CONTACT, 'ติดต่อเรา'),
+        (BLOCK_CTA, 'ปุ่มเรียกใช้'),
+        (BLOCK_SPACER, 'ช่องว่าง'),
+    ]
+
+    tenant = models.ForeignKey(
+        'Tenant', on_delete=models.CASCADE, related_name='storefront_blocks',
+    )
+    storefront_style = models.CharField(
+        max_length=30, default='software', db_index=True,
+        help_text='มักเป็น software — แยกบล็อกตามสไตล์หน้าร้าน',
+    )
+    page_key = models.CharField(max_length=40, default='home', db_index=True)
+    block_type = models.CharField(max_length=30, choices=BLOCK_TYPE_CHOICES)
+    sort_order = models.PositiveIntegerField(default=0)
+    is_visible = models.BooleanField(default=True)
+    title = models.CharField(max_length=255, blank=True, default='')
+    title_en = models.CharField(max_length=255, blank=True, default='')
+    subtitle = models.CharField(max_length=500, blank=True, default='')
+    subtitle_en = models.CharField(max_length=500, blank=True, default='')
+    body = models.TextField(blank=True, default='')
+    body_en = models.TextField(blank=True, default='')
+    image = models.ImageField(upload_to='ecommerce/blocks/', null=True, blank=True)
+    image_2 = models.ImageField(upload_to='ecommerce/blocks/', null=True, blank=True, verbose_name='รูปภาพ 2')
+    image_3 = models.ImageField(upload_to='ecommerce/blocks/', null=True, blank=True, verbose_name='รูปภาพ 3')
+    link_url = models.CharField(max_length=500, blank=True, default='')
+    link_label = models.CharField(max_length=120, blank=True, default='')
+    link_label_en = models.CharField(max_length=120, blank=True, default='')
+    settings = models.JSONField(default=dict, blank=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['sort_order', 'id']
+        verbose_name = 'บล็อกเลย์เอาต์หน้าร้าน'
+        verbose_name_plural = 'บล็อกเลย์เอาต์หน้าร้าน'
+        indexes = [
+            models.Index(fields=['tenant', 'storefront_style', 'page_key', 'sort_order']),
+        ]
+
+    def __str__(self):
+        return f'{self.tenant_id}:{self.block_type}#{self.sort_order}'
+
+    def localized(self, field, lang='th'):
+        if lang == 'en':
+            en_val = (getattr(self, f'{field}_en', '') or '').strip()
+            if en_val:
+                return en_val
+        return (getattr(self, field, '') or '').strip()
+
+    def feature_items(self, lang='th'):
+        """Feature cards from settings.items (list of dicts)."""
+        raw = (self.settings or {}).get('items') or []
+        items = []
+        for row in raw:
+            if not isinstance(row, dict):
+                continue
+            title = (row.get('title_en') if lang == 'en' else None) or row.get('title') or ''
+            text = (row.get('text_en') if lang == 'en' else None) or row.get('text') or ''
+            title = (title or '').strip()
+            text = (text or '').strip()
+            if not title and not text:
+                continue
+            items.append({'title': title or 'Feature', 'text': text})
+        return items
 
 
 DEFAULT_PRODUCT_UNITS = [
@@ -970,6 +1488,10 @@ class StockMove(models.Model):
     cost = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal('0.00'))
     ref_type = models.CharField(max_length=50, blank=True)
     ref_id = models.CharField(max_length=50, blank=True)
+    lot_number = models.CharField(
+        max_length=100, blank=True, default='',
+        verbose_name='Lot / Batch number',
+    )
     note = models.CharField(max_length=255, blank=True)
 
     class Meta:
@@ -998,6 +1520,10 @@ class Tenant(models.Model):
         null=True, blank=True,
         verbose_name='ส่งแจ้งเตือน 14 วันแล้วสำหรับวันหมดอายุ',
     )
+    expiry_warn_60d_sent_for = models.DateField(
+        null=True, blank=True,
+        verbose_name='ส่งแจ้งเตือน 60 วันแล้วสำหรับวันหมดอายุ',
+    )
     lock_warn_sent_for = models.DateField(
         null=True, blank=True,
         verbose_name='ส่งแจ้งเตือนล็อกแล้วสำหรับวันหมดอายุ',
@@ -1007,9 +1533,59 @@ class Tenant(models.Model):
         verbose_name='เคยใช้ Starter แล้ว',
         help_text='Tenant ใช้แพ็กเกจ Starter ได้เพียงครั้งเดียว',
     )
+    signup_note = models.TextField(
+        blank=True,
+        default='',
+        verbose_name='หมายเหตุตอนสมัคร',
+    )
+    # Dedicated storage preference (configured by platform superuser on create)
+    DB_BACKEND_SQLITE = 'sqlite'
+    DB_BACKEND_POSTGRES = 'postgresql'
+    DB_BACKEND_CHOICES = [
+        (DB_BACKEND_SQLITE, 'SQLite3'),
+        (DB_BACKEND_POSTGRES, 'PostgreSQL'),
+    ]
+    db_backend = models.CharField(
+        max_length=20,
+        choices=DB_BACKEND_CHOICES,
+        default=DB_BACKEND_SQLITE,
+        verbose_name='ที่เก็บข้อมูล (Storage)',
+        help_text='เลือกตอนสร้าง Tenant — SQLite3 ไฟล์ หรือ PostgreSQL แยก',
+    )
+    db_url = models.CharField(
+        max_length=500,
+        blank=True,
+        default='',
+        verbose_name='PostgreSQL URL',
+        help_text='เช่น postgresql://host:5432/dbname (ไม่ต้องใส่ user/password ใน URL)',
+    )
+    db_user = models.CharField(max_length=150, blank=True, default='', verbose_name='PostgreSQL username')
+    db_password = EncryptedCharField(
+        max_length=512,
+        blank=True,
+        default='',
+        verbose_name='PostgreSQL password',
+    )
+    db_host = models.CharField(max_length=255, blank=True, default='', verbose_name='PostgreSQL host')
+    db_port = models.PositiveIntegerField(null=True, blank=True, verbose_name='PostgreSQL port')
+    db_name = models.CharField(max_length=150, blank=True, default='', verbose_name='Database name')
+    db_sqlite_path = models.CharField(
+        max_length=500,
+        blank=True,
+        default='',
+        verbose_name='พาธไฟล์ SQLite3',
+    )
+    db_status = models.CharField(
+        max_length=20,
+        blank=True,
+        default='',
+        verbose_name='สถานะที่เก็บข้อมูล',
+        help_text='ready / pending / error',
+    )
+    db_last_error = models.TextField(blank=True, default='', verbose_name='ข้อผิดพลาดที่เก็บข้อมูลล่าสุด')
     created_at = models.DateTimeField(auto_now_add=True)
 
-    PACKAGE_EXPIRY_WARN_DAYS = 14
+    PACKAGE_EXPIRY_WARN_DAYS = 60
     PACKAGE_LOCK_GRACE_DAYS = 2
 
     class Meta:
@@ -1019,7 +1595,12 @@ class Tenant(models.Model):
     def __str__(self):
         return f'{self.slug} — {self.name}'
 
-    def apply_package(self, package, *, start_trial=True):
+    @property
+    def storage_label(self):
+        from .tenant_storage import storage_summary
+        return storage_summary(self)
+
+    def apply_package(self, package, *, start_trial=True, trial_days=None):
         """Assign package and set trial window when the package has trial_days."""
         from django.utils import timezone
 
@@ -1027,13 +1608,18 @@ class Tenant(models.Model):
         now = timezone.now()
         if self.package_started_at is None or start_trial:
             self.package_started_at = now
-        if package and package.trial_days and start_trial:
-            self.trial_ends_at = now + timedelta(days=package.trial_days)
+        days = trial_days
+        if days is None and package:
+            days = package.trial_days
+        if package and days and start_trial:
+            self.trial_ends_at = now + timedelta(days=days)
             self.expiry_warn_14d_sent_for = None
+            self.expiry_warn_60d_sent_for = None
             self.lock_warn_sent_for = None
         elif package and not package.trial_days:
             self.trial_ends_at = None
             self.expiry_warn_14d_sent_for = None
+            self.expiry_warn_60d_sent_for = None
             self.lock_warn_sent_for = None
         if package and getattr(package, 'is_free_tier', False):
             self.has_used_starter = True
@@ -1052,6 +1638,21 @@ class Tenant(models.Model):
         if end.hour == 0 and end.minute == 0 and end.second == 0 and end.microsecond == 0:
             return (end - timedelta(days=1)).date()
         return end.date()
+
+    def set_trial_expiry_local_date(self, expiry_date):
+        """Set trial_ends_at from the last valid calendar day (local TZ). None clears trial."""
+        from datetime import datetime, time
+        from django.utils import timezone
+
+        if expiry_date is None:
+            self.trial_ends_at = None
+        else:
+            self.trial_ends_at = timezone.make_aware(
+                datetime.combine(expiry_date + timedelta(days=1), time.min)
+            )
+        self.expiry_warn_14d_sent_for = None
+        self.expiry_warn_60d_sent_for = None
+        self.lock_warn_sent_for = None
 
     def package_lock_at(self):
         """Hard lock at 00:00 local time on (expiry date + 2 days)."""
@@ -1088,7 +1689,7 @@ class Tenant(models.Model):
         return bool(lock_at and timezone.now() >= lock_at)
 
     def needs_expiry_warning(self):
-        """True when within 14 days of expiry (and not yet expired/locked)."""
+        """True when within 60 days of expiry (and not yet expired/locked)."""
         days = self.days_until_package_expiry()
         if days is None:
             return False
@@ -1143,7 +1744,10 @@ class Package(models.Model):
         CODE_ENTERPRISE: 20,
     }
 
-    code = models.CharField(max_length=30, unique=True, choices=CODE_CHOICES, verbose_name='รหัสแพ็กเกจ')
+    code = models.CharField(
+        max_length=30, unique=True, verbose_name='รหัสแพ็กเกจ',
+        help_text='เช่น starter, business, enterprise หรือรหัสใหม่ที่กำหนดเอง (a-z, 0-9, _, -)',
+    )
     name = models.CharField(max_length=100, verbose_name='ชื่อแพ็กเกจ')
     tagline = models.CharField(max_length=255, blank=True, default='', verbose_name='คำโปรย')
     description = models.TextField(blank=True, default='', verbose_name='รายละเอียด')
@@ -1157,9 +1761,9 @@ class Package(models.Model):
     max_users = models.PositiveIntegerField(
         default=3,
         verbose_name='จำนวนผู้ใช้สูงสุด',
-        help_text='Starter 3 / Business 10 / Enterprise 20',
+        help_text='Starter 3 / Business 10 / Enterprise 20 (หรือกำหนดเอง)',
     )
-    trial_days = models.PositiveIntegerField(default=0, verbose_name='ทดลองใช้ (วัน)')
+    trial_days = models.PositiveIntegerField(default=30, verbose_name='ทดลองใช้ (วัน)')
     subscription_days = models.PositiveIntegerField(
         default=365, verbose_name='อายุสมาชิกหลังชำระ (วัน)',
         help_text='เมื่ออนุมัติการชำระ ระบบต่ออายุตามจำนวนวันนี้ (Starter ใช้ค่าทดลองใช้ถ้าไม่ระบุ)',
@@ -1168,6 +1772,11 @@ class Package(models.Model):
     is_active = models.BooleanField(default=True, verbose_name='แสดงบนหน้าเว็บ')
     sort_order = models.PositiveIntegerField(default=0, verbose_name='ลำดับ')
     highlight_features = models.JSONField(default=list, blank=True, verbose_name='จุดเด่นหน้าเว็บ')
+    overwrite_public_highlights = models.BooleanField(
+        default=False,
+        verbose_name='Overwrite รายการหน้าเว็บ',
+        help_text='ถ้าเปิด ใช้ข้อความที่กรอกเองบนหน้าแรก/อัปเกรด แทนรายการจากช่องติ๊กฟีเจอร์',
+    )
     feature_keys = models.JSONField(default=list, blank=True, verbose_name='ฟีเจอร์ในแพ็กเกจ')
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -1185,6 +1794,14 @@ class Package(models.Model):
         keys.add('dashboard')
         return keys
 
+    def display_highlights(self):
+        """Bullets for cards. Custom overwrite wins; otherwise from feature_keys."""
+        from .permissions import public_feature_lines
+        intro, items = public_feature_lines(self)
+        if intro:
+            return [intro] + list(items)
+        return list(items)
+
     def feature_count(self):
         return len(self.enabled_feature_keys())
 
@@ -1196,13 +1813,165 @@ class Package(models.Model):
 
     @property
     def is_free_tier(self):
-        """Starter / free trial package — not renewable; must upgrade."""
-        return self.code == self.CODE_STARTER
+        """Legacy compatibility: currently all packages are paid packages."""
+        return False
+
+    def display_price_label(self):
+        """Consistent price text for cards / home / compare (e.g. '5,990 บาท/ปี')."""
+        amount = self.price_amount
+        if amount is not None and Decimal(str(amount)) > 0:
+            amt = Decimal(str(amount))
+            if amt == amt.to_integral_value():
+                return f'{amt:,.0f} บาท/ปี'
+            return f'{amt:,.2f} บาท/ปี'
+        return (self.price_label or '').strip() or self.name
 
     def billing_period_days(self):
-        if self.is_free_tier:
-            return self.trial_days or 90
         return self.subscription_days or 365
+
+
+class PackageApplicant(models.Model):
+    """Subscriber / trial applicant tracking record (superuser CRM)."""
+    STATUS_PENDING = 'pending_approval'
+    STATUS_ACTIVE_TRIAL = 'active_trial'
+    STATUS_ACTIVE_PAID = 'active_paid'
+    STATUS_EXPIRING = 'expiring_soon'
+    STATUS_EXPIRED = 'expired'
+    STATUS_LOCKED = 'locked'
+    STATUS_REJECTED = 'rejected'
+    STATUS_INACTIVE = 'inactive'
+    STATUS_CHOICES = [
+        (STATUS_PENDING, 'รออนุมัติ'),
+        (STATUS_ACTIVE_TRIAL, 'ทดลองใช้'),
+        (STATUS_ACTIVE_PAID, 'ใช้งาน (ชำระแล้ว)'),
+        (STATUS_EXPIRING, 'ใกล้หมดอายุ'),
+        (STATUS_EXPIRED, 'หมดอายุ'),
+        (STATUS_LOCKED, 'ถูกล็อก'),
+        (STATUS_REJECTED, 'ปฏิเสธ'),
+        (STATUS_INACTIVE, 'ปิดใช้งาน'),
+    ]
+
+    tenant = models.OneToOneField(
+        'Tenant', on_delete=models.SET_NULL, null=True, blank=True,
+        related_name='package_applicant',
+    )
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL,
+        null=True, blank=True, related_name='package_applicants',
+    )
+    package = models.ForeignKey(
+        'Package', on_delete=models.SET_NULL,
+        null=True, blank=True, related_name='applicants',
+    )
+    status = models.CharField(
+        max_length=30, choices=STATUS_CHOICES, default=STATUS_PENDING, db_index=True,
+    )
+    company_name = models.CharField(max_length=255, blank=True, default='')
+    address = models.TextField(blank=True, default='')
+    tax_id = models.CharField(max_length=50, blank=True, default='')
+    first_name = models.CharField(max_length=150, blank=True, default='')
+    last_name = models.CharField(max_length=150, blank=True, default='')
+    email = models.EmailField(blank=True, default='')
+    phone = models.CharField(max_length=40, blank=True, default='')
+    login_username = models.CharField(
+        max_length=150, blank=True, default='',
+        verbose_name='ชื่อผู้ใช้ (ล็อกอิน)',
+    )
+    login_password = models.CharField(
+        max_length=128, blank=True, default='',
+        verbose_name='รหัสผ่าน (สำเนาสำหรับ Superuser)',
+    )
+    note = models.TextField(blank=True, default='')
+    package_name = models.CharField(max_length=100, blank=True, default='')
+    package_code = models.CharField(max_length=30, blank=True, default='')
+    trial_ends_at = models.DateTimeField(null=True, blank=True)
+    expiry_date = models.DateField(null=True, blank=True, db_index=True)
+    approved_at = models.DateTimeField(null=True, blank=True)
+    last_renewed_at = models.DateTimeField(null=True, blank=True)
+    expiry_warn_60d_sent_for = models.DateField(
+        null=True, blank=True,
+        verbose_name='ส่งแจ้งเตือน 60 วันแล้วสำหรับวันหมดอายุ',
+    )
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['-created_at', '-id']
+        verbose_name = 'ผู้สมัครใช้งาน'
+        verbose_name_plural = 'ผู้สมัครใช้งาน'
+        indexes = [
+            models.Index(fields=['status', '-created_at']),
+            models.Index(fields=['expiry_date', 'status']),
+        ]
+
+    def __str__(self):
+        return f'{self.company_name or self.email} ({self.get_status_display()})'
+
+    @property
+    def applicant_full_name(self):
+        return ' '.join(p for p in [self.first_name, self.last_name] if p).strip()
+
+    def days_until_expiry(self):
+        from django.utils import timezone
+        if self.tenant_id:
+            return self.tenant.days_until_package_expiry()
+        if not self.expiry_date:
+            return None
+        return (self.expiry_date - timezone.localdate()).days
+
+
+class PackageApplicantEvent(models.Model):
+    """Timeline history for a package applicant."""
+    EVENT_SUBMITTED = 'submitted'
+    EVENT_APPROVED = 'approved'
+    EVENT_REJECTED = 'rejected'
+    EVENT_TRIAL_STARTED = 'trial_started'
+    EVENT_RENEW_REQUESTED = 'renew_requested'
+    EVENT_PAYMENT_SUBMITTED = 'payment_submitted'
+    EVENT_PAYMENT_APPROVED = 'payment_approved'
+    EVENT_PAYMENT_REJECTED = 'payment_rejected'
+    EVENT_PACKAGE_CHANGED = 'package_changed'
+    EVENT_EXPIRY_WARN_60D = 'expiry_warn_60d'
+    EVENT_EXPIRED = 'expired'
+    EVENT_LOCKED = 'locked'
+    EVENT_NOTE = 'note'
+    EVENT_CHOICES = [
+        (EVENT_SUBMITTED, 'ส่งคำขอสมัคร'),
+        (EVENT_APPROVED, 'อนุมัติใช้งาน'),
+        (EVENT_REJECTED, 'ปฏิเสธ'),
+        (EVENT_TRIAL_STARTED, 'เริ่มทดลองใช้'),
+        (EVENT_RENEW_REQUESTED, 'ขอต่ออายุ/อัปเกรด'),
+        (EVENT_PAYMENT_SUBMITTED, 'ส่งสลิปชำระเงิน'),
+        (EVENT_PAYMENT_APPROVED, 'อนุมัติการชำระเงิน'),
+        (EVENT_PAYMENT_REJECTED, 'ปฏิเสธการชำระเงิน'),
+        (EVENT_PACKAGE_CHANGED, 'เปลี่ยนแพ็กเกจ'),
+        (EVENT_EXPIRY_WARN_60D, 'แจ้งเตือนใกล้หมดอายุ (<60 วัน)'),
+        (EVENT_EXPIRED, 'หมดอายุ'),
+        (EVENT_LOCKED, 'ถูกล็อก'),
+        (EVENT_NOTE, 'บันทึกภายใน'),
+    ]
+
+    applicant = models.ForeignKey(
+        PackageApplicant, on_delete=models.CASCADE, related_name='events',
+    )
+    event_type = models.CharField(max_length=40, choices=EVENT_CHOICES, db_index=True)
+    title = models.CharField(max_length=255)
+    detail = models.TextField(blank=True, default='')
+    package_name = models.CharField(max_length=100, blank=True, default='')
+    amount = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL,
+        null=True, blank=True, related_name='package_applicant_events',
+    )
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        ordering = ['-created_at', '-id']
+        verbose_name = 'ประวัติผู้สมัครใช้งาน'
+        verbose_name_plural = 'ประวัติผู้สมัครใช้งาน'
+
+    def __str__(self):
+        return f'{self.applicant_id}: {self.title}'
 
 
 class PackagePayment(models.Model):
@@ -1240,6 +2009,24 @@ class PackagePayment(models.Model):
     slip = models.FileField(upload_to='package_slips/%Y/%m/', null=True, blank=True, verbose_name='สลิปโอนเงิน')
     note = models.CharField(max_length=500, blank=True, default='')
     admin_note = models.CharField(max_length=500, blank=True, default='')
+    payer_company_name = models.CharField(max_length=255, blank=True, default='', verbose_name='ชื่อบริษัทผู้ชำระ')
+    payer_address = models.TextField(blank=True, default='', verbose_name='ที่อยู่ผู้ชำระ')
+    payer_tax_id = models.CharField(max_length=50, blank=True, default='', verbose_name='เลขนิติบุคคลผู้ชำระ')
+    payer_contact_name = models.CharField(max_length=255, blank=True, default='', verbose_name='ชื่อผู้ติดต่อ')
+    payer_phone = models.CharField(max_length=50, blank=True, default='', verbose_name='เบอร์โทรผู้ติดต่อ')
+    payer_email = models.EmailField(blank=True, default='', verbose_name='อีเมลผู้ติดต่อ')
+    customer = models.ForeignKey(
+        'Customer', on_delete=models.SET_NULL, null=True, blank=True,
+        related_name='package_payments', verbose_name='ลูกค้า (ระบบออกใบกำกับ)',
+    )
+    invoice = models.ForeignKey(
+        'Invoice', on_delete=models.SET_NULL, null=True, blank=True,
+        related_name='package_payments', verbose_name='ใบกำกับภาษี',
+    )
+    quotation = models.ForeignKey(
+        'Quotation', on_delete=models.SET_NULL, null=True, blank=True,
+        related_name='package_payments', verbose_name='ใบเสนอราคา',
+    )
     created_at = models.DateTimeField(auto_now_add=True)
     submitted_at = models.DateTimeField(null=True, blank=True)
     reviewed_at = models.DateTimeField(null=True, blank=True)
@@ -1285,17 +2072,45 @@ class ContactMessage(models.Model):
         return f'{self.name}: {self.subject or self.message[:40]}'
 
 
+class EcommerceContactMessage(models.Model):
+    """E-Shop visitor contact form submissions (per tenant)."""
+    tenant = models.ForeignKey(
+        'Tenant', on_delete=models.CASCADE, related_name='ecommerce_contact_messages',
+    )
+    name = models.CharField(max_length=120)
+    email = models.EmailField()
+    phone = models.CharField(max_length=40, blank=True, default='')
+    subject = models.CharField(max_length=200, blank=True, default='')
+    message = models.TextField()
+    is_read = models.BooleanField(default=False)
+    email_sent = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-created_at']
+        verbose_name = 'ข้อความติดต่อ E-Shop'
+        verbose_name_plural = 'ข้อความติดต่อ E-Shop'
+        indexes = [
+            models.Index(fields=['tenant', '-created_at']),
+        ]
+
+    def __str__(self):
+        return f'{self.tenant.slug}: {self.name} — {self.subject or self.message[:40]}'
+
+
 class TenantActivityLog(models.Model):
     """Tenant log book: users, chart of accounts, package renewals, important documents."""
     CATEGORY_USER = 'user'
     CATEGORY_ACCOUNT = 'account'
     CATEGORY_PACKAGE = 'package'
     CATEGORY_DOCUMENT = 'document'
+    CATEGORY_BACKUP = 'backup'
     CATEGORY_CHOICES = [
         (CATEGORY_USER, 'ผู้ใช้'),
         (CATEGORY_ACCOUNT, 'ผังบัญชี'),
         (CATEGORY_PACKAGE, 'แพ็กเกจ'),
         (CATEGORY_DOCUMENT, 'เอกสาร'),
+        (CATEGORY_BACKUP, 'สำรองข้อมูล'),
     ]
 
     tenant = models.ForeignKey('Tenant', on_delete=models.CASCADE, related_name='activity_logs')
@@ -1325,6 +2140,321 @@ class TenantActivityLog(models.Model):
 
     def __str__(self):
         return f'{self.tenant.slug} [{self.category}] {self.summary}'
+
+
+class TenantBackupSchedule(models.Model):
+    """Customer-configured automatic Tenant backup pack export."""
+
+    class Frequency(models.TextChoices):
+        DAILY = 'daily', 'รายวัน'
+        WEEKLY = 'weekly', 'รายสัปดาห์'
+        MONTHLY = 'monthly', 'รายเดือน'
+
+    tenant = models.OneToOneField(
+        'Tenant',
+        on_delete=models.CASCADE,
+        related_name='backup_schedule',
+        verbose_name='Tenant',
+    )
+    enabled = models.BooleanField(default=False, verbose_name='เปิด export อัตโนมัติ')
+    frequency = models.CharField(
+        max_length=20,
+        choices=Frequency.choices,
+        default=Frequency.WEEKLY,
+        verbose_name='ความถี่',
+    )
+    weekday = models.PositiveSmallIntegerField(
+        null=True,
+        blank=True,
+        verbose_name='วันในสัปดาห์ (1=จันทร์ … 7=อาทิตย์)',
+        help_text='ใช้เมื่อความถี่ = รายสัปดาห์',
+    )
+    day_of_month = models.PositiveSmallIntegerField(
+        null=True,
+        blank=True,
+        verbose_name='วันที่ในเดือน (1–28)',
+        help_text='ใช้เมื่อความถี่ = รายเดือน',
+    )
+    schedule_time = models.TimeField(
+        default=time(2, 0),
+        verbose_name='เวลา (โซนเวลาเซิร์ฟเวอร์)',
+    )
+    keep_copies = models.PositiveSmallIntegerField(
+        default=7,
+        verbose_name='จำนวนไฟล์ที่เก็บไว้สูงสุด',
+        help_text='เมื่อเกินจะลบไฟล์เก่าที่สุดของ Tenant นี้',
+    )
+    include_media = models.BooleanField(
+        default=True,
+        verbose_name='รวมไฟล์แนบ / สื่อ',
+    )
+    last_run_at = models.DateTimeField(null=True, blank=True, verbose_name='รันล่าสุด')
+    next_run_at = models.DateTimeField(null=True, blank=True, verbose_name='รันครั้งถัดไป')
+    updated_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='tenant_backup_schedules_updated',
+    )
+    updated_at = models.DateTimeField(auto_now=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = 'กำหนดเวลาสำรอง Tenant'
+        verbose_name_plural = 'กำหนดเวลาสำรอง Tenant'
+
+    def __str__(self):
+        state = 'ON' if self.enabled else 'OFF'
+        return f'{self.tenant.slug} backup schedule [{state}]'
+
+
+class TenantBackupLog(models.Model):
+    """Per-tenant backup pack history — auditor evidence + download index."""
+
+    class Trigger(models.TextChoices):
+        MANUAL = 'manual', 'ลูกค้าสำรองเอง'
+        SCHEDULED = 'scheduled', 'ตามกำหนดเวลา'
+        PLATFORM = 'platform', 'ระดับแพลตฟอร์ม'
+        PRE_RESTORE = 'pre_restore', 'สำรองอัตโนมัติก่อนกู้คืน'
+
+    class Status(models.TextChoices):
+        QUEUED = 'queued', 'รอคิว'
+        RUNNING = 'running', 'กำลังสำรอง'
+        SUCCESS = 'success', 'สำเร็จ'
+        FAILED = 'failed', 'ไม่สำเร็จ'
+
+    tenant = models.ForeignKey(
+        'Tenant',
+        on_delete=models.CASCADE,
+        related_name='backup_logs',
+        verbose_name='Tenant',
+    )
+    trigger = models.CharField(max_length=20, choices=Trigger.choices, default=Trigger.MANUAL)
+    status = models.CharField(
+        max_length=20,
+        choices=Status.choices,
+        default=Status.QUEUED,
+        db_index=True,
+    )
+    requested_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='tenant_backup_requests',
+    )
+    requested_by_username = models.CharField(max_length=150, blank=True, default='')
+    started_at = models.DateTimeField(null=True, blank=True)
+    finished_at = models.DateTimeField(null=True, blank=True)
+    filename = models.CharField(max_length=255, blank=True, default='')
+    relative_path = models.CharField(
+        max_length=500,
+        blank=True,
+        default='',
+        help_text='พาธสัมพัทธ์ภายใต้ MEDIA_ROOT',
+    )
+    size_bytes = models.BigIntegerField(default=0)
+    sha256 = models.CharField(max_length=64, blank=True, default='')
+    include_media = models.BooleanField(default=True)
+    scope_summary = models.TextField(
+        blank=True,
+        default='',
+        help_text='สรุปขอบเขตสำหรับผู้ตรวจประเมิน',
+    )
+    manifest = models.JSONField(default=dict, blank=True)
+    error_message = models.TextField(blank=True, default='')
+    download_count = models.PositiveIntegerField(default=0)
+    batch = models.ForeignKey(
+        'PlatformBackupBatch',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='logs',
+        verbose_name='ชุดสำรองทุก Tenant',
+    )
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        ordering = ['-created_at', '-id']
+        verbose_name = 'Backup log (Tenant)'
+        verbose_name_plural = 'Backup log (Tenant)'
+        indexes = [
+            models.Index(fields=['tenant', '-created_at']),
+            models.Index(fields=['tenant', 'status', '-created_at']),
+        ]
+
+    def __str__(self):
+        return f'{self.tenant.slug} [{self.status}] {self.filename or self.pk}'
+
+
+class PlatformBackupBatch(models.Model):
+    """One superuser 'Backup all tenants' run (one TenantBackupLog per tenant)."""
+
+    class Status(models.TextChoices):
+        RUNNING = 'running', 'กำลังสำรอง'
+        SUCCESS = 'success', 'สำเร็จทั้งหมด'
+        PARTIAL = 'partial', 'สำเร็จบางส่วน'
+        FAILED = 'failed', 'ไม่สำเร็จ'
+
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='platform_backup_batches',
+    )
+    created_by_username = models.CharField(max_length=150, blank=True, default='')
+    include_media = models.BooleanField(default=True)
+    status = models.CharField(max_length=20, choices=Status.choices, default=Status.RUNNING, db_index=True)
+    total_tenants = models.PositiveIntegerField(default=0)
+    done_count = models.PositiveIntegerField(default=0)
+    failed_count = models.PositiveIntegerField(default=0)
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+    finished_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ['-created_at', '-id']
+        verbose_name = 'Backup ทุก Tenant'
+        verbose_name_plural = 'Backup ทุก Tenant'
+
+    def __str__(self):
+        return f'Platform backup #{self.pk} [{self.status}] {self.done_count}/{self.total_tenants}'
+
+
+class TenantRestoreLog(models.Model):
+    """Logbook of restoring one tenant's data from a backup pack (superuser)."""
+
+    class Status(models.TextChoices):
+        QUEUED = 'queued', 'รอคิว'
+        RUNNING = 'running', 'กำลังกู้คืน'
+        SUCCESS = 'success', 'สำเร็จ'
+        FAILED = 'failed', 'ไม่สำเร็จ'
+
+    class SourceKind(models.TextChoices):
+        BACKUP_LOG = 'backup_log', 'ไฟล์สำรองบนเซิร์ฟเวอร์'
+        UPLOAD = 'upload', 'อัปโหลดไฟล์'
+
+    tenant = models.ForeignKey('Tenant', on_delete=models.CASCADE, related_name='restore_logs')
+    requested_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='tenant_restore_requests',
+    )
+    requested_by_username = models.CharField(max_length=150, blank=True, default='')
+    status = models.CharField(max_length=20, choices=Status.choices, default=Status.QUEUED, db_index=True)
+    source_kind = models.CharField(max_length=20, choices=SourceKind.choices, default=SourceKind.BACKUP_LOG)
+    source_backup_log = models.ForeignKey(
+        'TenantBackupLog',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='restores_from',
+    )
+    source_filename = models.CharField(max_length=255, blank=True, default='')
+    source_tenant_slug = models.CharField(max_length=100, blank=True, default='')
+    upload_path = models.CharField(max_length=500, blank=True, default='')
+    restore_media = models.BooleanField(default=True)
+    pre_restore_backup = models.ForeignKey(
+        'TenantBackupLog',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='restores_protected',
+    )
+    inserted_rows = models.PositiveIntegerField(default=0)
+    media_restored = models.PositiveIntegerField(default=0)
+    error_message = models.TextField(blank=True, default='')
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+    started_at = models.DateTimeField(null=True, blank=True)
+    finished_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ['-created_at', '-id']
+        verbose_name = 'Restore log (Tenant)'
+        verbose_name_plural = 'Restore log (Tenant)'
+
+    def __str__(self):
+        return f'{self.tenant.slug} restore [{self.status}] {self.source_filename or self.pk}'
+
+
+class GitHubPushLog(models.Model):
+    """Logbook of code pushes from the superuser panel to the GitHub repository."""
+
+    STATUS_SUCCESS = 'success'
+    STATUS_FAILED = 'failed'
+    STATUS_SKIPPED = 'skipped'
+    STATUS_CHOICES = [
+        (STATUS_SUCCESS, 'สำเร็จ'),
+        (STATUS_FAILED, 'ล้มเหลว'),
+        (STATUS_SKIPPED, 'ข้าม'),
+    ]
+
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+    triggered_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='github_push_logs',
+    )
+    username = models.CharField(max_length=150, blank=True, default='')
+    repo_url = models.URLField(max_length=500, blank=True, default='')
+    branch = models.CharField(max_length=120, blank=True, default='')
+    commit_sha = models.CharField(max_length=64, blank=True, default='')
+    commit_message = models.CharField(max_length=500, blank=True, default='')
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default=STATUS_FAILED, db_index=True)
+    summary = models.CharField(max_length=500, blank=True, default='')
+    detail = models.TextField(blank=True, default='')
+    files_changed = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        ordering = ['-created_at', '-id']
+        verbose_name = 'GitHub Push Log'
+        verbose_name_plural = 'GitHub Push Logs'
+
+    def __str__(self):
+        return f'[{self.status}] {self.commit_message or self.summary or self.pk}'
+
+
+class CodeVersion(models.Model):
+    """Logbook of code versions (Git tags) created from the superuser panel."""
+
+    STATUS_SUCCESS = 'success'
+    STATUS_FAILED = 'failed'
+    STATUS_CHOICES = [
+        (STATUS_SUCCESS, 'สำเร็จ'),
+        (STATUS_FAILED, 'ล้มเหลว'),
+    ]
+
+    version = models.CharField(max_length=60, db_index=True)
+    notes = models.TextField(blank=True, default='')
+    commit_sha = models.CharField(max_length=64, blank=True, default='')
+    commit_subject = models.CharField(max_length=500, blank=True, default='')
+    branch = models.CharField(max_length=120, blank=True, default='')
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default=STATUS_FAILED, db_index=True)
+    pushed_to_github = models.BooleanField(default=False)
+    summary = models.CharField(max_length=500, blank=True, default='')
+    detail = models.TextField(blank=True, default='')
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='code_versions',
+    )
+    username = models.CharField(max_length=150, blank=True, default='')
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        ordering = ['-created_at', '-id']
+        verbose_name = 'Code Version'
+        verbose_name_plural = 'Code Versions'
+
+    def __str__(self):
+        return f'{self.version} [{self.status}]'
 
 
 class TaxAuditTrail(models.Model):
@@ -1422,6 +2552,24 @@ class TaxMonthClose(models.Model):
     sales_vat = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal('0.00'))
     purchase_vat = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal('0.00'))
     net_vat = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal('0.00'))
+    # ภ.พ.30: ภาษีชำระเกินยกมา → หักจากภาษีต้องชำระ → ยอดชำระใหม่ / ยกไปเดือนถัดไป
+    vat_excess_brought_forward = models.DecimalField(
+        max_digits=14, decimal_places=2, default=Decimal('0.00'),
+        verbose_name='ภาษีที่ชำระเกินยกมา',
+    )
+    vat_excess_bf_manual = models.BooleanField(
+        default=False,
+        verbose_name='ระบุภาษีชำระเกินยกมาเอง',
+        help_text='True = ใช้ยอดที่ผู้ใช้กรอก, False = ดึงจากยอดยกไปของเดือนก่อน',
+    )
+    vat_excess_carry_forward = models.DecimalField(
+        max_digits=14, decimal_places=2, default=Decimal('0.00'),
+        verbose_name='ภาษีที่ชำระเกินยกไป',
+    )
+    vat_amount_to_pay = models.DecimalField(
+        max_digits=14, decimal_places=2, default=Decimal('0.00'),
+        verbose_name='ยอดภาษีที่ต้องชำระ (หลังหักยกมา)',
+    )
 
     wht_pnd1 = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal('0.00'))
     wht_pnd1k = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal('0.00'))
@@ -1483,7 +2631,12 @@ class UserProfile(models.Model):
         (APPLICANT_ROLE_FIRM, 'สำนักงานบัญชี/นักบัญชีอิสระ'),
         (APPLICANT_ROLE_STUDENT, 'นักเรียน/นักศึกษา'),
     ]
-    user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='profile')
+    # One user may belong to many tenants (superuser linked as admin of every tenant).
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name='tenant_profiles',
+    )
     tenant = models.ForeignKey('Tenant', on_delete=models.CASCADE, related_name='user_profiles', null=True, blank=True)
     role = models.CharField(max_length=20, choices=ROLE_CHOICES, default='user', verbose_name='บทบาท')
     phone = models.CharField(max_length=30, blank=True, default='', verbose_name='เบอร์โทร')
@@ -1493,6 +2646,31 @@ class UserProfile(models.Model):
         verbose_name='บทบาทในบริษัท (ผู้สมัคร)',
     )
     onboarding_completed = models.BooleanField(default=True, verbose_name='กรอกข้อมูลสมัครครบแล้ว')
+    login_password = models.CharField(
+        max_length=128,
+        blank=True,
+        default='',
+        verbose_name='รหัสผ่าน (สำเนาสำหรับ Superuser)',
+        help_text='เก็บเพื่อให้ Superuser ดู/ช่วยเหลือลูกค้าได้ — อัปเดตเมื่อสร้างหรือเปลี่ยนรหัสผ่าน',
+    )
+    editor_password = models.CharField(
+        max_length=128,
+        blank=True,
+        default='',
+        verbose_name='รหัสผ่านผู้แก้ไข (แฮช)',
+        help_text='รหัสสำหรับบันทึก/แก้ไขรายการภาษีและบัญชี แยกจากรหัสเข้าสู่ระบบ ตามประกาศกรมสรรพากรฉบับที่ 89',
+    )
+
+    class Meta:
+        verbose_name = 'โปรไฟล์ผู้ใช้ Tenant'
+        verbose_name_plural = 'โปรไฟล์ผู้ใช้ Tenant'
+        constraints = [
+            models.UniqueConstraint(
+                fields=['user', 'tenant'],
+                name='uniq_userprofile_user_tenant',
+                condition=models.Q(tenant__isnull=False),
+            ),
+        ]
 
     def __str__(self):
         return f'{self.user.username} - {self.tenant.name if self.tenant else "No Tenant"}'
@@ -1500,6 +2678,44 @@ class UserProfile(models.Model):
     @property
     def is_tenant_admin(self):
         return self.role == 'tenant_admin'
+
+
+def store_readable_login_password(raw_password, *, user=None, applicant=None, profile=None):
+    """Keep an admin-readable copy next to Django's hashed password."""
+    text = (raw_password or '').strip()[:128]
+    if not text:
+        return ''
+    if applicant is not None:
+        applicant.login_password = text
+    if profile is not None:
+        profile.login_password = text
+    user_id = getattr(user, 'pk', None)
+    if user_id:
+        UserProfile.objects.filter(user_id=user_id).update(login_password=text)
+        PackageApplicant.objects.filter(user_id=user_id).update(login_password=text)
+    return text
+
+
+class UserTwoFactor(models.Model):
+    """TOTP 2FA for staff/superuser accounts."""
+
+    user = models.OneToOneField(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name='two_factor',
+    )
+    secret = EncryptedCharField(max_length=255, blank=True, default='')
+    is_enabled = models.BooleanField(default=False)
+    confirmed_at = models.DateTimeField(null=True, blank=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = 'Two-Factor Auth'
+        verbose_name_plural = 'Two-Factor Auth'
+
+    def __str__(self):
+        state = 'on' if self.is_enabled else 'off'
+        return f'{self.user.username} 2FA ({state})'
 
 
 class UserFeaturePermission(models.Model):
@@ -1571,6 +2787,99 @@ class FiscalYear(models.Model):
         return f'{self.year_label}  ({self.start_date} — {self.end_date})'
 
 
+class FiscalMonthClose(models.Model):
+    """ปิดงบรายเดือนในปีงบประมาณ — ล็อกไม่ให้บันทึก/แก้รายการในเดือนนั้น"""
+
+    tenant = models.ForeignKey(
+        'Tenant', on_delete=models.CASCADE, related_name='fiscal_month_closes',
+        verbose_name='Tenant',
+    )
+    fiscal_year = models.ForeignKey(
+        FiscalYear, on_delete=models.CASCADE, related_name='month_closes',
+        verbose_name='ปีงบประมาณ',
+    )
+    year = models.PositiveIntegerField(db_index=True, verbose_name='ปี (ค.ศ.)')
+    month = models.PositiveSmallIntegerField(db_index=True, verbose_name='เดือน')
+    note = models.CharField(max_length=255, blank=True, default='')
+    closed_at = models.DateTimeField(auto_now_add=True, verbose_name='วันเวลาปิดงบ')
+    closed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
+        related_name='fiscal_months_closed', verbose_name='ผู้ปิดงบ',
+    )
+
+    class Meta:
+        ordering = ['-year', '-month', '-id']
+        verbose_name = 'ปิดงบเดือน'
+        verbose_name_plural = 'ปิดงบเดือน'
+        unique_together = [['tenant', 'year', 'month']]
+
+    def __str__(self):
+        return f'{self.tenant_id} {self.year}-{self.month:02d}'
+
+    @property
+    def period_label(self):
+        thai_months = (
+            '', 'ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.',
+            'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.',
+        )
+        return f'{thai_months[self.month]} {self.year + 543}'
+
+    @property
+    def month_value(self):
+        return f'{self.year:04d}-{self.month:02d}'
+
+
+class Currency(models.Model):
+    """ISO currency codes (global)."""
+    code = models.CharField(max_length=3, unique=True, verbose_name='รหัสสกุลเงิน')
+    name = models.CharField(max_length=80, verbose_name='ชื่อ')
+    symbol = models.CharField(max_length=8, blank=True, default='', verbose_name='สัญลักษณ์')
+    is_active = models.BooleanField(default=True, verbose_name='ใช้งาน')
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['code']
+        verbose_name = 'สกุลเงิน'
+        verbose_name_plural = 'สกุลเงิน'
+
+    def __str__(self):
+        return f'{self.code} — {self.name}'
+
+
+class ExchangeRate(models.Model):
+    """Tenant FX rates: 1 foreign = rate_to_base base currency units."""
+    tenant = models.ForeignKey(
+        'Tenant', on_delete=models.CASCADE, related_name='exchange_rates',
+    )
+    currency = models.ForeignKey(
+        Currency, on_delete=models.PROTECT, related_name='exchange_rates',
+    )
+    rate_date = models.DateField(verbose_name='วันที่อัตรา')
+    rate_to_base = models.DecimalField(
+        max_digits=18, decimal_places=6,
+        verbose_name='อัตรา → สกุลเงินหลัก',
+        help_text='1 หน่วยสกุลเงินนี้ = กี่หน่วยสกุลเงินหลัก (เช่น 1 USD = 35.50 THB)',
+    )
+    note = models.CharField(max_length=255, blank=True, default='')
+    created_at = models.DateTimeField(auto_now_add=True)
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
+        related_name='exchange_rates_created',
+    )
+
+    class Meta:
+        ordering = ['-rate_date', '-id']
+        unique_together = [['tenant', 'currency', 'rate_date']]
+        verbose_name = 'อัตราแลกเปลี่ยน'
+        verbose_name_plural = 'อัตราแลกเปลี่ยน'
+        indexes = [
+            models.Index(fields=['tenant', 'currency', '-rate_date']),
+        ]
+
+    def __str__(self):
+        return f'{self.currency_id} @ {self.rate_date} = {self.rate_to_base}'
+
+
 class CompanySetting(models.Model):
     BUSINESS_TYPE_CHOICES = [
         ('retail', 'ค้าปลีก / ค้าส่ง'),
@@ -1585,6 +2894,12 @@ class CompanySetting(models.Model):
         ('other', 'อื่นๆ'),
     ]
     tenant = models.OneToOneField('Tenant', on_delete=models.CASCADE, related_name='company_setting', verbose_name='Tenant', null=True, blank=True)
+    base_currency = models.ForeignKey(
+        'Currency', null=True, blank=True, on_delete=models.SET_NULL,
+        related_name='company_settings_as_base',
+        verbose_name='สกุลเงินหลัก (Base)',
+        help_text='บัญชีแยกประเภทและงบการเงินใช้สกุลเงินนี้ — ค่าเริ่มต้น THB',
+    )
     company_name = models.CharField(max_length=255, blank=True)
     company_name_en = models.CharField(max_length=255, blank=True, verbose_name='ชื่อบริษัท (English)')
     address = models.TextField(blank=True)
@@ -1620,10 +2935,10 @@ class CompanySetting(models.Model):
         verbose_name='SMTP Username / Email',
         help_text='ปกติเป็นอีเมล Gmail ที่ใช้ส่ง',
     )
-    smtp_password = models.CharField(
-        max_length=255, blank=True, default='',
+    smtp_password = EncryptedCharField(
+        max_length=512, blank=True, default='',
         verbose_name='SMTP App Password',
-        help_text='App Password จาก Google Account (ไม่ใช่รหัสผ่านปกติ)',
+        help_text='App Password จาก Google Account (ไม่ใช่รหัสผ่านปกติ) — เก็บแบบเข้ารหัส',
     )
     smtp_from_email = models.EmailField(
         max_length=255, blank=True, default='',
@@ -1661,6 +2976,11 @@ class CompanySetting(models.Model):
         verbose_name='ตรายางบริษัท',
         help_text='แสดงข้างลายเซ็นฝั่งบริษัทบนเอกสารพิมพ์',
     )
+    doc_font_size = models.PositiveSmallIntegerField(
+        default=16,
+        verbose_name='ขนาดตัวอักษรเอกสารพิมพ์ (px)',
+        help_text='ขนาดตัวอักษรเนื้อหาในเอกสารพิมพ์/PDF (แนะนำ 10–16)',
+    )
     show_signature_on_docs = models.BooleanField(
         default=True,
         verbose_name='แสดงลายเซ็นบนเอกสาร',
@@ -1671,6 +2991,28 @@ class CompanySetting(models.Model):
         verbose_name='แสดงตรายางบนเอกสาร',
         help_text='เปิด/ปิดการแสดงตรายางบนเอกสารพิมพ์ได้แยกจากลายเซ็น',
     )
+    # e-Tax digital signature certificate (PKCS#12) — encrypted at rest
+    etax_pkcs12_blob = models.TextField(
+        blank=True, default='',
+        verbose_name='ไฟล์ใบรับรอง e-Tax (PKCS#12 เข้ารหัส)',
+        help_text='เก็บ .p12/.pfx แบบเข้ารหัส — ใช้ลงนาม PDF/A-3',
+    )
+    etax_pkcs12_password = EncryptedCharField(
+        max_length=512, blank=True, default='',
+        verbose_name='รหัสผ่านใบรับรอง e-Tax',
+    )
+    etax_cert_subject = models.CharField(
+        max_length=255, blank=True, default='',
+        verbose_name='Subject ใบรับรอง e-Tax',
+    )
+    etax_cert_not_after = models.DateTimeField(
+        null=True, blank=True,
+        verbose_name='วันหมดอายุใบรับรอง e-Tax',
+    )
+    etax_cert_fingerprint = models.CharField(
+        max_length=64, blank=True, default='',
+        verbose_name='ลายนิ้วมือใบรับรอง (SHA-256)',
+    )
     budget_year = models.PositiveIntegerField(default=2026)
     vat_rate = models.DecimalField(max_digits=5, decimal_places=2, default=Decimal('7.00'))
     social_security_rate = models.DecimalField(max_digits=5, decimal_places=2, default=Decimal('5.00'))
@@ -1680,6 +3022,29 @@ class CompanySetting(models.Model):
     tax_invoice_color = models.CharField(max_length=7, default='#2495db')
     receipt_color = models.CharField(max_length=7, default='#FFC0CB')
     customer_deposit_color = models.CharField(max_length=7, default='#F59E0B')
+    payment_voucher_color = models.CharField(
+        max_length=7, default='#0d6efd',
+        verbose_name='สีใบสำคัญจ่ายเงิน',
+    )
+    receipt_voucher_color = models.CharField(
+        max_length=7, default='#059669',
+        verbose_name='สีใบสำคัญรับเงิน',
+    )
+    vendor_deposit_color = models.CharField(
+        max_length=7, default='#6366F1',
+        verbose_name='สีใบจ่ายเงินมัดจำ',
+    )
+    pos_print_font_color = models.CharField(
+        max_length=7,
+        default='#000000',
+        verbose_name='สีตัวอักษรพิมพ์ POS 80 มม.',
+        help_text='เครื่องพิมพ์สลิปมักไม่พิมพ์สีและเทา — แนะนำสีดำ',
+    )
+    pos_print_font_size = models.PositiveSmallIntegerField(
+        default=13,
+        verbose_name='ขนาดตัวอักษรพิมพ์ POS 80 มม. (px)',
+        help_text='ขนาดตัวอักษรหลักของใบกำกับภาษีอย่างย่อเมื่อพิมพ์ม้วน 80 มม. (แนะนำ 12–16)',
+    )
     theme_preset = models.CharField(max_length=30, choices=WEB_THEME_PRESETS, default='classic')
     sidebar_color = models.CharField(max_length=7, default='#17385d')
     sidebar_text_color = models.CharField(max_length=7, default='#ffffff')
@@ -1695,18 +3060,95 @@ class CompanySetting(models.Model):
         verbose_name='Job Costing เชื่อมโยงบัญชี',
         help_text='ถ้าเปิด ระบบจะบันทึกรายการบัญชีเมื่อเบิกวัตถุดิบ บันทึกค่าแรง และจัดสรรค่าโสหุ้ย',
     )
+    virtual_journal_enabled = models.BooleanField(
+        default=False,
+        verbose_name='เปิดใช้สมุดรายวันเสมือน',
+        help_text='ถ้าเปิด รายการบัญชีจะลงสมุดเสมือนก่อน แล้ว Post ลง GL จริงทีหลัง — ถ้าปิด จะลงสมุดรายวันทั่วไปทันที',
+    )
+    DATE_DISPLAY_FORMAT_CHOICES = [
+        ('dmy_slash', 'dd/mm/yyyy'),
+        ('mdy_slash', 'mm/dd/yyyy'),
+        ('ymd_dash', 'yyyy-mm-dd'),
+    ]
+    sidebar_menu_customized = models.BooleanField(
+        default=False,
+        verbose_name='ใช้ Custom Menu',
+        help_text='เมื่อเปิด จะซ่อนรายการเมนูที่ไม่ได้เลือกในแถบด้านซ้าย',
+    )
+    sidebar_hidden_nav_keys = models.JSONField(
+        default=list,
+        blank=True,
+        verbose_name='รายการเมนูที่ซ่อน',
+        help_text='รายการ nav key ที่ไม่แสดงใน sidebar',
+    )
+    date_display_format = models.CharField(
+        max_length=20,
+        choices=DATE_DISPLAY_FORMAT_CHOICES,
+        default='dmy_slash',
+        verbose_name='รูปแบบแสดงวันที่',
+        help_text='ใช้แสดงวันที่ในรายการ ตาราง และรายงานของ Tenant นี้',
+    )
     NUMBERING_MODE_CHOICES = [('auto', 'อัตโนมัติ (Auto)'), ('manual', 'กำหนดเอง (Manual)')]
+    NUMBER_DIGITS_CHOICES = [(4, '4 หลัก'), (5, '5 หลัก')]
     quotation_numbering_mode = models.CharField(
         max_length=10, choices=NUMBERING_MODE_CHOICES, default='auto',
         verbose_name='เลขที่ใบเสนอราคา',
     )
     invoice_numbering_mode = models.CharField(
         max_length=10, choices=NUMBERING_MODE_CHOICES, default='auto',
-        verbose_name='เลขที่ใบกำกับภาษี / ใบส่งของ',
+        verbose_name='เลขที่ใบกำกับภาษี',
     )
     receipt_numbering_mode = models.CharField(
         max_length=10, choices=NUMBERING_MODE_CHOICES, default='auto',
         verbose_name='เลขที่ใบเสร็จรับเงิน',
+    )
+    delivery_note_numbering_mode = models.CharField(
+        max_length=10, choices=NUMBERING_MODE_CHOICES, default='auto',
+        verbose_name='เลขที่ใบส่งของ',
+    )
+    quotation_number_prefix = models.CharField(
+        max_length=20, blank=True, default='QT', verbose_name='Prefix ใบเสนอราคา',
+    )
+    invoice_number_prefix = models.CharField(
+        max_length=20, blank=True, default='INV', verbose_name='Prefix ใบกำกับภาษี',
+    )
+    receipt_number_prefix = models.CharField(
+        max_length=20, blank=True, default='REC', verbose_name='Prefix ใบเสร็จรับเงิน',
+    )
+    delivery_note_number_prefix = models.CharField(
+        max_length=20, blank=True, default='DN', verbose_name='Prefix ใบส่งของ',
+    )
+    quotation_number_format = models.CharField(
+        max_length=60, blank=True, default='{PREFIX}{SEQ}',
+        verbose_name='Format ใบเสนอราคา',
+        help_text='ใช้ {PREFIX} {YYYY} {YY} {MM} {DD} {SEQ}',
+    )
+    invoice_number_format = models.CharField(
+        max_length=60, blank=True, default='{PREFIX}{SEQ}',
+        verbose_name='Format ใบกำกับภาษี',
+        help_text='ใช้ {PREFIX} {YYYY} {YY} {MM} {DD} {SEQ}',
+    )
+    receipt_number_format = models.CharField(
+        max_length=60, blank=True, default='{PREFIX}{SEQ}',
+        verbose_name='Format ใบเสร็จรับเงิน',
+        help_text='ใช้ {PREFIX} {YYYY} {YY} {MM} {DD} {SEQ}',
+    )
+    delivery_note_number_format = models.CharField(
+        max_length=60, blank=True, default='{PREFIX}{SEQ}',
+        verbose_name='Format ใบส่งของ',
+        help_text='ใช้ {PREFIX} {YYYY} {YY} {MM} {DD} {SEQ}',
+    )
+    quotation_number_digits = models.PositiveSmallIntegerField(
+        choices=NUMBER_DIGITS_CHOICES, default=5, verbose_name='หลัก Running ใบเสนอราคา',
+    )
+    invoice_number_digits = models.PositiveSmallIntegerField(
+        choices=NUMBER_DIGITS_CHOICES, default=5, verbose_name='หลัก Running ใบกำกับภาษี',
+    )
+    receipt_number_digits = models.PositiveSmallIntegerField(
+        choices=NUMBER_DIGITS_CHOICES, default=5, verbose_name='หลัก Running ใบเสร็จรับเงิน',
+    )
+    delivery_note_number_digits = models.PositiveSmallIntegerField(
+        choices=NUMBER_DIGITS_CHOICES, default=5, verbose_name='หลัก Running ใบส่งของ',
     )
 
     class Meta:
@@ -1716,6 +3158,10 @@ class CompanySetting(models.Model):
 class Invoice(models.Model):
     tenant = models.ForeignKey('Tenant', on_delete=models.CASCADE, related_name='invoices', verbose_name='Tenant', null=True, blank=True)
     inv_no = models.CharField(max_length=30)
+    delivery_note_no = models.CharField(
+        max_length=40, blank=True, default='',
+        verbose_name='เลขที่ใบส่งของ',
+    )
     idate = models.DateField()
     due_date = models.DateField()
     customer = models.ForeignKey(Customer, on_delete=models.PROTECT)
@@ -1723,8 +3169,21 @@ class Invoice(models.Model):
         'JobOrder', null=True, blank=True, on_delete=models.SET_NULL,
         related_name='invoices', verbose_name='ใบสั่งงาน',
     )
+    warehouse = models.ForeignKey(
+        'Warehouse', null=True, blank=True, on_delete=models.SET_NULL,
+        related_name='invoices', verbose_name='คลังตัดสต็อก / Location',
+    )
     subtotal = models.DecimalField(max_digits=14, decimal_places=2)
     discount = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal('0.00'))
+    DISCOUNT_TYPE_CHOICES = [('amount', 'จำนวนเงิน'), ('percent', 'เปอร์เซ็นต์')]
+    discount_type = models.CharField(
+        max_length=10, choices=DISCOUNT_TYPE_CHOICES, default='amount',
+        verbose_name='ประเภทส่วนลด',
+    )
+    discount_percent = models.DecimalField(
+        max_digits=7, decimal_places=2, default=Decimal('0.00'),
+        verbose_name='ส่วนลด (%)',
+    )
     vat = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal('0.00'))
     total = models.DecimalField(max_digits=14, decimal_places=2)
     withholding_tax = models.DecimalField(
@@ -1739,8 +3198,51 @@ class Invoice(models.Model):
     payment_date = models.DateField(null=True, blank=True)
     journal = models.ForeignKey(Journal, null=True, blank=True, on_delete=models.SET_NULL)
     project_name = models.CharField(max_length=255, blank=True, default='', verbose_name='ชื่อโครงการ')
-    reference_doc = models.CharField(max_length=255, blank=True, default='', verbose_name='เอกสารอ้างอิง')
+    reference_doc = models.CharField(max_length=255, blank=True, default='', verbose_name='หมายเลขอ้างอิง')
+    salesperson = models.ForeignKey(
+        'Employee', null=True, blank=True, on_delete=models.SET_NULL,
+        related_name='invoices', verbose_name='พนักงานขาย',
+    )
+    print_signature = models.BooleanField(
+        default=True,
+        verbose_name='พิมพ์ลายเซ็นบนเอกสาร',
+        help_text='แสดงลายเซ็นบริษัทบนใบกำกับ ใบวางบิล ใบส่งของ และใบเสร็จ',
+    )
+    print_stamp = models.BooleanField(
+        default=True,
+        verbose_name='พิมพ์ตรายางบนเอกสาร',
+        help_text='แสดงตรายางบริษัทบนใบกำกับ ใบวางบิล ใบส่งของ และใบเสร็จ',
+    )
     note = models.TextField(blank=True)
+    tax_invoice_print_count = models.PositiveIntegerField(
+        default=0,
+        verbose_name='จำนวนครั้งที่เปิดพิมพ์ใบกำกับภาษี',
+    )
+    tax_invoice_original_printed_at = models.DateTimeField(
+        null=True, blank=True,
+        verbose_name='เวลาที่พิมพ์ต้นฉบับใบกำกับภาษี',
+    )
+    currency = models.ForeignKey(
+        'Currency', null=True, blank=True, on_delete=models.SET_NULL,
+        related_name='invoices', verbose_name='สกุลเงินเอกสาร',
+    )
+    exchange_rate = models.DecimalField(
+        max_digits=18, decimal_places=6, default=Decimal('1.000000'),
+        verbose_name='อัตราแลกเปลี่ยน (→ Base)',
+        help_text='1 หน่วยสกุลเงินเอกสาร = กี่หน่วยสกุลเงินหลัก',
+    )
+    foreign_subtotal = models.DecimalField(
+        max_digits=14, decimal_places=2, default=Decimal('0.00'),
+        verbose_name='มูลค่าก่อน VAT (สกุลเงินเอกสาร)',
+    )
+    foreign_vat = models.DecimalField(
+        max_digits=14, decimal_places=2, default=Decimal('0.00'),
+        verbose_name='VAT (สกุลเงินเอกสาร)',
+    )
+    foreign_total = models.DecimalField(
+        max_digits=14, decimal_places=2, default=Decimal('0.00'),
+        verbose_name='ยอดรวม (สกุลเงินเอกสาร)',
+    )
 
     class Meta:
         ordering = ['-id']
@@ -1759,6 +3261,10 @@ class Invoice(models.Model):
 class InvoiceItem(models.Model):
     invoice = models.ForeignKey(Invoice, related_name='items', on_delete=models.CASCADE)
     product = models.ForeignKey(Product, null=True, blank=True, on_delete=models.SET_NULL)
+    warehouse = models.ForeignKey(
+        'Warehouse', null=True, blank=True, on_delete=models.SET_NULL,
+        related_name='invoice_items', verbose_name='คลังตัดสต็อก / Location',
+    )
     line_no = models.CharField(max_length=30, blank=True, default='', verbose_name='หมายเลขหัวข้อ')
     description = models.CharField(max_length=255)
     unit = models.CharField(max_length=50, blank=True, default='', verbose_name='หน่วย')
@@ -1771,24 +3277,30 @@ class InvoiceItem(models.Model):
 
 
 def purchase_attachment_upload_to(instance, filename):
-    from datetime import datetime
     from django.utils.text import get_valid_filename
     tenant_slug = instance.tenant.slug if instance.tenant else 'default'
     safe_name = get_valid_filename(Path(filename).name)
-    pdate = instance.pdate
-    if isinstance(pdate, str):
-        pdate = datetime.strptime(pdate, '%Y-%m-%d').date()
-    elif pdate is None:
-        pdate = date.today()
+    pdate = _coerce_date_for_upload(instance.pdate)
     pur_no = instance.pur_no or 'PO'
     return f'purchases/{tenant_slug}/{pdate:%Y/%m}/{pur_no}_{safe_name}'
+
+
+def purchase_payment_proof_upload_to(instance, filename):
+    from django.utils.text import get_valid_filename
+    tenant_slug = instance.tenant.slug if instance.tenant else 'default'
+    safe_name = get_valid_filename(Path(filename).name)
+    pdate = _coerce_date_for_upload(instance.pdate)
+    pur_no = instance.pur_no or 'PO'
+    return f'purchases/{tenant_slug}/{pdate:%Y/%m}/{pur_no}_pay_{safe_name}'
 
 
 class Purchase(models.Model):
     DOC_KIND_CHOICES = [
         ('purchase', 'ใบสั่งซื้อ'),
         ('hire', 'ใบสั่งจ้าง'),
+        ('service', 'ใบสั่งค่าบริการ'),
     ]
+    WHT_DOC_KINDS = frozenset({'hire', 'service'})
     tenant = models.ForeignKey('Tenant', on_delete=models.CASCADE, related_name='purchases', verbose_name='Tenant', null=True, blank=True)
     pur_no = models.CharField(max_length=30)
     pdate = models.DateField()
@@ -1797,6 +3309,16 @@ class Purchase(models.Model):
     job_order = models.ForeignKey(
         'JobOrder', null=True, blank=True, on_delete=models.SET_NULL,
         related_name='purchases', verbose_name='ใบสั่งงาน',
+    )
+    warehouse = models.ForeignKey(
+        'Warehouse', null=True, blank=True, on_delete=models.SET_NULL,
+        related_name='purchases', verbose_name='คลังรับสินค้า / Location',
+    )
+    stock_received = models.BooleanField(
+        default=False, verbose_name='รับสินค้าเข้าคลังแล้ว',
+    )
+    received_at = models.DateTimeField(
+        null=True, blank=True, verbose_name='วันเวลารับสินค้า',
     )
     doc_kind = models.CharField(
         max_length=20, choices=DOC_KIND_CHOICES, default='purchase',
@@ -1823,16 +3345,73 @@ class Purchase(models.Model):
         null=True, blank=True,
         verbose_name='วันที่ใบกำกับภาษีซื้อ',
     )
+    currency = models.ForeignKey(
+        'Currency', null=True, blank=True, on_delete=models.SET_NULL,
+        related_name='purchases', verbose_name='สกุลเงินเอกสาร',
+    )
+    exchange_rate = models.DecimalField(
+        max_digits=18, decimal_places=6, default=Decimal('1.000000'),
+        verbose_name='อัตราแลกเปลี่ยน (→ Base)',
+    )
+    foreign_subtotal = models.DecimalField(
+        max_digits=14, decimal_places=2, default=Decimal('0.00'),
+        verbose_name='มูลค่าก่อน VAT (สกุลเงินเอกสาร)',
+    )
+    foreign_vat = models.DecimalField(
+        max_digits=14, decimal_places=2, default=Decimal('0.00'),
+        verbose_name='VAT (สกุลเงินเอกสาร)',
+    )
+    foreign_total = models.DecimalField(
+        max_digits=14, decimal_places=2, default=Decimal('0.00'),
+        verbose_name='ยอดรวม (สกุลเงินเอกสาร)',
+    )
     attachment = models.FileField(
         upload_to=purchase_attachment_upload_to, blank=True, null=True,
         verbose_name='ไฟล์แนบใบสั่งซื้อ',
     )
     attachment_name = models.CharField(max_length=255, blank=True)
     attachment_content_type = models.CharField(max_length=100, blank=True)
+    payment_proof = models.FileField(
+        upload_to=purchase_payment_proof_upload_to, blank=True, null=True,
+        verbose_name='หลักฐานการจ่ายเงิน',
+    )
+    payment_proof_name = models.CharField(max_length=255, blank=True)
+    payment_proof_content_type = models.CharField(max_length=100, blank=True)
 
     class Meta:
         ordering = ['-id']
         unique_together = [['tenant', 'pur_no']]
+
+    @classmethod
+    def is_wht_doc_kind(cls, doc_kind):
+        return (doc_kind or '') in cls.WHT_DOC_KINDS
+
+    @classmethod
+    def doc_kind_label_for(cls, doc_kind):
+        return dict(cls.DOC_KIND_CHOICES).get(doc_kind or 'purchase', 'ใบสั่งซื้อ')
+
+    @classmethod
+    def doc_kind_verb_for(cls, doc_kind):
+        return {
+            'hire': 'สั่งจ้าง',
+            'service': 'สั่งค่าบริการ',
+        }.get(doc_kind or '', 'สั่งซื้อ')
+
+    @property
+    def uses_wht(self):
+        return self.is_wht_doc_kind(self.doc_kind)
+
+    @property
+    def is_goods_order(self):
+        return (self.doc_kind or 'purchase') == 'purchase'
+
+    @property
+    def doc_kind_label(self):
+        return self.doc_kind_label_for(self.doc_kind)
+
+    @property
+    def doc_kind_verb(self):
+        return self.doc_kind_verb_for(self.doc_kind)
 
     @property
     def net_payable(self):
@@ -1855,6 +3434,22 @@ class Purchase(models.Model):
         if ct == 'application/pdf':
             return True
         name = self.attachment_name or (self.attachment.name if self.attachment else '')
+        return name.lower().endswith('.pdf')
+
+    @property
+    def payment_proof_is_image(self):
+        ct = (self.payment_proof_content_type or '').lower()
+        if ct.startswith('image/'):
+            return True
+        name = self.payment_proof_name or (self.payment_proof.name if self.payment_proof else '')
+        return Path(name).suffix.lower() in {'.jpg', '.jpeg', '.png'}
+
+    @property
+    def payment_proof_is_pdf(self):
+        ct = (self.payment_proof_content_type or '').lower()
+        if ct == 'application/pdf':
+            return True
+        name = self.payment_proof_name or (self.payment_proof.name if self.payment_proof else '')
         return name.lower().endswith('.pdf')
 
 
@@ -1883,15 +3478,10 @@ class Budget(models.Model):
 
 
 def electricity_bill_upload_to(instance, filename):
-    from datetime import datetime
     from django.utils.text import get_valid_filename
     tenant_slug = instance.tenant.slug if instance.tenant else 'default'
     safe_name = get_valid_filename(Path(filename).name)
-    bill_date = instance.bill_date
-    if isinstance(bill_date, str):
-        bill_date = datetime.strptime(bill_date, '%Y-%m-%d').date()
-    elif bill_date is None:
-        bill_date = date.today()
+    bill_date = _coerce_date_for_upload(instance.bill_date)
     return f'electricity_bills/{tenant_slug}/{bill_date:%Y/%m}/{instance.bill_no}_{safe_name}'
 
 
@@ -2045,13 +3635,105 @@ class FixedAsset(models.Model):
         return min(max(months, 0), self.useful_life_years * 12)
 
     @property
-    def accumulated_depreciation(self):
+    def posted_accumulated_depreciation(self):
+        """ยอดค่าเสื่อมสะสมจาก Journal ที่บันทึกผ่าน DepreciationRun."""
+        from django.db.models import Sum
+        total = self.depreciation_lines.aggregate(s=Sum('amount'))['s']
+        return (total or Decimal('0.00')).quantize(Decimal('0.01'))
+
+    @property
+    def scheduled_accumulated_depreciation(self):
+        """ประมาณการตามปฏิทิน (ยังไม่ผูก GL)."""
         amount = self.monthly_depreciation * Decimal(self.months_depreciated)
         return min(amount, self.depreciable_amount).quantize(Decimal('0.01'))
 
     @property
+    def accumulated_depreciation(self):
+        posted = self.posted_accumulated_depreciation
+        # ถ้าเคยลงบัญชีแล้ว ให้ยึดยอดจาก Journal (แม้เป็น 0 หลัง reverse ในอนาคต)
+        cache = getattr(self, '_prefetched_objects_cache', {})
+        if 'depreciation_lines' in cache:
+            has_posts = any(
+                getattr(line.run, 'status', 'posted') == 'posted'
+                for line in self.depreciation_lines.all()
+            )
+        else:
+            has_posts = posted > 0 or self.depreciation_lines.filter(run__status='posted').exists()
+        if has_posts:
+            return min(posted, self.depreciable_amount).quantize(Decimal('0.01'))
+        return self.scheduled_accumulated_depreciation
+
+    @property
     def book_value(self):
         return max(self.purchase_price - self.accumulated_depreciation, self.salvage_value).quantize(Decimal('0.01'))
+
+    @property
+    def remaining_depreciable(self):
+        return max(self.depreciable_amount - self.accumulated_depreciation, Decimal('0.00')).quantize(Decimal('0.01'))
+
+
+class DepreciationRun(models.Model):
+    """รอบบันทึกค่าเสื่อมราคาประจำเดือน → Journal Dr ค่าเสื่อม / Cr ค่าเสื่อมสะสม."""
+    STATUS_CHOICES = [
+        ('posted', 'บันทึกแล้ว'),
+        ('void', 'ยกเลิก'),
+    ]
+    tenant = models.ForeignKey(
+        'Tenant', on_delete=models.CASCADE, related_name='depreciation_runs',
+        null=True, blank=True,
+    )
+    period_year = models.PositiveSmallIntegerField(verbose_name='ปี')
+    period_month = models.PositiveSmallIntegerField(verbose_name='เดือน')
+    jdate = models.DateField(verbose_name='วันที่ลงบัญชี')
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='posted')
+    total_amount = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal('0.00'))
+    expense_account = models.ForeignKey(
+        Account, on_delete=models.PROTECT, related_name='depreciation_runs_expense',
+        verbose_name='บัญชีค่าเสื่อมราคา',
+    )
+    accum_account = models.ForeignKey(
+        Account, on_delete=models.PROTECT, related_name='depreciation_runs_accum',
+        verbose_name='บัญชีค่าเสื่อมราคาสะสม',
+    )
+    journal = models.ForeignKey(
+        Journal, null=True, blank=True, on_delete=models.SET_NULL,
+        related_name='depreciation_runs',
+    )
+    note = models.TextField(blank=True, default='')
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
+        related_name='depreciation_runs_created',
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-period_year', '-period_month', '-id']
+        unique_together = [['tenant', 'period_year', 'period_month']]
+        verbose_name = 'รอบตัดค่าเสื่อม'
+        verbose_name_plural = 'รอบตัดค่าเสื่อม'
+
+    def __str__(self):
+        return f'Dep {self.period_month:02d}/{self.period_year} ({self.total_amount})'
+
+    @property
+    def period_label(self):
+        return f'{self.period_month:02d}/{self.period_year}'
+
+
+class DepreciationRunLine(models.Model):
+    """รายการค่าเสื่อมต่อสินทรัพย์ในรอบ."""
+    run = models.ForeignKey(DepreciationRun, on_delete=models.CASCADE, related_name='lines')
+    asset = models.ForeignKey(FixedAsset, on_delete=models.PROTECT, related_name='depreciation_lines')
+    amount = models.DecimalField(max_digits=14, decimal_places=2)
+    book_value_after = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal('0.00'))
+
+    class Meta:
+        unique_together = [['run', 'asset']]
+        verbose_name = 'รายการตัดค่าเสื่อม'
+        verbose_name_plural = 'รายการตัดค่าเสื่อม'
+
+    def __str__(self):
+        return f'{self.asset.asset_code}: {self.amount}'
 
 
 class Receipt(models.Model):
@@ -2068,34 +3750,327 @@ class Receipt(models.Model):
     project_name = models.CharField(max_length=255, blank=True, default='', verbose_name='ชื่อโครงการ')
     reference_doc = models.CharField(max_length=255, blank=True, default='', verbose_name='เอกสารอ้างอิง')
     note = models.TextField(blank=True)
+    is_combined = models.BooleanField(default=False, verbose_name='ใบเสร็จรวมหลายใบกำกับ')
 
     class Meta:
         ordering = ['-id']
         unique_together = [['tenant', 'rec_no']]
 
 
-INCOME_TYPE_CHOICES = [
-    ('40_1',   '(1) เงินเดือน ค่าจ้าง ตามมาตรา 40(1)'),
-    ('40_2',   '(2) ค่าจ้างทำของ ค่าบริการ ตามมาตรา 40(2)'),
-    ('40_3',   '(3) ค่าแห่งลิขสิทธิ์ ตามมาตรา 40(3)'),
-    ('40_4a',  '(4) ดอกเบี้ย ตามมาตรา 40(4)ก'),
-    ('40_4b',  '(5) เงินปันผล ตามมาตรา 40(4)ข'),
-    ('40_5',   '(6) ค่าเช่า ตามมาตรา 40(5)'),
-    ('40_6',   '(7) วิชาชีพอิสระ ตามมาตรา 40(6)'),
-    ('40_7_8', '(8) ค่ารับเหมา ตามมาตรา 40(7)(8)'),
-    ('other',  '(9) อื่น ๆ'),
+class ReceiptAllocation(models.Model):
+    """Allocate one receipt amount across one or more invoices (ใบเสร็จรับเงินรวม)."""
+    receipt = models.ForeignKey(Receipt, on_delete=models.CASCADE, related_name='allocations')
+    invoice = models.ForeignKey(Invoice, on_delete=models.PROTECT, related_name='receipt_allocations')
+    amount = models.DecimalField(max_digits=14, decimal_places=2)
+    line_no = models.PositiveIntegerField(default=1)
+
+    class Meta:
+        ordering = ['line_no', 'id']
+        unique_together = [['receipt', 'invoice']]
+
+    def __str__(self):
+        return f'{self.receipt.rec_no} → {self.invoice.inv_no}: {self.amount}'
+
+
+ETAX_SOURCE_TYPES = [
+    ('invoice', 'ใบกำกับภาษี (e-Tax Invoice)'),
+    ('receipt', 'ใบเสร็จรับเงิน (e-Receipt)'),
 ]
+
+ETAX_DOC_TYPE_CODES = [
+    ('T01', 'T01 — ใบกำกับภาษี / Tax Invoice'),
+    ('T03', 'T03 — ใบเสร็จรับเงิน / Receipt'),
+]
+
+ETAX_STATUS = [
+    ('draft', 'ร่าง'),
+    ('generated', 'สร้าง XML แล้ว'),
+    ('signed', 'ลงนามดิจิทัลแล้ว'),
+    ('ready', 'พร้อมส่ง (ออฟไลน์)'),
+    ('submitted_stub', 'ทำเครื่องหมายส่งแล้ว (stub)'),
+    ('failed', 'ผิดพลาด'),
+]
+
+
+class ETaxDocument(models.Model):
+    """e-Tax Invoice / e-Receipt foundation — offline XML stub (not live RD/ETDA API)."""
+    tenant = models.ForeignKey(
+        'Tenant', on_delete=models.CASCADE, related_name='etax_documents',
+        null=True, blank=True,
+    )
+    source_type = models.CharField(max_length=20, choices=ETAX_SOURCE_TYPES)
+    invoice = models.ForeignKey(
+        Invoice, null=True, blank=True, on_delete=models.CASCADE,
+        related_name='etax_documents',
+    )
+    receipt = models.ForeignKey(
+        Receipt, null=True, blank=True, on_delete=models.CASCADE,
+        related_name='etax_documents',
+    )
+    doc_type_code = models.CharField(
+        max_length=10, choices=ETAX_DOC_TYPE_CODES, default='T01',
+        verbose_name='รหัสประเภทเอกสาร',
+    )
+    document_no = models.CharField(max_length=40, verbose_name='เลขที่เอกสาร')
+    issue_date = models.DateField(verbose_name='วันที่ออกเอกสาร')
+    status = models.CharField(max_length=20, choices=ETAX_STATUS, default='draft', db_index=True)
+    payload_json = models.JSONField(default=dict, blank=True)
+    xml_content = models.TextField(blank=True, default='')
+    xml_sha256 = models.CharField(max_length=64, blank=True, default='')
+    pdf_content = models.BinaryField(null=True, blank=True, verbose_name='ไฟล์ PDF/A-3')
+    pdf_sha256 = models.CharField(max_length=64, blank=True, default='')
+    pdf_signed = models.BooleanField(default=False, verbose_name='ลงนามดิจิทัลแล้ว')
+    signed_at = models.DateTimeField(null=True, blank=True)
+    signature_subject = models.CharField(max_length=255, blank=True, default='')
+    error_message = models.TextField(blank=True, default='')
+    generated_at = models.DateTimeField(null=True, blank=True)
+    generated_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
+        related_name='etax_documents_generated',
+    )
+    note = models.TextField(blank=True, default='')
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['-issue_date', '-id']
+        indexes = [
+            models.Index(fields=['tenant', 'status']),
+            models.Index(fields=['tenant', 'source_type', 'document_no']),
+        ]
+        constraints = [
+            models.UniqueConstraint(
+                fields=['tenant', 'invoice'],
+                condition=models.Q(invoice__isnull=False),
+                name='etax_unique_tenant_invoice',
+            ),
+            models.UniqueConstraint(
+                fields=['tenant', 'receipt'],
+                condition=models.Q(receipt__isnull=False),
+                name='etax_unique_tenant_receipt',
+            ),
+        ]
+        verbose_name = 'เอกสาร e-Tax / e-Receipt'
+        verbose_name_plural = 'เอกสาร e-Tax / e-Receipt'
+
+    def __str__(self):
+        return f'{self.doc_type_code} {self.document_no} ({self.get_status_display()})'
+
+
+class CombinedBillingNote(models.Model):
+    """ใบวางบิลรวม — รวมหลายใบกำกับของลูกค้าเดียวกัน"""
+    tenant = models.ForeignKey(
+        'Tenant', on_delete=models.CASCADE, related_name='combined_billing_notes',
+        verbose_name='Tenant', null=True, blank=True,
+    )
+    bn_no = models.CharField(max_length=30, verbose_name='เลขที่ใบวางบิลรวม')
+    bdate = models.DateField(verbose_name='วันที่')
+    due_date = models.DateField(null=True, blank=True, verbose_name='กำหนดชำระ')
+    customer = models.ForeignKey(Customer, on_delete=models.PROTECT, related_name='combined_billing_notes')
+    total = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal('0.00'))
+    note = models.TextField(blank=True, default='')
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-id']
+        unique_together = [['tenant', 'bn_no']]
+        verbose_name = 'ใบวางบิลรวม'
+        verbose_name_plural = 'ใบวางบิลรวม'
+
+    def __str__(self):
+        return self.bn_no
+
+
+class CombinedBillingNoteLine(models.Model):
+    billing_note = models.ForeignKey(
+        CombinedBillingNote, on_delete=models.CASCADE, related_name='lines',
+    )
+    invoice = models.ForeignKey(Invoice, on_delete=models.PROTECT, related_name='billing_note_lines')
+    amount = models.DecimalField(max_digits=14, decimal_places=2)
+    line_no = models.PositiveIntegerField(default=1)
+
+    class Meta:
+        ordering = ['line_no', 'id']
+        unique_together = [['billing_note', 'invoice']]
+
+
+class SalesContract(models.Model):
+    """แผนเรียกเก็บเงินลูกค้าเป็นงวด ๆ"""
+    STATUS_DRAFT = 'draft'
+    STATUS_ACTIVE = 'active'
+    STATUS_COMPLETED = 'completed'
+    STATUS_CANCELLED = 'cancelled'
+    STATUS_CHOICES = [
+        (STATUS_DRAFT, 'แบบร่าง'),
+        (STATUS_ACTIVE, 'ใช้งาน'),
+        (STATUS_COMPLETED, 'ครบงวดแล้ว'),
+        (STATUS_CANCELLED, 'ยกเลิก'),
+    ]
+    DOC_BILLING_NOTE = 'billing_note'
+    DOC_TAX_INVOICE = 'tax_invoice'
+    DOC_INVOICE_RECEIPT = 'invoice_receipt'
+    DOC_MODE_CHOICES = [
+        (DOC_BILLING_NOTE, 'แบ่งจ่ายใบวางบิล'),
+        (DOC_TAX_INVOICE, 'แบ่งจ่ายใบส่งสินค้า / ใบแจ้งหนี้ / ใบกำกับภาษี'),
+        (DOC_INVOICE_RECEIPT, 'แบ่งจ่ายใบกำกับภาษี / ใบเสร็จรับเงิน'),
+    ]
+
+    tenant = models.ForeignKey(
+        'Tenant', on_delete=models.CASCADE, related_name='sales_contracts',
+        null=True, blank=True,
+    )
+    contract_no = models.CharField(max_length=30, verbose_name='เลขที่แผน')
+    customer = models.ForeignKey(Customer, on_delete=models.PROTECT, related_name='sales_contracts')
+    title = models.CharField(max_length=255, verbose_name='ชื่อแผน / โครงการ')
+    contract_date = models.DateField(verbose_name='วันที่แผน')
+    total = models.DecimalField(max_digits=14, decimal_places=2, verbose_name='ยอดรวมทั้งสัญญา')
+    use_vat = models.BooleanField(default=True, verbose_name='คิด VAT')
+    doc_mode = models.CharField(
+        max_length=30, choices=DOC_MODE_CHOICES, default=DOC_TAX_INVOICE,
+        verbose_name='รูปแบบเอกสารต่องวด',
+    )
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default=STATUS_ACTIVE)
+    project_name = models.CharField(max_length=255, blank=True, default='')
+    reference_doc = models.CharField(max_length=255, blank=True, default='')
+    note = models.TextField(blank=True, default='')
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['-id']
+        unique_together = [['tenant', 'contract_no']]
+        verbose_name = 'แผนเรียกเก็บเป็นงวด'
+        verbose_name_plural = 'แผนเรียกเก็บเป็นงวด'
+
+    def __str__(self):
+        return f'{self.contract_no} — {self.title}'
+
+    @property
+    def billed_total(self):
+        return sum(
+            (line.amount for line in self.installments.all() if line.status in ('billed', 'paid')),
+            Decimal('0.00'),
+        )
+
+    @property
+    def paid_total(self):
+        return sum(
+            (line.amount for line in self.installments.all() if line.status == 'paid'),
+            Decimal('0.00'),
+        )
+
+
+class InstallmentLine(models.Model):
+    """งวดเรียกเก็บภายใต้แผนขาย"""
+    STATUS_PLANNED = 'planned'
+    STATUS_BILLED = 'billed'
+    STATUS_PAID = 'paid'
+    STATUS_SKIPPED = 'skipped'
+    STATUS_CHOICES = [
+        (STATUS_PLANNED, 'รอออกเอกสาร'),
+        (STATUS_BILLED, 'ออกเอกสารแล้ว'),
+        (STATUS_PAID, 'รับชำระแล้ว'),
+        (STATUS_SKIPPED, 'ข้าม'),
+    ]
+
+    contract = models.ForeignKey(SalesContract, on_delete=models.CASCADE, related_name='installments')
+    seq = models.PositiveIntegerField(verbose_name='ลำดับงวด')
+    label = models.CharField(max_length=255, blank=True, default='', verbose_name='ชื่องวด')
+    due_date = models.DateField(verbose_name='กำหนดเรียกเก็บ')
+    amount = models.DecimalField(max_digits=14, decimal_places=2, verbose_name='ยอดงวด')
+    doc_mode = models.CharField(
+        max_length=30, choices=SalesContract.DOC_MODE_CHOICES, blank=True, default='',
+        verbose_name='รูปแบบเอกสาร (ว่าง=ใช้ของแผน)',
+    )
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default=STATUS_PLANNED)
+    invoice = models.ForeignKey(
+        Invoice, null=True, blank=True, on_delete=models.SET_NULL,
+        related_name='installment_lines',
+    )
+    receipt = models.ForeignKey(
+        Receipt, null=True, blank=True, on_delete=models.SET_NULL,
+        related_name='installment_lines',
+    )
+    issued_at = models.DateField(null=True, blank=True)
+    note = models.TextField(blank=True, default='')
+
+    class Meta:
+        ordering = ['seq', 'id']
+        unique_together = [['contract', 'seq']]
+        verbose_name = 'งวดเรียกเก็บ'
+        verbose_name_plural = 'งวดเรียกเก็บ'
+
+    def __str__(self):
+        return f'{self.contract.contract_no} งวด {self.seq}'
+
+    def effective_doc_mode(self):
+        return self.doc_mode or self.contract.doc_mode
+
+    def display_label(self):
+        if self.label:
+            return self.label
+        total = self.contract.installments.count()
+        return f'งวดที่ {self.seq}/{total}'
+
+
+# แบบ 50 ทวิ / หนังสือรับรองหัก ณ ที่จ่าย — 6 ประเภทตามแบบฟอร์ม
+INCOME_TYPE_CHOICES = [
+    ('1', '(1) เงินเดือน ค่าจ้าง'),
+    ('2', '(2) ค่าธรรมเนียม ค่านายหน้า'),
+    ('3', '(3) ค่าแห่งลิขสิทธิ์'),
+    ('4', '(4) (ก) ดอกเบี้ย (ข) เงินปันผล'),
+    ('5', '(5) การจ่ายเงินมาตรา 3 เตรส รางวัล แข่งขัน ชิงโชค'),
+    ('6', '(6) อื่น ๆ (ระบุ)'),
+]
+INCOME_TYPE_OTHER = '6'
+INCOME_TYPE_LEGACY_MAP = {
+    '40_1': '1',
+    '40_2': '2',
+    '40_3': '3',
+    '40_4a': '4',
+    '40_4b': '4',
+    '40_4': '4',
+    '40_5': '6',
+    '40_6': '6',
+    '40_7_8': '6',
+    'other': '6',
+}
+
+
+def normalize_wht_income_type(value):
+    raw = (str(value or '')).strip()
+    if not raw:
+        return '2'
+    if raw in dict(INCOME_TYPE_CHOICES):
+        return raw
+    return INCOME_TYPE_LEGACY_MAP.get(raw, '6')
+
+
+def is_wht_income_type_other(value):
+    return normalize_wht_income_type(value) == INCOME_TYPE_OTHER
 
 
 class WithholdingTaxCertificate(models.Model):
     tenant = models.ForeignKey('Tenant', on_delete=models.CASCADE, related_name='withholding_certificates', verbose_name='Tenant', null=True, blank=True)
     certificate_no = models.CharField(max_length=30)
+    attachment_seq_no = models.CharField(
+        max_length=30,
+        blank=True,
+        default='',
+        verbose_name='ลำดับที่ในใบแนบ',
+        help_text='เว้นว่างได้ — ใส่เมื่อต้องการระบุลำดับบนใบแนบ',
+    )
     certificate_date = models.DateField()
     form_type = models.CharField(max_length=10, choices=WITHHOLDING_FORM_TYPES)
-    income_type = models.CharField(max_length=20, choices=INCOME_TYPE_CHOICES, blank=True, default='40_2')
+    income_type = models.CharField(max_length=20, choices=INCOME_TYPE_CHOICES, blank=True, default='2')
     income_description = models.CharField(max_length=255, blank=True)
     receipt = models.ForeignKey(Receipt, on_delete=models.CASCADE, null=True, blank=True)
     purchase = models.ForeignKey(Purchase, on_delete=models.CASCADE, null=True, blank=True)
+    payment_voucher = models.ForeignKey(
+        'PaymentVoucher', on_delete=models.CASCADE, null=True, blank=True,
+        related_name='withholding_certificates',
+        verbose_name='ใบสำคัญจ่าย',
+    )
     gross_amount = models.DecimalField(max_digits=14, decimal_places=2)
     withheld_amount = models.DecimalField(max_digits=14, decimal_places=2)
     tax_rate = models.DecimalField(max_digits=5, decimal_places=2)
@@ -2132,13 +4107,25 @@ class WithholdingTaxCertificate(models.Model):
         help_text='แสดงตรายางจากตั้งค่าบริษัทบนหนังสือรับรอง',
     )
 
+    @property
+    def income_type_form(self):
+        return normalize_wht_income_type(self.income_type)
+
+    @property
+    def income_type_label(self):
+        return dict(INCOME_TYPE_CHOICES).get(self.income_type_form, '')
+
     class Meta:
         ordering = ['-id']
-        unique_together = [['tenant', 'certificate_no']]
+        # certificate_no is mm-xxx and may repeat across different months/years;
+        # uniqueness within a month is enforced in form/save validation.
+        indexes = [
+            models.Index(fields=['tenant', 'certificate_date', 'certificate_no']),
+        ]
 
 
 class CreditDebitNote(models.Model):
-    NOTE_TYPE_CHOICES = [('credit', 'เครดิตโน้ต'), ('debit', 'เดบิตโน้ต')]
+    NOTE_TYPE_CHOICES = [('credit', 'ใบลดหนี้'), ('debit', 'ใบเพิ่มหนี้')]
     tenant = models.ForeignKey('Tenant', on_delete=models.CASCADE, related_name='credit_debit_notes', verbose_name='Tenant', null=True, blank=True)
     note_no = models.CharField(max_length=30)
     note_type = models.CharField(max_length=10, choices=NOTE_TYPE_CHOICES, default='credit')
@@ -2149,6 +4136,13 @@ class CreditDebitNote(models.Model):
     subtotal = models.DecimalField(max_digits=14, decimal_places=2)
     vat = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal('0.00'))
     total = models.DecimalField(max_digits=14, decimal_places=2)
+    ref_inv_no = models.CharField(max_length=30, blank=True, default='', verbose_name='เลขที่ใบกำกับเดิม')
+    ref_inv_date = models.DateField(null=True, blank=True, verbose_name='วันที่ใบกำกับเดิม')
+    ref_subtotal = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal('0.00'), verbose_name='มูลค่าตามใบกำกับเดิม')
+    ref_vat = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal('0.00'), verbose_name='ภาษีตามใบกำกับเดิม')
+    ref_total = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal('0.00'), verbose_name='ยอดรวมตามใบกำกับเดิม')
+    print_count = models.PositiveIntegerField(default=0, verbose_name='จำนวนครั้งที่เปิดพิมพ์')
+    original_printed_at = models.DateTimeField(null=True, blank=True, verbose_name='เวลาที่พิมพ์ต้นฉบับ')
     journal = models.ForeignKey('Journal', null=True, blank=True, on_delete=models.SET_NULL)
 
     class Meta:
@@ -2167,6 +4161,15 @@ class CreditDebitNoteItem(models.Model):
     amount = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal('0.00'))
 
 
+def payment_attachment_upload_to(instance, filename):
+    from django.utils.text import get_valid_filename
+    tenant_slug = instance.tenant.slug if getattr(instance, 'tenant', None) else 'default'
+    safe_name = get_valid_filename(Path(filename).name)
+    pdate = _coerce_date_for_upload(instance.pdate)
+    pay_no = instance.pay_no or 'PAY'
+    return f'payments/{tenant_slug}/{pdate:%Y/%m}/{pay_no}_{safe_name}'
+
+
 class Payment(models.Model):
     tenant = models.ForeignKey('Tenant', on_delete=models.CASCADE, related_name='payments', verbose_name='Tenant', null=True, blank=True)
     pay_no = models.CharField(max_length=30)
@@ -2177,10 +4180,32 @@ class Payment(models.Model):
     method = models.CharField(max_length=50, choices=PAYMENT_METHODS)
     journal = models.ForeignKey(Journal, null=True, blank=True, on_delete=models.SET_NULL)
     note = models.TextField(blank=True)
+    attachment = models.FileField(
+        upload_to=payment_attachment_upload_to, blank=True, null=True,
+        verbose_name='หลักฐานการจ่ายเงิน',
+    )
+    attachment_name = models.CharField(max_length=255, blank=True)
+    attachment_content_type = models.CharField(max_length=100, blank=True)
 
     class Meta:
         ordering = ['-id']
         unique_together = [['tenant', 'pay_no']]
+
+    @property
+    def attachment_is_image(self):
+        ct = (self.attachment_content_type or '').lower()
+        if ct.startswith('image/'):
+            return True
+        name = self.attachment_name or (self.attachment.name if self.attachment else '')
+        return Path(name).suffix.lower() in {'.jpg', '.jpeg', '.png'}
+
+    @property
+    def attachment_is_pdf(self):
+        ct = (self.attachment_content_type or '').lower()
+        if ct == 'application/pdf':
+            return True
+        name = self.attachment_name or (self.attachment.name if self.attachment else '')
+        return name.lower().endswith('.pdf')
 
 
 DEPOSIT_STATUS_CHOICES = [
@@ -2188,6 +4213,7 @@ DEPOSIT_STATUS_CHOICES = [
     ('partial', 'ใช้บางส่วน'),
     ('applied', 'ใช้ครบแล้ว'),
     ('refunded', 'คืนเงินแล้ว'),
+    ('cancelled', 'ยกเลิก'),
 ]
 
 
@@ -2200,10 +4226,32 @@ class CustomerDeposit(models.Model):
     applied_amount = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal('0.00'))
     refunded_amount = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal('0.00'))
     method = models.CharField(max_length=50, choices=PAYMENT_METHODS)
+    other_fees = models.DecimalField(
+        max_digits=14, decimal_places=2, default=Decimal('0.00'),
+        verbose_name='ค่าธรรมเนียมโอน/ธนาคาร',
+    )
+    other_fee_label = models.CharField(max_length=120, blank=True, default='', verbose_name='ประเภทค่าธรรมเนียม')
+    fee_account = models.ForeignKey(
+        Account, null=True, blank=True, on_delete=models.PROTECT,
+        related_name='customer_deposits_fee', verbose_name='บัญชีค่าธรรมเนียม',
+    )
     status = models.CharField(max_length=20, choices=DEPOSIT_STATUS_CHOICES, default='open')
     journal = models.ForeignKey(Journal, null=True, blank=True, on_delete=models.SET_NULL, related_name='customer_deposits')
+    # Also stores reverse journal when status=cancelled (cancel reverse entry)
     refund_journal = models.ForeignKey(Journal, null=True, blank=True, on_delete=models.SET_NULL, related_name='customer_deposit_refunds')
     note = models.TextField(blank=True)
+    document_title = models.CharField(
+        max_length=120,
+        blank=True,
+        default='ใบรับเงินมัดจำ',
+        verbose_name='ชื่อเอกสาร',
+    )
+    description = models.CharField(
+        max_length=255,
+        blank=True,
+        default='',
+        verbose_name='รายละเอียด',
+    )
 
     class Meta:
         ordering = ['-id']
@@ -2211,9 +4259,22 @@ class CustomerDeposit(models.Model):
 
     @property
     def balance(self):
+        if self.status == 'cancelled':
+            return Decimal('0.00')
         return (self.amount - self.applied_amount - self.refunded_amount).quantize(Decimal('0.01'))
 
+    @property
+    def can_cancel(self):
+        """Cancel allowed only when unused (not applied / refunded / cancelled)."""
+        return (
+            self.status == 'open'
+            and self.applied_amount == 0
+            and self.refunded_amount == 0
+        )
+
     def refresh_status(self):
+        if self.status == 'cancelled':
+            return self.status
         balance = self.balance
         if balance <= 0 and self.refunded_amount > 0 and self.applied_amount == 0:
             self.status = 'refunded'
@@ -2257,9 +4318,21 @@ class VendorDeposit(models.Model):
 
     @property
     def balance(self):
+        if self.status == 'cancelled':
+            return Decimal('0.00')
         return (self.amount - self.applied_amount - self.refunded_amount).quantize(Decimal('0.01'))
 
+    @property
+    def can_cancel(self):
+        return (
+            self.status == 'open'
+            and self.applied_amount == 0
+            and self.refunded_amount == 0
+        )
+
     def refresh_status(self):
+        if self.status == 'cancelled':
+            return self.status
         balance = self.balance
         if balance <= 0 and self.refunded_amount > 0 and self.applied_amount == 0:
             self.status = 'refunded'
@@ -2342,6 +4415,208 @@ class QuotationItem(models.Model):
         ordering = ['id']
 
 
+class SalesOrder(models.Model):
+    """ใบสั่งขาย — ขั้นกลางระหว่างใบเสนอราคาและใบส่งของ/ใบกำกับ."""
+    STATUS_CHOICES = [
+        ('draft', 'ร่าง'),
+        ('confirmed', 'ยืนยัน'),
+        ('partial', 'ส่งบางส่วน'),
+        ('delivered', 'ส่งครบ'),
+        ('invoiced', 'ออกใบกำกับแล้ว'),
+        ('cancelled', 'ยกเลิก'),
+    ]
+    tenant = models.ForeignKey(
+        'Tenant', on_delete=models.CASCADE, related_name='sales_orders', null=True, blank=True,
+    )
+    so_no = models.CharField(max_length=30, verbose_name='เลขที่ใบสั่งขาย')
+    sodate = models.DateField(verbose_name='วันที่')
+    expected_date = models.DateField(null=True, blank=True, verbose_name='กำหนดส่ง')
+    customer = models.ForeignKey(Customer, on_delete=models.PROTECT, related_name='sales_orders')
+    quotation = models.ForeignKey(
+        Quotation, null=True, blank=True, on_delete=models.SET_NULL,
+        related_name='sales_orders', verbose_name='ใบเสนอราคา',
+    )
+    warehouse = models.ForeignKey(
+        'Warehouse', null=True, blank=True, on_delete=models.SET_NULL,
+        related_name='sales_orders', verbose_name='คลัง',
+    )
+    subtotal = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal('0.00'))
+    discount = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal('0.00'))
+    DISCOUNT_TYPE_CHOICES = [('amount', 'จำนวนเงิน'), ('percent', 'เปอร์เซ็นต์')]
+    discount_type = models.CharField(
+        max_length=10, choices=DISCOUNT_TYPE_CHOICES, default='amount', verbose_name='ประเภทส่วนลด',
+    )
+    discount_percent = models.DecimalField(
+        max_digits=7, decimal_places=2, default=Decimal('0.00'), verbose_name='ส่วนลด (%)',
+    )
+    vat = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal('0.00'))
+    total = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal('0.00'))
+    VAT_TYPE_CHOICES = [('exclusive', 'Exclusive VAT'), ('inclusive', 'Inclusive VAT')]
+    vat_type = models.CharField(max_length=10, choices=VAT_TYPE_CHOICES, default='exclusive')
+    project_name = models.CharField(max_length=255, blank=True, default='', verbose_name='ชื่อโครงการ')
+    reference_doc = models.CharField(max_length=255, blank=True, default='', verbose_name='เอกสารอ้างอิง')
+    payment_terms = models.TextField(blank=True, default='', verbose_name='เงื่อนไขชำระเงิน')
+    salesperson = models.ForeignKey(
+        'Employee', null=True, blank=True, on_delete=models.SET_NULL,
+        related_name='sales_orders', verbose_name='พนักงานขาย',
+    )
+    note = models.TextField(blank=True, default='')
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='draft', db_index=True)
+    invoice = models.ForeignKey(
+        'Invoice', null=True, blank=True, on_delete=models.SET_NULL,
+        related_name='source_sales_orders', verbose_name='ใบกำกับภาษี',
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['-sodate', '-id']
+        unique_together = [['tenant', 'so_no']]
+        verbose_name = 'ใบสั่งขาย'
+        verbose_name_plural = 'ใบสั่งขาย'
+
+    def __str__(self):
+        return f'{self.so_no} — {self.customer.name}'
+
+
+class SalesOrderItem(models.Model):
+    sales_order = models.ForeignKey(SalesOrder, related_name='items', on_delete=models.CASCADE)
+    product = models.ForeignKey(Product, null=True, blank=True, on_delete=models.SET_NULL)
+    line_no = models.CharField(max_length=30, blank=True, default='', verbose_name='หมายเลขหัวข้อ')
+    description = models.CharField(max_length=2000, blank=True)
+    unit = models.CharField(max_length=50, blank=True, default='', verbose_name='หน่วย')
+    qty = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal('1.00'))
+    qty_delivered = models.DecimalField(
+        max_digits=14, decimal_places=2, default=Decimal('0.00'), verbose_name='จำนวนที่ส่งแล้ว',
+    )
+    unit_price = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal('0.00'))
+    amount = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal('0.00'))
+
+    class Meta:
+        ordering = ['id']
+
+    @property
+    def qty_remaining(self):
+        return max(Decimal(str(self.qty or 0)) - Decimal(str(self.qty_delivered or 0)), Decimal('0.00'))
+
+
+class DeliveryNote(models.Model):
+    """ใบส่งของแบบอิสระ — ตัดสต็อกเมื่อยืนยัน."""
+    STATUS_CHOICES = [
+        ('draft', 'ร่าง'),
+        ('confirmed', 'ยืนยันส่งของ'),
+        ('void', 'ยกเลิก'),
+    ]
+    tenant = models.ForeignKey(
+        'Tenant', on_delete=models.CASCADE, related_name='delivery_notes', null=True, blank=True,
+    )
+    dn_no = models.CharField(max_length=40, verbose_name='เลขที่ใบส่งของ')
+    dndate = models.DateField(verbose_name='วันที่ส่ง')
+    customer = models.ForeignKey(Customer, on_delete=models.PROTECT, related_name='delivery_notes')
+    sales_order = models.ForeignKey(
+        SalesOrder, null=True, blank=True, on_delete=models.SET_NULL,
+        related_name='delivery_notes', verbose_name='ใบสั่งขาย',
+    )
+    warehouse = models.ForeignKey(
+        'Warehouse', null=True, blank=True, on_delete=models.SET_NULL,
+        related_name='delivery_notes', verbose_name='คลังตัดสต็อก',
+    )
+    invoice = models.ForeignKey(
+        'Invoice', null=True, blank=True, on_delete=models.SET_NULL,
+        related_name='linked_delivery_notes', verbose_name='ใบกำกับภาษี',
+    )
+    project_name = models.CharField(max_length=255, blank=True, default='')
+    reference_doc = models.CharField(max_length=255, blank=True, default='')
+    note = models.TextField(blank=True, default='')
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='draft', db_index=True)
+    confirmed_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['-dndate', '-id']
+        unique_together = [['tenant', 'dn_no']]
+        verbose_name = 'ใบส่งของ'
+        verbose_name_plural = 'ใบส่งของ'
+
+    def __str__(self):
+        return f'{self.dn_no} — {self.customer.name}'
+
+
+class DeliveryNoteItem(models.Model):
+    delivery_note = models.ForeignKey(DeliveryNote, related_name='items', on_delete=models.CASCADE)
+    sales_order_item = models.ForeignKey(
+        SalesOrderItem, null=True, blank=True, on_delete=models.SET_NULL,
+        related_name='delivery_items',
+    )
+    product = models.ForeignKey(Product, null=True, blank=True, on_delete=models.SET_NULL)
+    line_no = models.CharField(max_length=30, blank=True, default='')
+    description = models.CharField(max_length=2000, blank=True)
+    unit = models.CharField(max_length=50, blank=True, default='')
+    qty = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal('1.00'))
+
+    class Meta:
+        ordering = ['id']
+
+
+class GoodsReceiptNote(models.Model):
+    """ใบรับสินค้า (GRN) — รับเข้าคลังเมื่อยืนยัน."""
+    STATUS_CHOICES = [
+        ('draft', 'ร่าง'),
+        ('confirmed', 'ยืนยันรับสินค้า'),
+        ('void', 'ยกเลิก'),
+    ]
+    tenant = models.ForeignKey(
+        'Tenant', on_delete=models.CASCADE, related_name='goods_receipts', null=True, blank=True,
+    )
+    grn_no = models.CharField(max_length=30, verbose_name='เลขที่ใบรับสินค้า')
+    grndate = models.DateField(verbose_name='วันที่รับ')
+    supplier = models.ForeignKey(
+        Supplier, on_delete=models.PROTECT, related_name='goods_receipts', verbose_name='ผู้จำหน่าย',
+    )
+    purchase = models.ForeignKey(
+        'Purchase', null=True, blank=True, on_delete=models.SET_NULL,
+        related_name='goods_receipts', verbose_name='ใบสั่งซื้อ',
+    )
+    warehouse = models.ForeignKey(
+        'Warehouse', null=True, blank=True, on_delete=models.SET_NULL,
+        related_name='goods_receipts', verbose_name='คลังรับสินค้า',
+    )
+    supplier_tax_invoice_no = models.CharField(max_length=50, blank=True, default='', verbose_name='เลขที่ใบกำกับภาษีซื้อ')
+    supplier_tax_invoice_date = models.DateField(null=True, blank=True, verbose_name='วันที่ใบกำกับภาษีซื้อ')
+    note = models.TextField(blank=True, default='')
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='draft', db_index=True)
+    confirmed_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['-grndate', '-id']
+        unique_together = [['tenant', 'grn_no']]
+        verbose_name = 'ใบรับสินค้า'
+        verbose_name_plural = 'ใบรับสินค้า'
+
+    def __str__(self):
+        return f'{self.grn_no} — {self.supplier.name}'
+
+
+class GoodsReceiptItem(models.Model):
+    goods_receipt = models.ForeignKey(GoodsReceiptNote, related_name='items', on_delete=models.CASCADE)
+    purchase_item = models.ForeignKey(
+        'PurchaseItem', null=True, blank=True, on_delete=models.SET_NULL,
+        related_name='receipt_items',
+    )
+    product = models.ForeignKey(Product, null=True, blank=True, on_delete=models.SET_NULL)
+    description = models.CharField(max_length=2000, blank=True)
+    unit = models.CharField(max_length=50, blank=True, default='')
+    qty = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal('1.00'))
+    unit_cost = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal('0.00'))
+    lot_number = models.CharField(max_length=80, blank=True, default='')
+
+    class Meta:
+        ordering = ['id']
+
+
 # Payroll Models
 class Employee(models.Model):
     tenant = models.ForeignKey('Tenant', on_delete=models.CASCADE, related_name='employees', verbose_name='Tenant', null=True, blank=True)
@@ -2381,6 +4656,18 @@ class Employee(models.Model):
     fuel_type = models.CharField(max_length=10, choices=FUEL_CHOICES, blank=True, verbose_name='ประเภทเชื้อเพลิง')
     commute_distance_km = models.DecimalField(max_digits=7, decimal_places=2, null=True, blank=True, verbose_name='ระยะทางบ้าน-ที่ทำงาน (KM)')
     annual_allowance = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal('60000.00'), verbose_name='ค่าลดหย่อนส่วนตัว (บาท/ปี)', help_text='รวมค่าลดหย่อนส่วนตัว คู่สมรส บุตร ประกันชีวิต ฯลฯ (ค่าลดหย่อนส่วนตัว 60,000 บาท/ปี)')
+    deduct_social_security = models.BooleanField(
+        default=True,
+        verbose_name='หักประกันสังคม',
+        help_text='ยกเลิกเมื่อเป็นผู้บริหารหรือผู้ที่ไม่ต้องหักประกันสังคม',
+    )
+    pdpa_erased_at = models.DateTimeField(
+        null=True, blank=True, verbose_name='ลบ/ปกปิดตาม PDPA เมื่อ',
+    )
+    pdpa_retained_for_tax = models.BooleanField(
+        default=False,
+        verbose_name='คงข้อมูลระบุตัวตนเพื่อเอกสารภาษี',
+    )
 
     class Meta:
         ordering = ['emp_no']
@@ -2639,3 +4926,953 @@ class OverheadAllocationLine(models.Model):
     allocation_rate = models.DecimalField(max_digits=8, decimal_places=4, default=Decimal('0.0000'))
     amount = models.DecimalField(max_digits=14, decimal_places=2)
     job_cost = models.ForeignKey(JobCost, null=True, blank=True, on_delete=models.SET_NULL)
+
+
+# ─── เงินสดย่อย (Petty Cash / Imprest) ───────────────────────────────────────
+
+PETTY_CASH_FUND_STATUS = [
+    ('active', 'ใช้งาน'),
+    ('closed', 'ปิดวงเงิน'),
+]
+PETTY_CASH_VOUCHER_STATUS = [
+    ('open', 'รอเบิกชดเชย'),
+    ('replenished', 'เบิกชดเชยแล้ว'),
+    ('void', 'ยกเลิก'),
+]
+
+
+class PettyCashFund(models.Model):
+    """วงเงินสดย่อยแบบ Imprest — ยอดบัญชีเงินสดย่อยคงที่จนกว่าจะปรับวงเงิน"""
+    tenant = models.ForeignKey(
+        'Tenant', on_delete=models.CASCADE, related_name='petty_cash_funds',
+        verbose_name='Tenant', null=True, blank=True,
+    )
+    name = models.CharField(max_length=120, default='เงินสดย่อยสำนักงาน', verbose_name='ชื่อวงเงิน')
+    float_amount = models.DecimalField(max_digits=14, decimal_places=2, verbose_name='วงเงินคงที่')
+    max_per_voucher = models.DecimalField(
+        max_digits=14, decimal_places=2, default=Decimal('3000.00'),
+        verbose_name='วงเงินสูงสุดต่อใบสำคัญ',
+        help_text='รายการที่สูงกว่านี้ควรจ่ายผ่านเช็ค/โอนแทน',
+    )
+    petty_cash_account = models.ForeignKey(
+        Account, on_delete=models.PROTECT, related_name='petty_cash_funds',
+        verbose_name='บัญชีเงินสดย่อย',
+    )
+    source_account = models.ForeignKey(
+        Account, on_delete=models.PROTECT, related_name='petty_cash_source_funds',
+        verbose_name='บัญชีเงินสด/ธนาคาร (ตั้งวงเงิน/เบิกชดเชย)',
+    )
+    custodian_name = models.CharField(max_length=120, blank=True, verbose_name='ผู้ดูแลเงินสดย่อย')
+    status = models.CharField(max_length=20, choices=PETTY_CASH_FUND_STATUS, default='active')
+    setup_journal = models.ForeignKey(
+        Journal, null=True, blank=True, on_delete=models.SET_NULL,
+        related_name='petty_cash_setups', verbose_name='รายการตั้งวงเงิน',
+    )
+    note = models.TextField(blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
+        related_name='created_petty_cash_funds',
+    )
+
+    class Meta:
+        ordering = ['-id']
+
+    def __str__(self):
+        return f'{self.name} ({self.float_amount})'
+
+    def open_vouchers_total(self):
+        total = (
+            self.vouchers.filter(status='open')
+            .aggregate(t=Sum('amount'))['t']
+            or Decimal('0.00')
+        )
+        return Decimal(total).quantize(Decimal('0.01'))
+
+    def estimated_cash_on_hand(self):
+        return (self.float_amount - self.open_vouchers_total()).quantize(Decimal('0.01'))
+
+
+def petty_cash_voucher_upload_to(instance, filename):
+    from django.utils.text import get_valid_filename
+    tenant_slug = 'default'
+    if instance.voucher and instance.voucher.tenant:
+        tenant_slug = instance.voucher.tenant.slug
+    safe_name = get_valid_filename(Path(filename).name)
+    return f'petty_cash/{tenant_slug}/{safe_name}'
+
+
+class PettyCashVoucher(models.Model):
+    """ใบสำคัญจ่ายเงินสดย่อย — ไม่ลงบัญชีทันที รอรวมตอนเบิกชดเชย"""
+    tenant = models.ForeignKey(
+        'Tenant', on_delete=models.CASCADE, related_name='petty_cash_vouchers',
+        verbose_name='Tenant', null=True, blank=True,
+    )
+    fund = models.ForeignKey(PettyCashFund, on_delete=models.CASCADE, related_name='vouchers')
+    voucher_no = models.CharField(max_length=30, verbose_name='เลขที่ใบสำคัญ')
+    vdate = models.DateField(verbose_name='วันที่')
+    requester_name = models.CharField(max_length=120, verbose_name='ผู้ขอเบิก')
+    amount = models.DecimalField(max_digits=14, decimal_places=2)
+    expense_account = models.ForeignKey(
+        Account, on_delete=models.PROTECT, related_name='petty_cash_vouchers',
+        verbose_name='บัญชีค่าใช้จ่าย',
+    )
+    description = models.CharField(max_length=255, verbose_name='รายการ')
+    has_receipt = models.BooleanField(default=True, verbose_name='มีใบเสร็จ/ใบกำกับ')
+    has_tax_invoice = models.BooleanField(default=False, verbose_name='มีใบกำกับภาษี (VAT)')
+    approved_by_name = models.CharField(max_length=120, blank=True, verbose_name='ผู้อนุมัติ')
+    status = models.CharField(max_length=20, choices=PETTY_CASH_VOUCHER_STATUS, default='open')
+    replenishment = models.ForeignKey(
+        'PettyCashReplenishment', null=True, blank=True, on_delete=models.SET_NULL,
+        related_name='vouchers',
+    )
+    note = models.TextField(blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
+        related_name='created_petty_cash_vouchers',
+    )
+
+    class Meta:
+        ordering = ['-vdate', '-id']
+        unique_together = [['tenant', 'voucher_no']]
+
+    def __str__(self):
+        return self.voucher_no
+
+
+class PettyCashVoucherAttachment(models.Model):
+    voucher = models.ForeignKey(PettyCashVoucher, related_name='attachments', on_delete=models.CASCADE)
+    file = models.FileField(upload_to=petty_cash_voucher_upload_to)
+    original_name = models.CharField(max_length=255)
+    uploaded_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['id']
+
+
+class PettyCashReplenishment(models.Model):
+    """เบิกชดเชยคืนวงเงิน — Dr ค่าใช้จ่าย / Cr เงินสดหรือธนาคาร (บัญชีเงินสดย่อยไม่เปลี่ยน)"""
+    tenant = models.ForeignKey(
+        'Tenant', on_delete=models.CASCADE, related_name='petty_cash_replenishments',
+        verbose_name='Tenant', null=True, blank=True,
+    )
+    fund = models.ForeignKey(PettyCashFund, on_delete=models.CASCADE, related_name='replenishments')
+    rep_no = models.CharField(max_length=30, verbose_name='เลขที่เบิกชดเชย')
+    rdate = models.DateField(verbose_name='วันที่เบิกชดเชย')
+    total_amount = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal('0.00'))
+    source_account = models.ForeignKey(
+        Account, on_delete=models.PROTECT, related_name='petty_cash_replenishments',
+        verbose_name='จ่ายจากบัญชี',
+    )
+    journal = models.ForeignKey(
+        Journal, null=True, blank=True, on_delete=models.SET_NULL,
+        related_name='petty_cash_replenishments',
+    )
+    note = models.TextField(blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
+        related_name='created_petty_cash_replenishments',
+    )
+
+    class Meta:
+        ordering = ['-rdate', '-id']
+        unique_together = [['tenant', 'rep_no']]
+
+    def __str__(self):
+        return self.rep_no
+
+
+class PettyCashCount(models.Model):
+    """นับเงินสดกระทบยอด — เงินสดในมือ + ใบสำคัญรอเคลียร์ ควรเท่ากับวงเงินคงที่"""
+    tenant = models.ForeignKey(
+        'Tenant', on_delete=models.CASCADE, related_name='petty_cash_counts',
+        verbose_name='Tenant', null=True, blank=True,
+    )
+    fund = models.ForeignKey(PettyCashFund, on_delete=models.CASCADE, related_name='counts')
+    count_date = models.DateField(verbose_name='วันที่นับ')
+    cash_on_hand = models.DecimalField(max_digits=14, decimal_places=2, verbose_name='เงินสดในมือ')
+    vouchers_open_total = models.DecimalField(
+        max_digits=14, decimal_places=2, default=Decimal('0.00'),
+        verbose_name='ใบสำคัญรอเคลียร์ (ณ วันนับ)',
+    )
+    float_amount = models.DecimalField(
+        max_digits=14, decimal_places=2, default=Decimal('0.00'),
+        verbose_name='วงเงินคงที่ (ณ วันนับ)',
+    )
+    difference = models.DecimalField(
+        max_digits=14, decimal_places=2, default=Decimal('0.00'),
+        verbose_name='ผลต่าง (เงินสด+ใบสำคัญ − วงเงิน)',
+    )
+    counted_by = models.CharField(max_length=120, blank=True, verbose_name='ผู้นับ/ผู้ตรวจ')
+    note = models.TextField(blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
+        related_name='created_petty_cash_counts',
+    )
+
+    class Meta:
+        ordering = ['-count_date', '-id']
+
+
+PAYMENT_VOUCHER_KIND = [
+    ('expense', 'จ่ายค่าใช้จ่าย'),
+    ('ap', 'จ่ายเจ้าหนี้'),
+]
+PAYMENT_VOUCHER_STATUS = [
+    ('open', 'รอจ่าย'),
+    ('partial', 'จ่ายบางส่วน'),
+    ('paid', 'จ่ายครบ'),
+    ('void', 'ยกเลิก'),
+]
+PAYMENT_VOUCHER_METHODS = [
+    ('เงินสด', 'เงินสด'),
+    ('โอนเงิน', 'โอนเงิน'),
+    ('เช็ค', 'เช็ค'),
+]
+
+
+def payment_voucher_attachment_upload_to(instance, filename):
+    from django.utils.text import get_valid_filename
+    tenant_slug = 'default'
+    if instance.voucher and instance.voucher.tenant:
+        tenant_slug = instance.voucher.tenant.slug
+    safe_name = get_valid_filename(Path(filename).name)
+    return f'payment_vouchers/{tenant_slug}/{safe_name}'
+
+
+def payment_voucher_settlement_upload_to(instance, filename):
+    from django.utils.text import get_valid_filename
+    tenant_slug = instance.tenant.slug if getattr(instance, 'tenant', None) else 'default'
+    safe_name = get_valid_filename(Path(filename).name)
+    pdate = _coerce_date_for_upload(instance.pdate)
+    pay_no = instance.pay_no or 'PVP'
+    return f'payment_vouchers/{tenant_slug}/{pdate:%Y/%m}/{pay_no}_{safe_name}'
+
+
+class PaymentVoucher(models.Model):
+    """ใบสำคัญจ่าย — จ่ายจากบัญชีเงินสด/ธนาคารใดก็ได้ (ไม่ใช่เงินสดย่อย) พร้อมประวัติทยอยจ่าย"""
+    tenant = models.ForeignKey(
+        'Tenant', on_delete=models.CASCADE, related_name='payment_vouchers',
+        verbose_name='Tenant', null=True, blank=True,
+    )
+    voucher_no = models.CharField(max_length=30, verbose_name='เลขที่ใบสำคัญ')
+    vdate = models.DateField(verbose_name='วันที่')
+    kind = models.CharField(max_length=20, choices=PAYMENT_VOUCHER_KIND, default='expense')
+    supplier = models.ForeignKey(
+        'Supplier', null=True, blank=True, on_delete=models.PROTECT,
+        related_name='payment_vouchers',
+    )
+    customer = models.ForeignKey(
+        'Customer', null=True, blank=True, on_delete=models.PROTECT,
+        related_name='payment_vouchers', verbose_name='ลูกค้าผู้รับเงิน',
+    )
+    purchase = models.ForeignKey(
+        'Purchase', null=True, blank=True, on_delete=models.SET_NULL,
+        related_name='payment_vouchers',
+    )
+    job_order = models.ForeignKey(
+        'JobOrder', null=True, blank=True, on_delete=models.SET_NULL,
+        related_name='payment_vouchers', verbose_name='ใบสั่งงาน',
+    )
+    payee_name = models.CharField(max_length=120, blank=True, verbose_name='ผู้รับเงิน')
+    requester_name = models.CharField(max_length=120, blank=True, verbose_name='ผู้ขอเบิก')
+    approved_by_name = models.CharField(max_length=120, blank=True, verbose_name='ผู้อนุมัติ')
+    total_amount = models.DecimalField(max_digits=14, decimal_places=2, verbose_name='ยอดที่ต้องจ่าย')
+    paid_amount = models.DecimalField(
+        max_digits=14, decimal_places=2, default=Decimal('0.00'), verbose_name='ยอดจ่ายแล้ว',
+    )
+    status = models.CharField(max_length=20, choices=PAYMENT_VOUCHER_STATUS, default='open')
+    description = models.CharField(max_length=255, verbose_name='รายการ')
+    expense_account = models.ForeignKey(
+        Account, null=True, blank=True, on_delete=models.PROTECT,
+        related_name='payment_vouchers', verbose_name='บัญชีค่าใช้จ่าย',
+    )
+    ap_account = models.ForeignKey(
+        Account, null=True, blank=True, on_delete=models.PROTECT,
+        related_name='ap_payment_vouchers', verbose_name='บัญชีเจ้าหนี้',
+    )
+    # ค่าใช้จ่ายอาจมี VAT + หัก ณ ที่จ่าย
+    subtotal = models.DecimalField(
+        max_digits=14, decimal_places=2, default=Decimal('0.00'),
+        verbose_name='มูลค่าก่อน VAT',
+    )
+    vat = models.DecimalField(
+        max_digits=14, decimal_places=2, default=Decimal('0.00'),
+        verbose_name='VAT',
+    )
+    vat_type = models.CharField(
+        max_length=10,
+        choices=[('none', 'ไม่มี VAT'), ('exclusive', 'แยกนอก'), ('inclusive', 'รวมใน')],
+        default='none',
+        verbose_name='ประเภท VAT',
+    )
+    withholding_tax = models.DecimalField(
+        max_digits=14, decimal_places=2, default=Decimal('0.00'),
+        verbose_name='ภาษีหัก ณ ที่จ่าย',
+    )
+    wht_rate_percent = models.DecimalField(
+        max_digits=5, decimal_places=2, default=Decimal('0.00'),
+        verbose_name='อัตราหัก ณ ที่จ่าย (%)',
+    )
+    tax_invoice_no = models.CharField(max_length=50, blank=True, default='', verbose_name='เลขที่ใบกำกับภาษี')
+    tax_invoice_date = models.DateField(null=True, blank=True, verbose_name='วันที่ใบกำกับภาษี')
+    has_receipt = models.BooleanField(default=True, verbose_name='มีใบเสร็จ/ใบกำกับ')
+    claim_vat = models.BooleanField(
+        default=True,
+        verbose_name='นำไปคำนวณภาษีซื้อ',
+        help_text='ปิดสำหรับค่าอาหาร/บันเทิงที่สรรพากรไม่อนุญาตให้หักภาษีซื้อ — VAT จะรวมในค่าใช้จ่าย',
+    )
+    note = models.TextField(blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
+        related_name='created_payment_vouchers',
+    )
+
+    class Meta:
+        ordering = ['-vdate', '-id']
+        unique_together = [['tenant', 'voucher_no']]
+
+    def __str__(self):
+        return self.voucher_no
+
+    @property
+    def gross_amount(self):
+        """ยอดรวมก่อนหัก ณ ที่จ่าย (subtotal + vat)"""
+        sub = Decimal(str(self.subtotal or 0))
+        vat = Decimal(str(self.vat or 0))
+        if sub > 0 or vat > 0:
+            return (sub + vat).quantize(Decimal('0.01'))
+        return Decimal(str(self.total_amount or 0)).quantize(Decimal('0.01'))
+
+    @property
+    def balance(self):
+        return (self.total_amount - self.paid_amount).quantize(Decimal('0.01'))
+
+    def refresh_status(self, save=True):
+        if self.status == 'void':
+            return self.status
+        paid = Decimal(str(self.paid_amount or 0)).quantize(Decimal('0.01'))
+        total = Decimal(str(self.total_amount or 0)).quantize(Decimal('0.01'))
+        if paid <= 0:
+            self.status = 'open'
+        elif paid < total:
+            self.status = 'partial'
+        else:
+            self.status = 'paid'
+        if save:
+            self.save(update_fields=['status', 'paid_amount'])
+        return self.status
+
+
+class PaymentVoucherAttachment(models.Model):
+    voucher = models.ForeignKey(PaymentVoucher, related_name='attachments', on_delete=models.CASCADE)
+    file = models.FileField(upload_to=payment_voucher_attachment_upload_to)
+    original_name = models.CharField(max_length=255)
+    uploaded_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['id']
+
+
+class PaymentVoucherPayment(models.Model):
+    """ประวัติการจ่ายเงินของใบสำคัญจ่าย — ทยอยจ่ายเป็นเงินสด/โอน/เช็ค"""
+    tenant = models.ForeignKey(
+        'Tenant', on_delete=models.CASCADE, related_name='payment_voucher_payments',
+        verbose_name='Tenant', null=True, blank=True,
+    )
+    voucher = models.ForeignKey(PaymentVoucher, related_name='settlements', on_delete=models.CASCADE)
+    pay_no = models.CharField(max_length=30, verbose_name='เลขที่การจ่าย')
+    pdate = models.DateField(verbose_name='วันที่จ่าย')
+    amount = models.DecimalField(max_digits=14, decimal_places=2)
+    method = models.CharField(max_length=50, choices=PAYMENT_VOUCHER_METHODS, default='เงินสด')
+    source_account = models.ForeignKey(
+        Account, on_delete=models.PROTECT, related_name='payment_voucher_payments',
+        verbose_name='จ่ายจากบัญชี',
+    )
+    journal = models.ForeignKey(
+        Journal, null=True, blank=True, on_delete=models.SET_NULL,
+        related_name='payment_voucher_payments',
+    )
+    note = models.TextField(blank=True)
+    attachment = models.FileField(
+        upload_to=payment_voucher_settlement_upload_to, blank=True, null=True,
+        verbose_name='หลักฐานการจ่าย',
+    )
+    attachment_name = models.CharField(max_length=255, blank=True)
+    is_void = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
+        related_name='created_payment_voucher_payments',
+    )
+
+    class Meta:
+        ordering = ['-pdate', '-id']
+        unique_together = [['tenant', 'pay_no']]
+
+    def __str__(self):
+        return self.pay_no
+
+
+RECEIPT_VOUCHER_KIND = [
+    ('income', 'รับรายได้อื่น'),
+    ('ar', 'รับลูกหนี้'),
+    ('capital', 'รับค่าหุ้น'),
+    ('deposit', 'รับเงินค้ำประกัน'),
+]
+RECEIPT_VOUCHER_STATUS = [
+    ('open', 'รอรับ'),
+    ('partial', 'รับบางส่วน'),
+    ('received', 'รับครบ'),
+    ('void', 'ยกเลิก'),
+]
+RECEIPT_VOUCHER_METHODS = PAYMENT_VOUCHER_METHODS
+
+
+def receipt_voucher_attachment_upload_to(instance, filename):
+    from django.utils.text import get_valid_filename
+    tenant_slug = 'default'
+    if instance.voucher and instance.voucher.tenant:
+        tenant_slug = instance.voucher.tenant.slug
+    safe_name = get_valid_filename(Path(filename).name)
+    return f'receipt_vouchers/{tenant_slug}/{safe_name}'
+
+
+def receipt_voucher_collection_upload_to(instance, filename):
+    from django.utils.text import get_valid_filename
+    tenant_slug = instance.tenant.slug if getattr(instance, 'tenant', None) else 'default'
+    safe_name = get_valid_filename(Path(filename).name)
+    pdate = _coerce_date_for_upload(instance.pdate)
+    rec_no = instance.rec_no or 'RVC'
+    return f'receipt_vouchers/{tenant_slug}/{pdate:%Y/%m}/{rec_no}_{safe_name}'
+
+
+class ReceiptVoucher(models.Model):
+    """ใบสำคัญรับ — รับเงินเข้าบัญชีเงินสด/ธนาคาร พร้อมประวัติทยอยรับ"""
+    tenant = models.ForeignKey(
+        'Tenant', on_delete=models.CASCADE, related_name='receipt_vouchers',
+        verbose_name='Tenant', null=True, blank=True,
+    )
+    voucher_no = models.CharField(max_length=30, verbose_name='เลขที่ใบสำคัญ')
+    vdate = models.DateField(verbose_name='วันที่')
+    kind = models.CharField(max_length=20, choices=RECEIPT_VOUCHER_KIND, default='income')
+    customer = models.ForeignKey(
+        'Customer', null=True, blank=True, on_delete=models.PROTECT,
+        related_name='receipt_vouchers',
+    )
+    supplier = models.ForeignKey(
+        'Supplier', null=True, blank=True, on_delete=models.PROTECT,
+        related_name='receipt_vouchers_as_payee',
+        verbose_name='คู่ค้า (กรณีรับจากผู้จำหน่าย)',
+    )
+    invoice = models.ForeignKey(
+        'Invoice', null=True, blank=True, on_delete=models.SET_NULL,
+        related_name='receipt_vouchers',
+    )
+    job_order = models.ForeignKey(
+        'JobOrder', null=True, blank=True, on_delete=models.SET_NULL,
+        related_name='receipt_vouchers', verbose_name='ใบสั่งงาน',
+    )
+    payer_name = models.CharField(max_length=120, blank=True, verbose_name='ผู้จ่ายเงิน')
+    receiver_name = models.CharField(max_length=120, blank=True, verbose_name='ผู้รับเงิน')
+    approved_by_name = models.CharField(max_length=120, blank=True, verbose_name='ผู้อนุมัติ')
+    total_amount = models.DecimalField(max_digits=14, decimal_places=2, verbose_name='ยอดที่ต้องรับ')
+    received_amount = models.DecimalField(
+        max_digits=14, decimal_places=2, default=Decimal('0.00'), verbose_name='ยอดรับแล้ว',
+    )
+    status = models.CharField(max_length=20, choices=RECEIPT_VOUCHER_STATUS, default='open')
+    description = models.CharField(max_length=255, verbose_name='รายการ')
+    revenue_account = models.ForeignKey(
+        Account, null=True, blank=True, on_delete=models.PROTECT,
+        related_name='receipt_vouchers', verbose_name='บัญชีรายได้',
+    )
+    ar_account = models.ForeignKey(
+        Account, null=True, blank=True, on_delete=models.PROTECT,
+        related_name='ar_receipt_vouchers', verbose_name='บัญชีลูกหนี้',
+    )
+    equity_account = models.ForeignKey(
+        Account, null=True, blank=True, on_delete=models.PROTECT,
+        related_name='capital_receipt_vouchers', verbose_name='บัญชีทุน',
+    )
+    deposit_account = models.ForeignKey(
+        Account, null=True, blank=True, on_delete=models.PROTECT,
+        related_name='deposit_receipt_vouchers', verbose_name='บัญชีเงินมัดจำ',
+    )
+    subtotal = models.DecimalField(
+        max_digits=14, decimal_places=2, default=Decimal('0.00'),
+        verbose_name='มูลค่าก่อน VAT',
+    )
+    vat = models.DecimalField(
+        max_digits=14, decimal_places=2, default=Decimal('0.00'),
+        verbose_name='VAT',
+    )
+    vat_type = models.CharField(
+        max_length=10,
+        choices=[('none', 'ไม่มี VAT'), ('exclusive', 'แยกนอก'), ('inclusive', 'รวมใน')],
+        default='none',
+        verbose_name='ประเภท VAT',
+    )
+    withholding_tax = models.DecimalField(
+        max_digits=14, decimal_places=2, default=Decimal('0.00'),
+        verbose_name='ภาษีหัก ณ ที่จ่าย (ลูกค้าหัก)',
+    )
+    wht_rate_percent = models.DecimalField(
+        max_digits=5, decimal_places=2, default=Decimal('0.00'),
+        verbose_name='อัตราหัก ณ ที่จ่าย (%)',
+    )
+    tax_invoice_no = models.CharField(max_length=50, blank=True, default='', verbose_name='เลขที่ใบกำกับภาษี')
+    tax_invoice_date = models.DateField(null=True, blank=True, verbose_name='วันที่ใบกำกับภาษี')
+    has_receipt = models.BooleanField(default=True, verbose_name='มีใบเสร็จ/ใบกำกับ')
+    claim_vat = models.BooleanField(
+        default=True,
+        verbose_name='แยกภาษีขาย',
+        help_text='ปิดแล้ว VAT จะรวมในรายได้',
+    )
+    note = models.TextField(blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
+        related_name='created_receipt_vouchers',
+    )
+
+    class Meta:
+        ordering = ['-vdate', '-id']
+        unique_together = [['tenant', 'voucher_no']]
+
+    def __str__(self):
+        return self.voucher_no
+
+    @property
+    def gross_amount(self):
+        sub = Decimal(str(self.subtotal or 0))
+        vat = Decimal(str(self.vat or 0))
+        if sub > 0 or vat > 0:
+            return (sub + vat).quantize(Decimal('0.01'))
+        return Decimal(str(self.total_amount or 0)).quantize(Decimal('0.01'))
+
+    @property
+    def balance(self):
+        return (self.total_amount - self.received_amount).quantize(Decimal('0.01'))
+
+    def refresh_status(self, save=True):
+        if self.status == 'void':
+            return self.status
+        received = Decimal(str(self.received_amount or 0)).quantize(Decimal('0.01'))
+        total = Decimal(str(self.total_amount or 0)).quantize(Decimal('0.01'))
+        if received <= 0:
+            self.status = 'open'
+        elif received < total:
+            self.status = 'partial'
+        else:
+            self.status = 'received'
+        if save:
+            self.save(update_fields=['status', 'received_amount'])
+        return self.status
+
+
+class ReceiptVoucherAttachment(models.Model):
+    voucher = models.ForeignKey(ReceiptVoucher, related_name='attachments', on_delete=models.CASCADE)
+    file = models.FileField(upload_to=receipt_voucher_attachment_upload_to)
+    original_name = models.CharField(max_length=255)
+    uploaded_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['id']
+
+
+class ReceiptVoucherCollection(models.Model):
+    """ประวัติการรับเงินของใบสำคัญรับ — ทยอยรับเป็นเงินสด/โอน/เช็ค"""
+    tenant = models.ForeignKey(
+        'Tenant', on_delete=models.CASCADE, related_name='receipt_voucher_collections',
+        verbose_name='Tenant', null=True, blank=True,
+    )
+    voucher = models.ForeignKey(ReceiptVoucher, related_name='settlements', on_delete=models.CASCADE)
+    rec_no = models.CharField(max_length=30, verbose_name='เลขที่การรับ')
+    pdate = models.DateField(verbose_name='วันที่รับ')
+    amount = models.DecimalField(max_digits=14, decimal_places=2)
+    method = models.CharField(max_length=50, choices=RECEIPT_VOUCHER_METHODS, default='เงินสด')
+    other_fees = models.DecimalField(
+        max_digits=14, decimal_places=2, default=Decimal('0.00'),
+        verbose_name='ค่าธรรมเนียมโอน/ธนาคาร',
+    )
+    other_fee_label = models.CharField(max_length=120, blank=True, default='', verbose_name='ประเภทค่าธรรมเนียม')
+    fee_account = models.ForeignKey(
+        Account, null=True, blank=True, on_delete=models.PROTECT,
+        related_name='receipt_voucher_collection_fees', verbose_name='บัญชีค่าธรรมเนียม',
+    )
+    dest_account = models.ForeignKey(
+        Account, on_delete=models.PROTECT, related_name='receipt_voucher_collections',
+        verbose_name='รับเข้าบัญชี',
+    )
+    journal = models.ForeignKey(
+        Journal, null=True, blank=True, on_delete=models.SET_NULL,
+        related_name='receipt_voucher_collections',
+    )
+    note = models.TextField(blank=True)
+    attachment = models.FileField(
+        upload_to=receipt_voucher_collection_upload_to, blank=True, null=True,
+        verbose_name='หลักฐานการรับ',
+    )
+    attachment_name = models.CharField(max_length=255, blank=True)
+    is_void = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
+        related_name='created_receipt_voucher_collections',
+    )
+
+    class Meta:
+        ordering = ['-pdate', '-id']
+        unique_together = [['tenant', 'rec_no']]
+
+    @property
+    def net_deposited(self):
+        return (
+            Decimal(str(self.amount or 0)) - Decimal(str(self.other_fees or 0))
+        ).quantize(Decimal('0.01'))
+
+    def __str__(self):
+        return self.rec_no
+
+
+def ai_ocr_saved_upload_to(instance, filename):
+    from django.utils.text import get_valid_filename
+    tenant_slug = getattr(getattr(instance, 'tenant', None), 'slug', None) or 'default'
+    today = date.today()
+    safe_name = get_valid_filename(Path(filename).name) or 'document.bin'
+    return f'ai_ocr/{tenant_slug}/{today:%Y/%m}/{uuid.uuid4().hex[:8]}_{safe_name}'
+
+
+class AiOcrSavedDocument(models.Model):
+    """Invoice image/PDF saved from mobile (or desktop) for later AI-OCR processing."""
+
+    STATUS_SAVED = 'saved'
+    STATUS_PROCESSED = 'processed'
+    STATUS_CHOICES = [
+        (STATUS_SAVED, 'รอทำรายการ'),
+        (STATUS_PROCESSED, 'ทำรายการแล้ว'),
+    ]
+
+    tenant = models.ForeignKey(
+        'Tenant', on_delete=models.CASCADE, related_name='ai_ocr_saved_documents',
+    )
+    uploaded_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
+        related_name='ai_ocr_saved_documents',
+    )
+    file = models.FileField(upload_to=ai_ocr_saved_upload_to)
+    original_name = models.CharField(max_length=255)
+    content_type = models.CharField(max_length=100, blank=True)
+    note = models.CharField(max_length=255, blank=True, default='')
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default=STATUS_SAVED, db_index=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    processed_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ['-created_at', '-id']
+        verbose_name = 'เอกสาร AI-OCR ที่บันทึกค้าง'
+        verbose_name_plural = 'เอกสาร AI-OCR ที่บันทึกค้าง'
+
+    def __str__(self):
+        return self.original_name or f'OCR#{self.pk}'
+
+    @property
+    def is_image(self):
+        ct = (self.content_type or '').lower()
+        name = (self.original_name or '').lower()
+        return ct.startswith('image/') or name.endswith(('.jpg', '.jpeg', '.png', '.webp', '.gif'))
+
+
+class ConsentRecord(models.Model):
+    """Immutable PDPA consent audit trail (signup / checkout / OCR / payments)."""
+    PURPOSE_SIGNUP = 'signup'
+    PURPOSE_CHECKOUT = 'checkout'
+    PURPOSE_OCR = 'ocr'
+    PURPOSE_PACKAGE_PAYMENT = 'package_payment'
+    PURPOSE_DSAR_EXPORT = 'dsar_export'
+    PURPOSE_DSAR_ERASE = 'dsar_erase'
+    PURPOSE_CHOICES = [
+        (PURPOSE_SIGNUP, 'สมัครใช้งาน'),
+        (PURPOSE_CHECKOUT, 'Checkout ร้านค้าออนไลน์'),
+        (PURPOSE_OCR, 'AI-OCR ประมวลผลเอกสาร'),
+        (PURPOSE_PACKAGE_PAYMENT, 'ชำระ/ต่ออายุแพ็กเกจ'),
+        (PURPOSE_DSAR_EXPORT, 'สิทธิเจ้าของข้อมูล — ส่งออก'),
+        (PURPOSE_DSAR_ERASE, 'สิทธิเจ้าของข้อมูล — ลบ/ปกปิด'),
+    ]
+
+    purpose = models.CharField(max_length=40, choices=PURPOSE_CHOICES, db_index=True)
+    granted = models.BooleanField(default=True)
+    privacy_version = models.CharField(max_length=20, blank=True, default='')
+    terms_version = models.CharField(max_length=20, blank=True, default='')
+    subject_name = models.CharField(max_length=255, blank=True, default='')
+    subject_email = models.EmailField(blank=True, default='')
+    subject_phone = models.CharField(max_length=40, blank=True, default='')
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL,
+        null=True, blank=True, related_name='consent_records',
+    )
+    tenant = models.ForeignKey(
+        'Tenant', on_delete=models.SET_NULL,
+        null=True, blank=True, related_name='consent_records',
+    )
+    ip_address = models.CharField(max_length=64, blank=True, default='')
+    user_agent = models.CharField(max_length=500, blank=True, default='')
+    evidence = models.CharField(
+        max_length=255, blank=True, default='',
+        help_text='เช่น accepted_privacy+accepted_terms / checkbox_ocr',
+    )
+    source_path = models.CharField(max_length=255, blank=True, default='')
+    related_object_type = models.CharField(max_length=60, blank=True, default='')
+    related_object_id = models.CharField(max_length=60, blank=True, default='')
+    meta = models.JSONField(default=dict, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        ordering = ['-created_at', '-id']
+        verbose_name = 'บันทึกความยินยอม (PDPA)'
+        verbose_name_plural = 'บันทึกความยินยอม (PDPA)'
+        indexes = [
+            models.Index(fields=['purpose', '-created_at']),
+            models.Index(fields=['subject_email', 'purpose']),
+        ]
+
+    def __str__(self):
+        flag = 'ยอมรับ' if self.granted else 'ปฏิเสธ'
+        who = self.subject_email or self.subject_name or (self.user_id and f'user#{self.user_id}') or 'anon'
+        return f'{self.get_purpose_display()} · {flag} · {who}'
+
+
+class SecurityIncident(models.Model):
+    """PDPA / security anomaly incident with explicit detected_at (72h clock start)."""
+
+    CAT_BULK_EXPORT = 'bulk_export'
+    CAT_UNUSUAL_LOGIN = 'unusual_login'
+    CAT_PRIVILEGE = 'privilege_escalation'
+    CAT_THRESHOLD = 'threshold_breach'
+    CATEGORY_CHOICES = [
+        (CAT_BULK_EXPORT, 'Export ข้อมูลจำนวนมาก'),
+        (CAT_UNUSUAL_LOGIN, 'Login จาก IP แปลกปลอม'),
+        (CAT_PRIVILEGE, 'ยกระดับสิทธิ์'),
+        (CAT_THRESHOLD, 'เกิน Threshold'),
+    ]
+
+    SEV_LOW = 'low'
+    SEV_MEDIUM = 'medium'
+    SEV_HIGH = 'high'
+    SEV_CRITICAL = 'critical'
+    SEVERITY_CHOICES = [
+        (SEV_LOW, 'ต่ำ'),
+        (SEV_MEDIUM, 'ปานกลาง'),
+        (SEV_HIGH, 'สูง'),
+        (SEV_CRITICAL, 'วิกฤต'),
+    ]
+
+    STATUS_OPEN = 'open'
+    STATUS_PENDING_REVIEW = 'pending_review'
+    STATUS_ACK = 'acknowledged'
+    STATUS_RESOLVED = 'resolved'
+    STATUS_CHOICES = [
+        (STATUS_OPEN, 'เปิด'),
+        (STATUS_PENDING_REVIEW, 'Pending Review'),
+        (STATUS_ACK, 'รับทราบแล้ว'),
+        (STATUS_RESOLVED, 'ปิดแล้ว'),
+    ]
+
+    tenant = models.ForeignKey(
+        'Tenant', on_delete=models.SET_NULL,
+        null=True, blank=True, related_name='security_incidents',
+    )
+    category = models.CharField(max_length=40, choices=CATEGORY_CHOICES, db_index=True)
+    severity = models.CharField(max_length=20, choices=SEVERITY_CHOICES, default=SEV_HIGH, db_index=True)
+    title = models.CharField(max_length=255)
+    summary = models.TextField(blank=True, default='')
+    detail = models.JSONField(default=dict, blank=True)
+    detected_at = models.DateTimeField(db_index=True)
+    notified_at = models.DateTimeField(null=True, blank=True, db_index=True)
+    notification_status = models.CharField(max_length=40, blank=True, default='')
+    notification_results = models.JSONField(default=dict, blank=True)
+    timeline = models.JSONField(default=list, blank=True)
+    actor_user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL,
+        null=True, blank=True, related_name='security_incidents_caused',
+    )
+    actor_username = models.CharField(max_length=150, blank=True, default='')
+    ip_address = models.CharField(max_length=64, blank=True, default='')
+    record_count = models.PositiveIntegerField(default=0)
+    threshold_key = models.CharField(max_length=80, blank=True, default='', db_index=True)
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default=STATUS_PENDING_REVIEW, db_index=True)
+    last_escalation_at = models.DateTimeField(
+        null=True, blank=True, db_index=True,
+        verbose_name='Escalation ล่าสุด',
+        help_text='ครั้งล่าสุดที่ส่ง escalation เมื่อใกล้ครบ 72 ชม.',
+    )
+    escalation_count = models.PositiveIntegerField(default=0, verbose_name='จำนวนครั้งที่ escalate')
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['-detected_at', '-id']
+        verbose_name = 'เหตุการณ์ความปลอดภัย'
+        verbose_name_plural = 'เหตุการณ์ความปลอดภัย'
+        indexes = [
+            models.Index(fields=['category', '-detected_at']),
+            models.Index(fields=['status', '-detected_at']),
+            models.Index(fields=['tenant', '-detected_at']),
+            models.Index(fields=['status', 'detected_at']),
+        ]
+
+    def __str__(self):
+        return f'[{self.severity}] {self.title} @ {self.detected_at}'
+
+    def pdpa_deadline_at(self):
+        return compute_pdpa_deadline(self.detected_at)
+
+    def hours_until_pdpa_deadline(self, now=None):
+        return hours_until_pdpa_deadline(self.detected_at, now=now)
+
+
+def compute_pdpa_deadline(detected_at, *, hours: int = 72):
+    """Function-node equivalent: deadline = detected_at + 72h (PDPA clock)."""
+    from datetime import timedelta
+    if not detected_at:
+        return None
+    return detected_at + timedelta(hours=int(hours or 72))
+
+
+def hours_until_pdpa_deadline(detected_at, *, now=None, hours: int = 72):
+    """Hours remaining until PDPA deadline (negative = overdue)."""
+    from django.utils import timezone as dj_tz
+    deadline = compute_pdpa_deadline(detected_at, hours=hours)
+    if not deadline:
+        return None
+    now = now or dj_tz.now()
+    return (deadline - now).total_seconds() / 3600.0
+
+
+BANK_RECON_STATUS = [
+    ('draft', 'ร่าง'),
+    ('completed', 'กระทบยอดแล้ว'),
+    ('void', 'ยกเลิก'),
+]
+
+BANK_RECON_ADJ_TYPES = [
+    ('outstanding_deposit', 'เงินฝากระหว่างทาง (+)'),
+    ('outstanding_check', 'เช็คค้างจ่าย (−)'),
+    ('bank_charge', 'ค่าธรรมเนียมธนาคาร (−)'),
+    ('bank_interest', 'ดอกเบี้ยรับ (+)'),
+    ('other_add', 'รายการอื่นบวก (+)'),
+    ('other_sub', 'รายการอื่นลบ (−)'),
+]
+
+
+class BankReconciliation(models.Model):
+    """งบกระทบยอดธนาคาร — เทียบยอดตามบัญชีกับใบ Statement."""
+    tenant = models.ForeignKey(
+        'Tenant', on_delete=models.CASCADE, related_name='bank_reconciliations',
+    )
+    account = models.ForeignKey(
+        Account, on_delete=models.PROTECT, related_name='bank_reconciliations',
+        verbose_name='บัญชีเงินฝากธนาคาร',
+    )
+    statement_date = models.DateField(verbose_name='วันที่ Statement')
+    statement_ending_balance = models.DecimalField(
+        max_digits=14, decimal_places=2, verbose_name='ยอดตาม Statement',
+    )
+    book_balance = models.DecimalField(
+        max_digits=14, decimal_places=2, default=Decimal('0.00'),
+        verbose_name='ยอดตามบัญชี (ณ วัน Statement)',
+    )
+    status = models.CharField(
+        max_length=20, choices=BANK_RECON_STATUS, default='draft', db_index=True,
+    )
+    note = models.TextField(blank=True, default='', verbose_name='หมายเหตุ')
+    statement_file = models.FileField(
+        upload_to='bank_statements/%Y/%m/', blank=True, null=True,
+        verbose_name='ไฟล์ Statement',
+    )
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
+        related_name='bank_reconciliations_created',
+    )
+    completed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
+        related_name='bank_reconciliations_completed',
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    completed_at = models.DateTimeField(null=True, blank=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['-statement_date', '-id']
+        indexes = [
+            models.Index(fields=['tenant', 'account', '-statement_date']),
+            models.Index(fields=['tenant', 'status']),
+        ]
+        verbose_name = 'งบกระทบยอดธนาคาร'
+        verbose_name_plural = 'งบกระทบยอดธนาคาร'
+
+    def __str__(self):
+        return f'{self.account.code} @ {self.statement_date} ({self.get_status_display()})'
+
+    @property
+    def is_editable(self):
+        return self.status == 'draft'
+
+
+class BankClearedLine(models.Model):
+    """รายการในบัญชีที่ติ๊กว่าขึ้นเงิน/ผ่านธนาคารแล้วในงบกระทบยอด."""
+    reconciliation = models.ForeignKey(
+        BankReconciliation, on_delete=models.CASCADE, related_name='cleared_lines',
+    )
+    journal_line = models.ForeignKey(
+        JournalLine, on_delete=models.CASCADE, related_name='bank_clears',
+    )
+    cleared_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        unique_together = [['reconciliation', 'journal_line']]
+        indexes = [
+            models.Index(fields=['journal_line']),
+        ]
+        verbose_name = 'รายการกระทบยอดแล้ว'
+        verbose_name_plural = 'รายการกระทบยอดแล้ว'
+
+    def __str__(self):
+        return f'clear JL#{self.journal_line_id} on recon#{self.reconciliation_id}'
+
+
+class BankReconciliationAdjustment(models.Model):
+    """รายการระหว่างทาง / รายการบน Statement ที่ยังไม่ลงบัญชี."""
+    reconciliation = models.ForeignKey(
+        BankReconciliation, on_delete=models.CASCADE, related_name='adjustments',
+    )
+    adj_type = models.CharField(
+        max_length=30, choices=BANK_RECON_ADJ_TYPES, default='outstanding_deposit',
+        verbose_name='ประเภท',
+    )
+    adj_date = models.DateField(null=True, blank=True, verbose_name='วันที่')
+    description = models.CharField(max_length=255, verbose_name='รายละเอียด')
+    amount = models.DecimalField(
+        max_digits=14, decimal_places=2, verbose_name='จำนวนเงิน',
+        help_text='ใส่จำนวนบวกเสมอ — ทิศทางบวก/ลบขึ้นกับประเภท',
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['id']
+        verbose_name = 'รายการปรับกระทบยอด'
+        verbose_name_plural = 'รายการปรับกระทบยอด'
+
+    def __str__(self):
+        return f'{self.get_adj_type_display()}: {self.amount}'
+
+    @property
+    def signed_amount(self):
+        amt = Decimal(str(self.amount or 0)).quantize(Decimal('0.01'))
+        if self.adj_type in ('outstanding_check', 'bank_charge', 'other_sub'):
+            return -amt
+        return amt

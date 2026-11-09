@@ -1,4 +1,5 @@
+{% load accounting_extras %}
 {% if company_settings.logo %}
-<img src="{{ company_settings.logo.url }}" alt="โลโก้บริษัท" class="doc-logo mb-2"
+<img src="{{ company_settings.logo.url }}" alt="{% ui_t %}โลโก้บริษัท{% endui_t %}" class="doc-logo mb-2"
      style="max-height:{{ company_settings.logo_height|default:72 }}px; width:auto; object-fit:contain; display:block;">
 {% endif %}

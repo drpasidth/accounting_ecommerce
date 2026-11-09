@@ -3,23 +3,23 @@
 {% block content %}
 <div class="d-flex justify-content-between align-items-start mb-3 flex-wrap gap-2">
     <div>
-        <h1 class="mb-0">📋 อายุเจ้าหนี้ (AP Aging)</h1>
-        <small class="text-muted">
-            ใบซื้อสถานะค้างชำระ
-            {% if current_fy %} — ปีงบประมาณ {{ current_fy.year_label }}{% endif %}
+        <h1 class="mb-0">{% ui_t %}📋 อายุเจ้าหนี้ (AP Aging){% endui_t %}</h1>
+        <small class="text-muted">{% ui_t %}
+            ใบซื้อสถานะค้างชำระ{% endui_t %}
+            {% if current_fy %}{% ui_t %} — ปีงบประมาณ{% endui_t %} {{ current_fy.year_label }}{% endif %}
         </small>
     </div>
-    <a href="{% tenant_url 'accounting:business_analysis' %}" class="btn btn-outline-secondary btn-sm">← กลับภาพรวม</a>
+    <a href="{% tenant_url 'accounting:business_analysis' %}" class="btn btn-outline-secondary btn-sm">{% ui_t %}← กลับภาพรวม{% endui_t %}</a>
 </div>
 
 <div class="card panel p-3 mb-4">
     <form method="get" class="row g-3 align-items-end">
         <div class="col-md-3">
-            <label class="form-label">ณ วันที่</label>
+            <label class="form-label">{% ui_t %}ณ วันที่{% endui_t %}</label>
             <input type="date" name="as_of" class="form-control" value="{{ as_of|date:'Y-m-d' }}">
         </div>
         <div class="col-md-2">
-            <button type="submit" class="btn btn-primary w-100">แสดงรายงาน</button>
+            <button type="submit" class="btn btn-primary w-100">{% ui_t %}แสดงรายงาน{% endui_t %}</button>
         </div>
     </form>
 </div>
@@ -37,17 +37,17 @@
 
 <div class="card panel p-0 mb-4">
     <div class="p-3 border-bottom">
-        <h5 class="mb-0">สรุปตามคู่ค้า</h5>
+        <h5 class="mb-0">{% ui_t %}สรุปตามคู่ค้า{% endui_t %}</h5>
     </div>
     <div class="table-responsive">
         <table class="table table-hover align-middle mb-0">
             <thead class="table-dark">
                 <tr>
-                    <th>คู่ค้า</th>
+                    <th>{% ui_t %}คู่ค้า{% endui_t %}</th>
                     {% for key, label in bucket_labels %}
                     <th class="text-end">{{ label }}</th>
                     {% endfor %}
-                    <th class="text-end">รวม</th>
+                    <th class="text-end">{% ui_t %}รวม{% endui_t %}</th>
                 </tr>
             </thead>
             <tbody>
@@ -60,13 +60,13 @@
                     <td class="text-end fw-semibold">{{ row.total|currency }}</td>
                 </tr>
             {% empty %}
-                <tr><td colspan="7" class="text-center text-muted py-4">ไม่มีเจ้าหนี้คงค้าง</td></tr>
+                <tr><td colspan="7" class="text-center text-muted py-4">{% ui_t %}ไม่มีเจ้าหนี้คงค้าง{% endui_t %}</td></tr>
             {% endfor %}
             </tbody>
             {% if report.summary_rows %}
             <tfoot class="table-light">
                 <tr>
-                    <th>รวมทั้งสิ้น</th>
+                    <th>{% ui_t %}รวมทั้งสิ้น{% endui_t %}</th>
                     {% for key, label in bucket_labels %}
                     <th class="text-end">{{ report.bucket_totals|dict_get:key|currency }}</th>
                     {% endfor %}
@@ -80,11 +80,11 @@
 
 <div class="card panel p-0">
     <div class="p-3 border-bottom">
-        <h5 class="mb-0">รายละเอียดใบซื้อ</h5>
+        <h5 class="mb-0">{% ui_t %}รายละเอียดใบซื้อ{% endui_t %}</h5>
     </div>
     <div class="table-responsive">
         <table class="table table-sm table-hover align-middle mb-0">
-            <thead><tr><th>เลขที่</th><th>วันที่</th><th>ครบกำหนด</th><th>คู่ค้า</th><th>ช่วงอายุ</th><th class="text-end">ยอด</th></tr></thead>
+            <thead><tr><th>{% ui_t %}เลขที่{% endui_t %}</th><th>{% ui_t %}วันที่{% endui_t %}</th><th>{% ui_t %}ครบกำหนด{% endui_t %}</th><th>{% ui_t %}คู่ค้า{% endui_t %}</th><th>{% ui_t %}ช่วงอายุ{% endui_t %}</th><th class="text-end">{% ui_t %}ยอด{% endui_t %}</th></tr></thead>
             <tbody>
             {% for row in report.detail_rows %}
                 <tr>
@@ -92,11 +92,11 @@
                     <td>{{ row.doc_date|date:'d/m/Y' }}</td>
                     <td>{{ row.due_date|date:'d/m/Y' }}</td>
                     <td>{{ row.party_label }}</td>
-                    <td>{{ row.bucket_label }}{% if row.days_overdue %} ({{ row.days_overdue }} วัน){% endif %}</td>
+                    <td>{{ row.bucket_label }}{% if row.days_overdue %} ({{ row.days_overdue }}{% ui_t %} วัน){% endui_t %}{% endif %}</td>
                     <td class="text-end">{{ row.amount|currency }}</td>
                 </tr>
             {% empty %}
-                <tr><td colspan="6" class="text-center text-muted py-4">ไม่มีรายการ</td></tr>
+                <tr><td colspan="6" class="text-center text-muted py-4">{% ui_t %}ไม่มีรายการ{% endui_t %}</td></tr>
             {% endfor %}
             </tbody>
         </table>

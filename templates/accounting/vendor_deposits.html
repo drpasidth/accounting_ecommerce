@@ -8,7 +8,12 @@
     .deposit-open-card { border-left: 4px solid #f59e0b; }
     .deposit-history-card { border-left: 4px solid #0ea5e9; }
     .deposit-search-select + .ts-wrapper { width: 100%; }
-    .ts-dropdown { z-index: 2000; }
+    #createDepositModal,
+    #applyDepositModal,
+    #refundDepositModal,
+    #cancelDepositModal { z-index: 1080; }
+    .modal-backdrop.show { z-index: 1070; }
+    .ts-dropdown { z-index: 1090; }
 </style>
 {% endblock %}
 
@@ -77,6 +82,15 @@
                                         data-balance="{{ deposit.balance }}">
                                     รับคืนเงิน
                                 </button>
+                                {% if deposit.can_cancel %}
+                                <button type="button" class="btn btn-sm btn-outline-dark cancel-deposit-btn mt-1"
+                                        data-id="{{ deposit.id }}"
+                                        data-depno="{{ deposit.dep_no }}"
+                                        data-supplier="{{ deposit.supplier.name }}"
+                                        data-amount="{{ deposit.amount }}">
+                                    ยกเลิกรายการ
+                                </button>
+                                {% endif %}
                             </td>
                         </tr>
                         {% endfor %}
@@ -138,6 +152,50 @@
     </div>
 </div>
 
+<form method="get" class="card bg-light border-0 mb-3 p-3" id="vendorDepositsDateFilterForm">
+    <div class="row g-2 align-items-end">
+        <div class="col-xl-5">
+            <label class="form-label fw-semibold">กรองประวัติตามวันที่จ่าย</label>
+            <div class="btn-group w-100 flex-wrap" role="group" aria-label="Vendor deposit date filters">
+                <input type="radio" class="btn-check" name="date_filter" id="vdFilterAll" value="all" {% if date_filter == 'all' %}checked{% endif %}>
+                <label class="btn btn-outline-secondary" for="vdFilterAll">ทั้งหมด</label>
+                <input type="radio" class="btn-check" name="date_filter" id="vdFilterToday" value="today" {% if date_filter == 'today' %}checked{% endif %}>
+                <label class="btn btn-outline-secondary" for="vdFilterToday">วันนี้</label>
+                <input type="radio" class="btn-check" name="date_filter" id="vdFilterWeek" value="week" {% if date_filter == 'week' %}checked{% endif %}>
+                <label class="btn btn-outline-secondary" for="vdFilterWeek">สัปดาห์นี้</label>
+                <input type="radio" class="btn-check" name="date_filter" id="vdFilterMonth" value="month" {% if date_filter == 'month' %}checked{% endif %}>
+                <label class="btn btn-outline-secondary" for="vdFilterMonth">เดือนนี้</label>
+                <input type="radio" class="btn-check" name="date_filter" id="vdFilter3Months" value="3months" {% if date_filter == '3months' %}checked{% endif %}>
+                <label class="btn btn-outline-secondary" for="vdFilter3Months">3 เดือน</label>
+                <input type="radio" class="btn-check" name="date_filter" id="vdFilterCustom" value="custom" {% if date_filter == 'custom' %}checked{% endif %}>
+                <label class="btn btn-outline-secondary" for="vdFilterCustom">กำหนดเอง</label>
+            </div>
+        </div>
+        <div class="col-md-3 col-lg-2">
+            <label class="form-label">จากวันที่</label>
+            <input type="date" name="start_date" class="form-control" value="{{ start_date }}">
+        </div>
+        <div class="col-md-3 col-lg-2">
+            <label class="form-label">ถึงวันที่</label>
+            <input type="date" name="end_date" class="form-control" value="{{ end_date }}">
+        </div>
+        <div class="col-md-6 col-lg-3">
+            <div class="d-flex gap-2 flex-wrap">
+                <button type="submit" class="btn btn-primary">กรองรายการ</button>
+                <a href="{% tenant_url 'accounting:vendor_deposits' %}" class="btn btn-outline-secondary">ล้างตัวกรอง</a>
+            </div>
+            {% if filter_start or filter_end %}
+            <div class="small text-muted mt-2">
+                แสดงประวัติ
+                {% if filter_start %}ตั้งแต่ {{ filter_start|date:'d/m/Y' }}{% endif %}
+                {% if filter_end %}ถึง {{ filter_end|date:'d/m/Y' }}{% endif %}
+                · {{ deposits|length }} รายการ
+            </div>
+            {% endif %}
+        </div>
+    </div>
+</form>
+
 <div class="card panel deposit-history-card">
     <div class="card-header d-flex align-items-center gap-2" style="background:#f8fafc;">
         <span>📋</span>
@@ -173,6 +231,7 @@
                             {% if deposit.status == 'open' %}<span class="badge bg-warning text-dark">คงเหลือ</span>
                             {% elif deposit.status == 'partial' %}<span class="badge bg-info text-dark">ใช้บางส่วน</span>
                             {% elif deposit.status == 'applied' %}<span class="badge bg-success">ใช้ครบแล้ว</span>
+                            {% elif deposit.status == 'cancelled' %}<span class="badge bg-dark">ยกเลิก</span>
                             {% else %}<span class="badge bg-secondary">รับคืนแล้ว</span>{% endif %}
                         </td>
                         <td class="text-center">
@@ -342,6 +401,42 @@
         </div>
     </div>
 </div>
+
+<div class="modal fade" id="cancelDepositModal" tabindex="-1">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header bg-dark text-white">
+                <h5 class="modal-title">ยกเลิกจ่ายเงินมัดจำ</h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+            </div>
+            <form method="post">
+                {% csrf_token %}
+                <input type="hidden" name="action" value="cancel_deposit">
+                <input type="hidden" name="deposit_id" id="cancelDepositId">
+                <div class="modal-body">
+                    <div class="alert alert-warning py-2 mb-3" id="cancelDepositInfo"></div>
+                    <p class="small text-muted mb-3">
+                        ใช้เมื่อยังไม่ตัดเข้าใบซื้อ — สร้างรายการกลับเข้าสมุดรายวันเสมือนก่อน
+                    </p>
+                    <div class="row g-3">
+                        <div class="col-sm-6">
+                            <label class="form-label">วันที่ยกเลิก</label>
+                            <input type="date" name="cdate" class="form-control" value="{{ today|date:'Y-m-d' }}" required>
+                        </div>
+                        <div class="col-sm-6">
+                            <label class="form-label">หมายเหตุ</label>
+                            <input type="text" name="note" class="form-control" placeholder="เช่น จำนวนเงินผิด">
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">ปิด</button>
+                    <button type="submit" class="btn btn-dark px-4">ยืนยันยกเลิก</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
 {% endblock %}
 
 {% block extra_scripts %}
@@ -350,6 +445,13 @@
 <script src="https://cdn.datatables.net/1.13.7/js/dataTables.bootstrap5.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/tom-select@2.3.1/dist/js/tom-select.complete.min.js"></script>
 <script>
+['createDepositModal', 'applyDepositModal', 'refundDepositModal', 'cancelDepositModal'].forEach(function (id) {
+    const el = document.getElementById(id);
+    if (el && el.parentElement !== document.body) {
+        document.body.appendChild(el);
+    }
+});
+
 function initDepositSearchSelect(selectEl, placeholder) {
     if (!selectEl || typeof TomSelect === 'undefined' || selectEl.tomselect) {
         return selectEl && selectEl.tomselect ? selectEl.tomselect : null;
@@ -391,6 +493,24 @@ $(document).ready(function () {
     });
 });
 
+(function () {
+    const filterForm = document.getElementById('vendorDepositsDateFilterForm');
+    if (!filterForm) return;
+    const customRadio = document.getElementById('vdFilterCustom');
+    filterForm.querySelectorAll('input[type="date"]').forEach(function (input) {
+        input.addEventListener('change', function () {
+            if (customRadio) customRadio.checked = true;
+        });
+    });
+    filterForm.querySelectorAll('input[name="date_filter"]').forEach(function (input) {
+        input.addEventListener('change', function () {
+            if (input.value !== 'custom') {
+                filterForm.submit();
+            }
+        });
+    });
+})();
+
 document.querySelectorAll('.apply-deposit-btn').forEach(function (btn) {
     btn.addEventListener('click', function () {
         const depositId = this.dataset.id;
@@ -431,6 +551,17 @@ document.querySelectorAll('.refund-deposit-btn').forEach(function (btn) {
         document.getElementById('refundDepositInfo').textContent = this.dataset.depno + ' — ' + this.dataset.supplier + ' รับคืนได้สูงสุด ' + balance.toLocaleString('th-TH', {minimumFractionDigits: 2}) + ' บาท';
         document.getElementById('refundDepositAmount').value = balance.toFixed(2);
         new bootstrap.Modal(document.getElementById('refundDepositModal')).show();
+    });
+});
+
+document.querySelectorAll('.cancel-deposit-btn').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+        const amount = parseFloat(this.dataset.amount) || 0;
+        document.getElementById('cancelDepositId').value = this.dataset.id;
+        document.getElementById('cancelDepositInfo').textContent =
+            this.dataset.depno + ' — ' + this.dataset.supplier +
+            ' ยอด ' + amount.toLocaleString('th-TH', {minimumFractionDigits: 2}) + ' บาท จะถูกยกเลิก';
+        bootstrap.Modal.getOrCreateInstance(document.getElementById('cancelDepositModal')).show();
     });
 });
 </script>

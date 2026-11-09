@@ -41,6 +41,7 @@
                             <label class="form-label fw-semibold">เบอร์โทรศัพท์</label>
                             <input type="text" name="phone" class="form-control" placeholder="0x-xxxx-xxxx">
                         </div>
+                        {% include 'accounting/_contact_branch_fields.html' %}
                         <div class="col-md-4">
                             <label class="form-label fw-semibold">เครดิต (วัน)</label>
                             <input type="number" name="credit_days" class="form-control" value="30" min="0">
@@ -49,6 +50,7 @@
                             <label class="form-label fw-semibold">ที่อยู่</label>
                             <textarea name="address" class="form-control" rows="3" placeholder="ที่อยู่สำหรับออกเอกสาร"></textarea>
                         </div>
+                        {% include 'accounting/_contact_extra_fields.html' %}
                     </div>
                 </form>
             </div>
@@ -99,13 +101,42 @@
                 </select>
             </div>
             <div class="col-md-4">
+                <label class="form-label">สกุลเงิน</label>
+                <select name="currency_code" id="salesCurrency" class="form-select">
+                    {% for c in currencies %}
+                    <option value="{{ c.code }}" {% if base_currency and c.code == base_currency.code %}selected{% endif %}
+                            data-rate="{{ c.latest_rate }}">
+                        {{ c.code }} — {{ c.name }}
+                    </option>
+                    {% empty %}
+                    <option value="THB" selected>THB</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="col-md-4" id="salesFxRateWrap">
+                <label class="form-label">อัตรา → {{ base_currency.code|default:"THB" }}</label>
+                <input type="number" step="0.000001" min="0.000001" name="exchange_rate" id="salesExchangeRate"
+                       class="form-control" value="1" title="1 หน่วยสกุลเงินเอกสาร = กี่หน่วยสกุลเงินหลัก">
+                <div class="form-text">ราคาในฟอร์มเป็นสกุลเงินเอกสาร — ระบบแปลงเป็น {{ base_currency.code|default:"THB" }} ก่อนลงบัญชี</div>
+            </div>
+            <div class="col-md-4">
                 <label class="form-label">ส่วนลดรวม</label>
-                <input type="number" step="0.01" name="discount" class="form-control" value="0">
+                <div class="input-group">
+                    <input type="number" step="0.01" min="0" name="discount" id="salesDiscount" class="form-control" value="0">
+                    <select name="discount_type" id="salesDiscountType" class="form-select" style="max-width:5.5rem;">
+                        <option value="amount" selected>บาท</option>
+                        <option value="percent">%</option>
+                    </select>
+                </div>
             </div>
             <div class="col-md-4 d-flex align-items-end">
                 <div class="form-check">
-                    <input class="form-check-input" type="checkbox" name="use_vat" id="use_vat" checked>
-                    <label class="form-check-label" for="use_vat">มี VAT 7%</label>
+                    <input class="form-check-input" type="checkbox" name="use_vat" id="use_vat" checked
+                           {% if current_company_setting.is_vat_registered %}disabled{% endif %}>
+                    <label class="form-check-label" for="use_vat">มี VAT 7%{% if current_company_setting.is_vat_registered %} (บังคับเมื่อจด VAT){% endif %}</label>
+                    {% if current_company_setting.is_vat_registered %}
+                    <input type="hidden" name="use_vat" value="on">
+                    {% endif %}
                 </div>
             </div>
             <div class="col-md-4 d-flex align-items-end">
@@ -161,13 +192,57 @@
                 </select>
             </div>
             <div class="col-md-4">
+                <label class="form-label">คลังตัดสต็อกเริ่มต้น / Location</label>
+                <select name="warehouse_id" id="salesWarehouseSelect" class="form-select" required>
+                    {% for wh in warehouses %}
+                    <option value="{{ wh.id }}" {% if wh.is_default %}selected{% endif %}>
+                        {{ wh.code }} — {{ wh.name }}{% if wh.is_default %} (หลัก){% endif %}
+                    </option>
+                    {% empty %}
+                    <option value="">ยังไม่มีคลัง — ตั้งค่าที่ Company Settings</option>
+                    {% endfor %}
+                </select>
+                <div class="form-text">ใช้เป็นค่าเริ่มต้นของแต่ละรายการ — เปลี่ยนทีละบรรทัดได้ในตารางสินค้า</div>
+            </div>
+            <div class="col-md-4">
                 <label class="form-label">ใบสั่งงาน (ถ้ามี)</label>
                 <select name="job_order_id" class="form-select">
                     <option value="">— ไม่ระบุงาน —</option>
                     {% for job in open_job_orders %}
-                    <option value="{{ job.id }}">{{ job.job_no }} — {{ job.description|default:job.product.name|default:'งานผลิต' }}</option>
+                    <option value="{{ job.id }}">{{ job.job_no }} — {% firstof job.description job.product.name "งานผลิต" %}</option>
                     {% endfor %}
                 </select>
+            </div>
+            <div class="col-md-4">
+                <label class="form-label">ชื่อโครงการ</label>
+                <input type="text" name="project_name" class="form-control" placeholder="ชื่อโครงการ (ถ้ามี)">
+            </div>
+            <div class="col-md-4">
+                <label class="form-label">หมายเลขอ้างอิง</label>
+                <input type="text" name="reference_doc" class="form-control" placeholder="เอกสาร/เลขอ้างอิง">
+            </div>
+            <div class="col-md-4">
+                <label class="form-label">พนักงานขาย</label>
+                <select name="salesperson_id" class="form-select">
+                    <option value="">-- เลือกพนักงานขาย --</option>
+                    {% for e in employees %}
+                    <option value="{{ e.id }}">{{ e.emp_no }} — {{ e.name }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="col-12">
+                <label class="form-label">ลายเซ็น / ตรายางบนเอกสารพิมพ์</label>
+                <div class="d-flex flex-wrap gap-4">
+                    <div class="form-check">
+                        <input class="form-check-input" type="checkbox" name="print_signature" id="print_signature" checked>
+                        <label class="form-check-label" for="print_signature">พิมพ์ลายเซ็น</label>
+                    </div>
+                    <div class="form-check">
+                        <input class="form-check-input" type="checkbox" name="print_stamp" id="print_stamp" checked>
+                        <label class="form-check-label" for="print_stamp">พิมพ์ตรายาง</label>
+                    </div>
+                </div>
+                <div class="form-text">ใช้กับใบกำกับภาษี · ใบวางบิล · ใบส่งของ · ใบเสร็จรับเงิน (ต้องมีไฟล์ในตั้งค่าบริษัท)</div>
             </div>
             <div class="col-12">
                 <label class="form-label">หมายเหตุ</label>
@@ -184,6 +259,7 @@
                 <button type="button" class="btn btn-outline-primary" id="add-product-row">เพิ่มรายการสินค้า</button>
             </div>
         </div>
+        <div class="form-text mb-2">เลือก <strong>-- ไม่ผูกสินค้า --</strong> แล้วพิมพ์รายละเอียดเองได้ (ไม่ตัดสต็อค) · หน่วยเลือกจากตั้งค่าบริษัท</div>
         <div class="table-responsive">
             <table class="table table-striped table-hover align-middle" id="sales-items-table">
                 <thead>
@@ -191,9 +267,9 @@
                         <th>สินค้า</th>
                         <th>รายละเอียด</th>
                         <th style="width:110px;">จำนวน</th>
-                        <th style="width:100px;">หน่วย</th>
+                        <th style="width:110px;">หน่วย</th>
                         <th style="width:140px;">ราคาต่อหน่วย</th>
-                        <th>คงเหลือ</th>
+                        <th style="min-width:240px;">Location ตัดขาย</th>
                         <th></th>
                     </tr>
                 </thead>
@@ -202,29 +278,51 @@
                     <tr>
                         <td>
                             <select name="product_id" class="form-select sales-product-select">
-                                <option value="">-- เลือกสินค้า --</option>
+                                <option value="">-- ไม่ผูกสินค้า --</option>
                                 {% for product in products %}
                                     <option value="{{ product.id }}"
                                             data-price="{{ product.price }}"
                                             data-unit="{{ product.unit }}"
-                                            data-name="{{ product.name }}">
+                                            data-name="{{ product.name }}"
+                                            data-ptype="{{ product.product_type }}">
                                         {{ product.code }} — {{ product.name }}
                                     </option>
                                 {% endfor %}
                             </select>
                         </td>
-                        <td><input type="text" name="item_description" class="form-control"></td>
+                        <td><input type="text" name="item_description" class="form-control sales-item-desc" placeholder="รายละเอียด (บังคับเมื่อไม่ผูกสินค้า)"></td>
                         <td><input type="number" step="0.01" name="qty" class="form-control" value="1"></td>
-                        <td><input type="text" name="item_unit" class="form-control sales-item-unit" value="" readonly tabindex="-1"></td>
+                        <td>
+                            <select name="item_unit" class="form-select sales-item-unit">
+                                <option value="">-- หน่วย --</option>
+                                {% for u in product_units %}
+                                <option value="{{ u.name }}">{{ u.name }}</option>
+                                {% endfor %}
+                            </select>
+                        </td>
                         <td><input type="number" step="0.01" name="price" class="form-control" value="0" placeholder="ราคา/หน่วย"></td>
-                        <td class="text-muted small">สต็อคติดลบได้</td>
+                        <td class="sales-stock-cell">
+                            <select name="item_warehouse_id" class="form-select form-select-sm sales-item-warehouse">
+                                {% for wh in warehouses %}
+                                <option value="{{ wh.id }}" {% if wh.is_default %}selected{% endif %}>
+                                    {{ wh.code }} — {{ wh.name }}{% if wh.is_default %} (หลัก){% endif %}
+                                </option>
+                                {% empty %}
+                                <option value="">ยังไม่มีคลัง</option>
+                                {% endfor %}
+                            </select>
+                            <div class="small text-muted mt-1 sales-loc-breakdown">เลือกสินค้าเพื่อดูคงเหลือ</div>
+                        </td>
                         <td><button type="button" class="btn btn-outline-danger btn-sm remove-product-row">ลบรายการ</button></td>
                     </tr>
                 {% endfor %}
                 </tbody>
             </table>
         </div>
-        <button type="submit" class="btn btn-primary">บันทึกรายการขาย</button>
+        <div class="d-flex flex-wrap gap-2 mt-3">
+            <button type="submit" class="btn btn-primary">บันทึกรายการขาย</button>
+            <a href="{% tenant_url 'accounting:sales' %}" class="btn btn-outline-secondary" title="Cancel">ยกเลิก</a>
+        </div>
     </form>
 </div>
 <div class="modal fade" id="addProductModal" tabindex="-1" aria-hidden="true">
@@ -267,51 +365,162 @@
         const productRowTemplate = `{% filter escapejs %}<tr>
                         <td>
                             <select name="product_id" class="form-select sales-product-select">
-                                <option value="">-- เลือกสินค้า --</option>
+                                <option value="">-- ไม่ผูกสินค้า --</option>
                                 {% for product in products %}
                                     <option value="{{ product.id }}"
                                             data-price="{{ product.price }}"
                                             data-unit="{{ product.unit }}"
-                                            data-name="{{ product.name }}">
+                                            data-name="{{ product.name }}"
+                                            data-ptype="{{ product.product_type }}">
                                         {{ product.code }} — {{ product.name }}
                                     </option>
                                 {% endfor %}
                             </select>
                         </td>
-                        <td><input type="text" name="item_description" class="form-control"></td>
+                        <td><input type="text" name="item_description" class="form-control sales-item-desc" placeholder="รายละเอียด (บังคับเมื่อไม่ผูกสินค้า)"></td>
                         <td><input type="number" step="0.01" name="qty" class="form-control" value="1"></td>
-                        <td><input type="text" name="item_unit" class="form-control sales-item-unit" value="" readonly tabindex="-1"></td>
+                        <td>
+                            <select name="item_unit" class="form-select sales-item-unit">
+                                <option value="">-- หน่วย --</option>
+                                {% for u in product_units %}
+                                <option value="{{ u.name }}">{{ u.name }}</option>
+                                {% endfor %}
+                            </select>
+                        </td>
                         <td><input type="number" step="0.01" name="price" class="form-control" value="0" placeholder="ราคา/หน่วย"></td>
-                        <td class="text-muted small">สต็อคติดลบได้</td>
+                        <td class="sales-stock-cell">
+                            <select name="item_warehouse_id" class="form-select form-select-sm sales-item-warehouse">
+                                {% for wh in warehouses %}
+                                <option value="{{ wh.id }}" {% if wh.is_default %}selected{% endif %}>
+                                    {{ wh.code }} — {{ wh.name }}{% if wh.is_default %} (หลัก){% endif %}
+                                </option>
+                                {% empty %}
+                                <option value="">ยังไม่มีคลัง</option>
+                                {% endfor %}
+                            </select>
+                            <div class="small text-muted mt-1 sales-loc-breakdown">เลือกสินค้าเพื่อดูคงเหลือ</div>
+                        </td>
                         <td><button type="button" class="btn btn-outline-danger btn-sm remove-product-row">ลบรายการ</button></td>
                     </tr>{% endfilter %}`;
+
+        window.SALES_WAREHOUSES = {{ warehouse_meta_json|default:"[]"|safe }};
+        window.SALES_PRODUCT_STOCK = {{ product_stock_by_warehouse_json|default:"{}"|safe }};
+
+        function selectedDefaultWarehouseId() {
+            const select = document.getElementById('salesWarehouseSelect');
+            return select ? select.value : '';
+        }
+
+        function formatQty(value) {
+            const num = Number(value || 0);
+            if (Number.isNaN(num)) return '0';
+            return Number.isInteger(num) ? String(num) : num.toFixed(2).replace(/\.?0+$/, '');
+        }
+
+        function ensureUnitOption(selectEl, unitValue) {
+            if (!selectEl || !unitValue) return;
+            let found = false;
+            Array.from(selectEl.options).forEach(function (opt) {
+                if (opt.value === unitValue) found = true;
+            });
+            if (!found) {
+                selectEl.add(new Option(unitValue, unitValue));
+            }
+            selectEl.value = unitValue;
+        }
+
+        function syncLineWarehouseOptions(row) {
+            const productSelect = row.querySelector('.sales-product-select');
+            const whSelect = row.querySelector('.sales-item-warehouse');
+            const breakdownEl = row.querySelector('.sales-loc-breakdown');
+            if (!whSelect) return;
+            const productId = productSelect ? productSelect.value : '';
+            const option = productSelect && productSelect.selectedIndex >= 0
+                ? productSelect.options[productSelect.selectedIndex] : null;
+            const ptype = option && option.value ? (option.dataset.ptype || 'product') : '';
+            const needsStock = !!(productId && ptype === 'product');
+            whSelect.disabled = !needsStock;
+            whSelect.required = needsStock;
+            const stockMap = productId ? ((window.SALES_PRODUCT_STOCK || {})[String(productId)] || {}) : {};
+            const current = whSelect.value || selectedDefaultWarehouseId();
+            Array.from(whSelect.options).forEach(function (opt) {
+                if (!opt.value) return;
+                const qty = formatQty(stockMap[String(opt.value)] || 0);
+                const base = (window.SALES_WAREHOUSES || []).find(function (wh) {
+                    return String(wh.id) === String(opt.value);
+                });
+                const label = base ? (base.code + ' — ' + base.name + (base.is_default ? ' (หลัก)' : '')) : opt.textContent;
+                opt.textContent = needsStock ? (label + ' | คงเหลือ ' + qty) : label;
+            });
+            if (current) whSelect.value = current;
+            if (!breakdownEl) return;
+            if (!productId) {
+                breakdownEl.textContent = 'ไม่ผูกสินค้า — ไม่ตัดสต็อค';
+                return;
+            }
+            if (ptype !== 'product') {
+                breakdownEl.textContent = 'บริการ — ไม่ตัดสต็อค';
+                return;
+            }
+            const lines = (window.SALES_WAREHOUSES || []).map(function (wh) {
+                const qty = formatQty(stockMap[String(wh.id)] || 0);
+                const marker = String(wh.id) === String(whSelect.value) ? ' ← ใช้ตัดขาย' : '';
+                return wh.code + ': ' + qty + marker;
+            });
+            breakdownEl.textContent = lines.length ? lines.join(' | ') : 'ยังไม่มีสต็อกตาม Location';
+        }
+
+        function refreshAllSalesStockCells() {
+            document.querySelectorAll('#sales-items-table tbody tr').forEach(syncLineWarehouseOptions);
+        }
+
+        function applyDefaultWarehouseToLines() {
+            const defaultId = selectedDefaultWarehouseId();
+            if (!defaultId) return;
+            document.querySelectorAll('#sales-items-table .sales-item-warehouse').forEach(function (sel) {
+                if (!sel.disabled) sel.value = defaultId;
+            });
+            refreshAllSalesStockCells();
+        }
 
         function applyProductToRow(selectEl) {
             const row = selectEl.closest('tr');
             if (!row) return;
             const option = selectEl.options[selectEl.selectedIndex];
-            const unitInput = row.querySelector('.sales-item-unit');
+            const unitSelect = row.querySelector('.sales-item-unit');
             const priceInput = row.querySelector('input[name="price"]');
             const descInput = row.querySelector('input[name="item_description"]');
-            if (unitInput) {
-                unitInput.value = option && option.value ? (option.dataset.unit || '') : '';
-            }
             if (option && option.value) {
+                if (unitSelect) {
+                    ensureUnitOption(unitSelect, option.dataset.unit || '');
+                }
                 if (priceInput && (!priceInput.value || Number(priceInput.value) === 0)) {
                     priceInput.value = option.dataset.price || '0';
                 }
                 if (descInput && !descInput.value.trim()) {
                     descInput.value = option.dataset.name || '';
                 }
+                if (unitSelect) unitSelect.title = 'หน่วยจากสินค้า (แก้ไขได้)';
+            } else {
+                if (unitSelect) {
+                    unitSelect.title = 'เลือกหน่วยจากตั้งค่า';
+                }
             }
+            syncLineWarehouseOptions(row);
         }
 
         if (addProductRowButton && salesItemsTableBody) {
             addProductRowButton.addEventListener('click', function () {
                 salesItemsTableBody.insertAdjacentHTML('beforeend', productRowTemplate);
-                const newSelect = salesItemsTableBody.querySelector('tr:last-child .sales-product-select');
+                const newRow = salesItemsTableBody.querySelector('tr:last-child');
+                const newSelect = newRow ? newRow.querySelector('.sales-product-select') : null;
                 if (newSelect && typeof window.initSalesProductSelect === 'function') {
                     window.initSalesProductSelect(newSelect);
+                }
+                if (newRow) {
+                    const whSelect = newRow.querySelector('.sales-item-warehouse');
+                    if (whSelect) whSelect.value = selectedDefaultWarehouseId();
+                    syncLineWarehouseOptions(newRow);
                 }
             });
             salesItemsTableBody.addEventListener('click', function (event) {
@@ -329,9 +538,18 @@
                 if (event.target.classList.contains('sales-product-select')) {
                     applyProductToRow(event.target);
                 }
+                if (event.target.classList.contains('sales-item-warehouse')) {
+                    syncLineWarehouseOptions(event.target.closest('tr'));
+                }
             });
             salesItemsTableBody.querySelectorAll('.sales-product-select').forEach(applyProductToRow);
         }
+
+        const salesWarehouseSelect = document.getElementById('salesWarehouseSelect');
+        if (salesWarehouseSelect) {
+            salesWarehouseSelect.addEventListener('change', applyDefaultWarehouseToLines);
+        }
+        refreshAllSalesStockCells();
 
         const useWhtCheckbox = document.getElementById('use_wht');
         const whtFields = document.getElementById('wht-fields');
@@ -394,18 +612,25 @@
                     <div class="col-md-4"><strong>วันที่ขาย:</strong> {{ sales_preview.sale_date }}</div>
                     <div class="col-md-4"><strong>รูปแบบ:</strong> {{ sales_preview.sale_mode_label }}</div>
                     <div class="col-md-4"><strong>ครบกำหนด:</strong> {{ sales_preview.due_date }}</div>
-                    <div class="col-md-8"><strong>หมายเหตุ:</strong> {{ sales_preview.note|default:'-' }}</div>
+                    <div class="col-md-8"><strong>คลังเริ่มต้น / Location:</strong> {{ sales_preview.warehouse_label|default:'—' }}</div>
+                    <div class="col-md-4"><strong>ชื่อโครงการ:</strong> {{ sales_preview.project_name|default:'—' }}</div>
+                    <div class="col-md-4"><strong>หมายเลขอ้างอิง:</strong> {{ sales_preview.reference_doc|default:'—' }}</div>
+                    <div class="col-md-4"><strong>พนักงานขาย:</strong> {{ sales_preview.salesperson_label|default:'—' }}</div>
+                    <div class="col-md-6"><strong>พิมพ์ลายเซ็น:</strong> {% if sales_preview.print_signature %}ใช่{% else %}ไม่{% endif %}</div>
+                    <div class="col-md-6"><strong>พิมพ์ตรายาง:</strong> {% if sales_preview.print_stamp %}ใช่{% else %}ไม่{% endif %}</div>
+                    <div class="col-md-12"><strong>หมายเหตุ:</strong> {{ sales_preview.note|default:'-' }}</div>
                 </div>
                 <h6>รายการสินค้า</h6>
                 <table class="table table-striped table-hover align-middle">
-                    <thead><tr><th>สินค้า</th><th>รายละเอียด</th><th>จำนวน</th><th>หน่วย</th><th>ราคาต่อหน่วย</th><th>จำนวนเงิน</th></tr></thead>
+                    <thead><tr><th>สินค้า</th><th>รายละเอียด</th><th>Location ตัดขาย</th><th>จำนวน</th><th>หน่วย</th><th>ราคาต่อหน่วย</th><th>จำนวนเงิน</th></tr></thead>
                     <tbody>
                     {% for item in sales_preview.items %}
                         <tr>
-                            <td>{{ item.product.code }} — {{ item.product.name }}</td>
+                            <td>{% if item.product %}{{ item.product.code }} — {{ item.product.name }}{% else %}— ไม่ผูกสินค้า —{% endif %}</td>
                             <td>{{ item.description }}</td>
+                            <td>{{ item.location_label }}</td>
                             <td>{{ item.qty }}</td>
-                            <td>{{ item.product.unit|default:"—" }}</td>
+                            <td>{{ item.unit|default:"—" }}</td>
                             <td>{{ item.price|currency }}</td>
                             <td>{{ item.amount|currency }}</td>
                         </tr>
@@ -431,11 +656,12 @@
                     <div class="col-lg-6">
                         <h6>ผลกระทบสต็อค</h6>
                         <table class="table table-striped table-hover align-middle">
-                            <thead><tr><th>สินค้า</th><th>ก่อนขาย</th><th>ขายออก</th><th>หลังขาย</th></tr></thead>
+                            <thead><tr><th>สินค้า</th><th>Location</th><th>ก่อนขาย</th><th>ขายออก</th><th>หลังขาย</th></tr></thead>
                             <tbody>
                             {% for row in sales_preview.stock_rows %}
                                 <tr>
                                     <td>{{ row.product.code }} — {{ row.product.name }}</td>
+                                    <td>{{ row.location_label }}</td>
                                     <td>{{ row.before_qty }}</td>
                                     <td>{{ row.qty }}</td>
                                     <td>{{ row.after_qty }}</td>
@@ -449,7 +675,7 @@
                     <div class="col-lg-4">
                         <table class="table table-sm">
                             <tr><th>ยอดก่อนส่วนลด</th><td class="text-end">{{ sales_preview.subtotal_before_discount|currency }}</td></tr>
-                            <tr><th>ส่วนลด</th><td class="text-end">{{ sales_preview.discount|currency }}</td></tr>
+                            <tr><th>ส่วนลด{% if sales_preview.discount_type == 'percent' %} ({{ sales_preview.discount_percent }}%){% endif %}</th><td class="text-end">{{ sales_preview.discount|currency }}</td></tr>
                             <tr><th>VAT</th><td class="text-end">{{ sales_preview.vat|currency }}</td></tr>
                             <tr><th>ยอดรวม</th><td class="text-end{% if not sales_preview.use_wht and not sales_preview.other_fees %} fw-bold{% endif %}">{{ sales_preview.total|currency }}</td></tr>
                             {% if sales_preview.use_wht %}
@@ -474,7 +700,8 @@
                     <input type="hidden" name="idate" value="{{ sales_preview.sale_date }}">
                     <input type="hidden" name="due_date" value="{{ sales_preview.due_date }}">
                     <input type="hidden" name="sale_mode" value="{{ sales_preview.sale_mode }}">
-                    <input type="hidden" name="discount" value="{{ sales_preview.discount }}">
+                    <input type="hidden" name="discount" value="{{ sales_preview.discount_input }}">
+                    <input type="hidden" name="discount_type" value="{{ sales_preview.discount_type }}">
                     {% if sales_preview.use_vat %}<input type="hidden" name="use_vat" value="on">{% endif %}
                     {% if sales_preview.use_wht %}<input type="hidden" name="use_wht" value="on">{% endif %}
                     <input type="hidden" name="wht_rate_choice" value="{{ sales_preview.wht_rate_choice }}">
@@ -483,15 +710,23 @@
                     <input type="hidden" name="other_fees" value="{{ sales_preview.other_fees_input }}">
                     <input type="hidden" name="vat_type" value="{{ sales_preview.vat_type }}">
                     <input type="hidden" name="note" value="{{ sales_preview.note }}">
+                    <input type="hidden" name="project_name" value="{{ sales_preview.project_name }}">
+                    <input type="hidden" name="reference_doc" value="{{ sales_preview.reference_doc }}">
+                    <input type="hidden" name="salesperson_id" value="{{ sales_preview.salesperson_id }}">
+                    {% if sales_preview.print_signature %}<input type="hidden" name="print_signature" value="on">{% endif %}
+                    {% if sales_preview.print_stamp %}<input type="hidden" name="print_stamp" value="on">{% endif %}
                     <input type="hidden" name="job_order_id" value="{{ sales_preview.job_order_id }}">
+                    <input type="hidden" name="warehouse_id" value="{{ sales_preview.warehouse_id }}">
                     {% for field_name, code in sales_preview.account_values.items %}
                     <input type="hidden" name="{{ field_name }}" value="{{ code }}">
                     {% endfor %}
                     {% for item in sales_preview.items %}
-                        <input type="hidden" name="product_id" value="{{ item.product.id }}">
+                        <input type="hidden" name="product_id" value="{% if item.product %}{{ item.product.id }}{% endif %}">
                         <input type="hidden" name="item_description" value="{{ item.description }}">
+                        <input type="hidden" name="item_unit" value="{{ item.unit }}">
                         <input type="hidden" name="qty" value="{{ item.qty }}">
                         <input type="hidden" name="price" value="{{ item.price }}">
+                        <input type="hidden" name="item_warehouse_id" value="{{ item.warehouse_id }}">
                     {% endfor %}
                     <button type="submit" class="btn btn-primary">ยืนยันการบันทึก</button>
                 </form>
@@ -521,9 +756,10 @@ document.addEventListener('DOMContentLoaded', function () {
             create: false,
             maxItems: 1,
             maxOptions: 40,
+            allowEmptyOption: true,
             searchField: ['text'],
             sortField: { field: 'text', direction: 'asc' },
-            placeholder: 'พิมพ์รหัสหรือชื่อสินค้า...',
+            placeholder: 'เลือกสินค้า หรือไม่ผูกสินค้า...',
             render: {
                 no_results: function () {
                     return '<div class="no-results">ไม่พบสินค้าที่ตรงกับคำค้น</div>';
@@ -580,5 +816,19 @@ document.addEventListener('DOMContentLoaded', function () {
         },
     });
 });
+
+(function () {
+  const cur = document.getElementById('salesCurrency');
+  const rate = document.getElementById('salesExchangeRate');
+  if (!cur || !rate) return;
+  function syncRate() {
+    const opt = cur.options[cur.selectedIndex];
+    const r = opt && opt.dataset.rate ? opt.dataset.rate : '';
+    rate.value = r || '1';
+    rate.required = !!(opt && opt.value && opt.dataset.rate === '');
+  }
+  cur.addEventListener('change', syncRate);
+  syncRate();
+})();
 </script>
 {% endblock %}

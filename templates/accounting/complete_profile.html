@@ -1,9 +1,10 @@
+{% load accounting_extras %}
 <!DOCTYPE html>
 <html lang="th">
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>ข้อมูลผู้สมัครใช้งาน — {{ app_title }}</title>
+    <title>{% ui_t %}ข้อมูลผู้สมัครใช้งาน{% endui_t %} — {{ app_title }}</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@300;400;500;600;700&display=swap" rel="stylesheet">
@@ -206,37 +207,37 @@
 
     <main class="wrap">
         <div class="hero">
-            <h1>ยินดีด้วยเราได้สร้างบริษัทให้คุณเรียบร้อยแล้ว</h1>
-            <p>เพื่อการใช้งานที่ครบถ้วนสมบูรณ์ กรุณาให้ข้อมูลเพิ่มเติม</p>
+            <h1>{% ui_t %}ยินดีด้วยเราได้สร้างบริษัทให้คุณเรียบร้อยแล้ว{% endui_t %}</h1>
+            <p>{% ui_t %}เพื่อการใช้งานที่ครบถ้วนสมบูรณ์ กรุณาให้ข้อมูลเพิ่มเติม{% endui_t %}</p>
         </div>
 
         <form class="card" method="post" action="{% url 'register_complete' %}" novalidate>
             {% csrf_token %}
             {% if errors %}
-            <div class="form-error-banner">กรุณาตรวจสอบข้อมูลที่มีเครื่องหมาย * ให้ครบถ้วน</div>
+            <div class="form-error-banner">{% ui_t %}กรุณาตรวจสอบข้อมูลที่มีเครื่องหมาย{% endui_t %}{% ui_t %} * ให้ครบถ้วน{% endui_t %}</div>
             {% endif %}
 
             <section class="section">
-                <h2 class="section-title">ข้อมูลผู้สมัครใช้งาน</h2>
+                <h2 class="section-title">{% ui_t %}ข้อมูลผู้สมัครใช้งาน{% endui_t %}</h2>
                 <div class="grid-2">
                     <div class="field">
-                        <label class="field-label" for="first_name">ชื่อ <span class="req">*</span></label>
+                        <label class="field-label" for="first_name">{% ui_t %}ชื่อ{% endui_t %} <span class="req">*</span></label>
                         <input id="first_name" name="first_name" type="text" value="{{ first_name }}" required autocomplete="given-name">
                         {% if errors.first_name %}<div class="hint-error">{{ errors.first_name }}</div>{% endif %}
                     </div>
                     <div class="field">
-                        <label class="field-label" for="last_name">นามสกุล <span class="req">*</span></label>
+                        <label class="field-label" for="last_name">{% ui_t %}นามสกุล{% endui_t %} <span class="req">*</span></label>
                         <input id="last_name" name="last_name" type="text" value="{{ last_name }}" required autocomplete="family-name">
                         {% if errors.last_name %}<div class="hint-error">{{ errors.last_name }}</div>{% endif %}
                     </div>
                 </div>
                 <div class="field">
-                    <label class="field-label" for="phone">เบอร์ของผู้สมัครใช้งาน <span class="req">*</span></label>
-                    <input id="phone" name="phone" type="tel" value="{{ phone }}" placeholder="เบอร์โทรศัพท์มือถือของคุณ" required autocomplete="tel">
+                    <label class="field-label" for="phone">{% ui_t %}เบอร์ของผู้สมัครใช้งาน{% endui_t %} <span class="req">*</span></label>
+                    <input id="phone" name="phone" type="tel" value="{{ phone }}" placeholder="{% ui_t %}เบอร์โทรศัพท์มือถือของคุณ{% endui_t %}" required autocomplete="tel">
                     {% if errors.phone %}<div class="hint-error">{{ errors.phone }}</div>{% endif %}
                 </div>
                 <div class="field">
-                    <div class="field-label">คุณเป็นใครในบริษัท <span class="req">*</span></div>
+                    <div class="field-label">{% ui_t %}คุณเป็นใครในบริษัท{% endui_t %} <span class="req">*</span></div>
                     <div class="role-grid">
                         {% for value, label in applicant_roles %}
                         <label class="role-opt">
@@ -259,22 +260,22 @@
             </section>
 
             <section class="section">
-                <h2 class="section-title">ข้อมูลทางธุรกิจ</h2>
+                <h2 class="section-title">{% ui_t %}ข้อมูลทางธุรกิจ{% endui_t %}</h2>
                 <div class="field">
-                    <label class="field-label" for="business_name">ชื่อธุรกิจ <span class="req">*</span></label>
+                    <label class="field-label" for="business_name">{% ui_t %}ชื่อธุรกิจ{% endui_t %} <span class="req">*</span></label>
                     <input id="business_name" name="business_name" type="text" value="{{ business_name }}"
-                           placeholder="ใส่ชื่อธุรกิจของคุณเพื่อแสดงบนหน้าเอกสาร" required>
+                           placeholder="{% ui_t %}ใส่ชื่อธุรกิจของคุณเพื่อแสดงบนหน้าเอกสาร{% endui_t %}" required>
                     {% if errors.business_name %}<div class="hint-error">{{ errors.business_name }}</div>{% endif %}
                 </div>
                 <div class="field">
-                    <label class="field-label" for="business_phone">เบอร์ติดต่อธุรกิจ</label>
+                    <label class="field-label" for="business_phone">{% ui_t %}เบอร์ติดต่อธุรกิจ{% endui_t %}</label>
                     <input id="business_phone" name="business_phone" type="tel" value="{{ business_phone }}"
-                           placeholder="เบอร์ติดต่อของธุรกิจเพื่อแสดงบนหน้าเอกสาร">
+                           placeholder="{% ui_t %}เบอร์ติดต่อของธุรกิจเพื่อแสดงบนหน้าเอกสาร{% endui_t %}">
                 </div>
                 <div class="field">
-                    <label class="field-label" for="business_type">ลักษณะธุรกิจของคุณเป็นแบบไหน <span class="req">*</span></label>
+                    <label class="field-label" for="business_type">{% ui_t %}ลักษณะธุรกิจของคุณเป็นแบบไหน{% endui_t %} <span class="req">*</span></label>
                     <select id="business_type" name="business_type" required>
-                        <option value="">ระบุประเภทธุรกิจ</option>
+                        <option value="">{% ui_t %}ระบุประเภทธุรกิจ{% endui_t %}</option>
                         {% for value, label in business_types %}
                         <option value="{{ value }}" {% if business_type == value %}selected{% endif %}>{{ label }}</option>
                         {% endfor %}
@@ -284,7 +285,7 @@
             </section>
 
             <div class="actions">
-                <button type="submit" class="btn-start">เริ่มต้นใช้งาน</button>
+                <button type="submit" class="btn-start">{% ui_t %}เริ่มต้นใช้งาน{% endui_t %}</button>
             </div>
         </form>
     </main>

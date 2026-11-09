@@ -12,8 +12,14 @@
         <h1 class="h3 mb-0">จัดการ Tenants</h1>
         <div class="d-flex gap-2">
             <a href="{% url 'packages' %}" class="btn btn-outline-primary">จัดการแพ็กเกจ</a>
+            <a href="{% url 'package_applicants' %}" class="btn btn-outline-warning">รายการผู้สมัครใช้งาน</a>
+            <a href="{% url 'platform_panel' %}" class="btn btn-dark">Superuser Panel (GitHub · Backup · Restore)</a>
+            <a href="{% url 'security_incidents_platform' %}" class="btn btn-outline-danger">Security Incidents</a>
+            <a href="{% url 'package_payments_admin' %}" class="btn btn-outline-success">อนุมัติชำระแพ็กเกจ</a>
+            <a href="{% url 'contact_messages_admin' %}" class="btn btn-outline-info">ข้อความสอบถาม/แจ้งปัญหา</a>
+            <a href="{% url 'two_factor_setup' %}" class="btn btn-outline-dark">2FA</a>
             <a href="{% url 'home' %}" class="btn btn-outline-secondary">หน้าแรก</a>
-            <a href="/admin/" class="btn btn-outline-secondary">Django Admin</a>
+            <a href="/{{ admin_url_path }}" class="btn btn-outline-secondary">Django Admin</a>
         </div>
     </div>
 
@@ -28,16 +34,24 @@
             <h5 class="mb-0">สร้าง Tenant ใหม่</h5>
         </div>
         <div class="card-body">
-            <form method="post">
+            <form method="post" id="createTenantForm">
                 {% csrf_token %}
                 <input type="hidden" name="action" value="create">
                 <div class="row">
+                    <div class="col-md-3 mb-3">
+                        <label class="form-label">ที่เก็บข้อมูล (Storage) <span class="text-danger">*</span></label>
+                        <select name="db_backend" id="createDbBackend" class="form-select" required>
+                            <option value="sqlite" selected>SQLite3</option>
+                            <option value="postgresql">PostgreSQL</option>
+                        </select>
+                        <small class="text-muted">ตัวเลือกแรกตอนสร้าง Tenant</small>
+                    </div>
                     <div class="col-md-3 mb-3">
                         <label class="form-label">Slug (URL identifier)</label>
                         <input type="text" name="slug" class="form-control" required placeholder="เช่น: company1">
                         <small class="text-muted">ใช้ใน URL เช่น /company1/</small>
                     </div>
-                    <div class="col-md-4 mb-3">
+                    <div class="col-md-3 mb-3">
                         <label class="form-label">ชื่อบริษัท/องค์กร</label>
                         <input type="text" name="name" class="form-control" required placeholder="เช่น: ABC Company Limited">
                     </div>
@@ -46,15 +60,36 @@
                         <select name="package_id" class="form-select" required>
                             {% for pkg in packages %}
                             <option value="{{ pkg.id }}" {% if pkg.code == 'starter' %}selected{% endif %}>
-                                {{ pkg.name }}{% if pkg.trial_days %} (ฟรี {{ pkg.trial_days }} วัน){% endif %}
+                                {{ pkg.name }}{% if pkg.trial_days %} (ทดลองใช้ {{ pkg.trial_days }} วัน){% endif %}
                             </option>
                             {% empty %}
                             <option value="">-- รัน migration ก่อน --</option>
                             {% endfor %}
                         </select>
                     </div>
+                </div>
+                <div id="createPgFields" class="row border rounded p-3 mb-3 bg-light d-none">
+                    <div class="col-12 mb-2">
+                        <strong class="text-primary">การตั้งค่า PostgreSQL</strong>
+                        <div class="small text-muted">ต้องระบุ URL พร้อม username และ password — ระบบจะทดสอบการเชื่อมต่อก่อนสร้าง Tenant</div>
+                    </div>
+                    <div class="col-md-6 mb-3">
+                        <label class="form-label">PostgreSQL URL <span class="text-danger">*</span></label>
+                        <input type="text" name="db_url" id="createDbUrl" class="form-control"
+                               placeholder="postgresql://host:5432/dbname">
+                        <small class="text-muted">เช่น postgresql://db.example.com:5432/accounting_acme</small>
+                    </div>
+                    <div class="col-md-3 mb-3">
+                        <label class="form-label">Username <span class="text-danger">*</span></label>
+                        <input type="text" name="db_user" id="createDbUser" class="form-control" autocomplete="off">
+                    </div>
+                    <div class="col-md-3 mb-3">
+                        <label class="form-label">Password <span class="text-danger">*</span></label>
+                        <input type="password" name="db_password" id="createDbPassword" class="form-control" autocomplete="new-password">
+                    </div>
+                </div>
+                <div class="row">
                     <div class="col-md-2 mb-3">
-                        <label class="form-label">&nbsp;</label>
                         <button type="submit" class="btn btn-primary w-100">สร้าง</button>
                     </div>
                 </div>
@@ -110,6 +145,7 @@
                     <tr>
                         <th>Slug</th>
                         <th>ชื่อ</th>
+                        <th>ที่เก็บข้อมูล</th>
                         <th>แพ็กเกจ</th>
                         <th>สถานะ</th>
                         <th>Users</th>
@@ -124,6 +160,47 @@
                         <td><code>{{ tenant.slug }}</code></td>
                         <td>{{ tenant.name }}</td>
                         <td style="min-width:220px;">
+                            <div class="small mb-1">
+                                {% if tenant.db_backend == 'postgresql' %}
+                                <span class="badge bg-info text-dark">PostgreSQL</span>
+                                {% else %}
+                                <span class="badge bg-secondary">SQLite3</span>
+                                {% endif %}
+                                {% if tenant.db_status == 'ready' %}
+                                <span class="badge bg-success">ready</span>
+                                {% elif tenant.db_status == 'error' %}
+                                <span class="badge bg-danger">error</span>
+                                {% elif tenant.db_status %}
+                                <span class="badge bg-warning text-dark">{{ tenant.db_status }}</span>
+                                {% endif %}
+                            </div>
+                            <div class="small text-muted text-break" style="max-width:240px;">{{ tenant.storage_label }}</div>
+                            <button type="button" class="btn btn-sm btn-outline-secondary mt-1"
+                                    data-bs-toggle="collapse" data-bs-target="#storage{{ tenant.id }}">แก้ที่เก็บ</button>
+                            <div class="collapse mt-2" id="storage{{ tenant.id }}">
+                                <form method="post" class="border rounded p-2 bg-light">
+                                    {% csrf_token %}
+                                    <input type="hidden" name="action" value="update_storage">
+                                    <input type="hidden" name="tenant_id" value="{{ tenant.id }}">
+                                    <label class="form-label small mb-1">Storage</label>
+                                    <select name="db_backend" class="form-select form-select-sm mb-2 storage-backend-select">
+                                        <option value="sqlite" {% if tenant.db_backend != 'postgresql' %}selected{% endif %}>SQLite3</option>
+                                        <option value="postgresql" {% if tenant.db_backend == 'postgresql' %}selected{% endif %}>PostgreSQL</option>
+                                    </select>
+                                    <div class="storage-pg-fields {% if tenant.db_backend != 'postgresql' %}d-none{% endif %}">
+                                        <input type="text" name="db_url" class="form-control form-control-sm mb-1"
+                                               placeholder="postgresql://host:5432/dbname"
+                                               value="{{ tenant.db_url }}">
+                                        <input type="text" name="db_user" class="form-control form-control-sm mb-1"
+                                               placeholder="username" value="{{ tenant.db_user }}" autocomplete="off">
+                                        <input type="password" name="db_password" class="form-control form-control-sm mb-1"
+                                               placeholder="password (ใส่ใหม่ถ้าจะเปลี่ยน)" autocomplete="new-password">
+                                    </div>
+                                    <button type="submit" class="btn btn-sm btn-primary w-100">บันทึกที่เก็บ</button>
+                                </form>
+                            </div>
+                        </td>
+                        <td style="min-width:220px;">
                             <form method="post" class="d-flex flex-column gap-1">
                                 {% csrf_token %}
                                 <input type="hidden" name="action" value="set_package">
@@ -133,20 +210,35 @@
                                     <option value="{{ pkg.id }}" {% if tenant.package_id == pkg.id %}selected{% endif %}>{{ pkg.name }}</option>
                                     {% endfor %}
                                 </select>
-                                {% if tenant.trial_ends_at %}
-                                <small class="text-muted">ทดลองถึง {{ tenant.trial_ends_at|date:"d/m/Y" }}{% if not tenant.is_package_entitled %} <span class="text-danger">หมดอายุ</span>{% endif %}</small>
+                                {% if tenant.package_expiry_local_date %}
+                                <small class="text-muted">ทดลองถึง {{ tenant.package_expiry_local_date|date:"d/m/Y" }}{% if not tenant.is_package_entitled %} <span class="text-danger">หมดอายุ</span>{% endif %}</small>
                                 {% endif %}
                                 <label class="form-check small mb-0">
                                     <input type="checkbox" class="form-check-input" name="reset_trial"> รีเซ็ตช่วงทดลองใช้
                                 </label>
                                 <button type="submit" class="btn btn-sm btn-outline-primary">บันทึกแพ็กเกจ</button>
                             </form>
+                            <form method="post" class="d-flex flex-column gap-1 mt-2 pt-2 border-top">
+                                {% csrf_token %}
+                                <input type="hidden" name="action" value="set_trial_end">
+                                <input type="hidden" name="tenant_id" value="{{ tenant.id }}">
+                                <label class="form-label small text-muted mb-0">วันสิ้นสุดทดลองใช้ (วันสุดท้ายที่ใช้ได้)</label>
+                                <input type="date" name="trial_end_date" class="form-control form-control-sm"
+                                       value="{% if tenant.package_expiry_local_date %}{{ tenant.package_expiry_local_date|date:'Y-m-d' }}{% endif %}">
+                                <div class="d-flex gap-1">
+                                    <button type="submit" class="btn btn-sm btn-outline-secondary">บันทึกวันทดลอง</button>
+                                    <button type="submit" class="btn btn-sm btn-outline-danger" name="clear_trial" value="1">ล้าง</button>
+                                </div>
+                            </form>
                         </td>
                         <td>
                             {% if tenant.is_active %}
                                 <span class="badge bg-success">ใช้งาน</span>
                             {% else %}
-                                <span class="badge bg-secondary">ปิดใช้งาน</span>
+                                <span class="badge bg-warning text-dark">รออนุมัติ</span>
+                            {% endif %}
+                            {% if tenant.signup_note %}
+                            <div class="small text-muted mt-1" style="max-width:180px;">หมายเหตุ: {{ tenant.signup_note|truncatechars:80 }}</div>
                             {% endif %}
                         </td>
                         <td>
@@ -173,7 +265,7 @@
                                 {% csrf_token %}
                                 <input type="hidden" name="action" value="activate">
                                 <input type="hidden" name="tenant_id" value="{{ tenant.id }}">
-                                <button type="submit" class="btn btn-sm btn-success">เปิด</button>
+                                <button type="submit" class="btn btn-sm btn-success">อนุมัติ</button>
                             </form>
                             {% endif %}
                             <form method="post" class="d-inline" onsubmit="return confirm('ยืนยันลบ Tenant {{ tenant.name }}?\n\nข้อมูลทั้งหมดของ Tenant นี้ (ใบแจ้งหนี้, สมุดรายวัน, ลูกค้า ฯลฯ) จะถูกลบถาวร')">
@@ -204,6 +296,7 @@
                 <thead>
                     <tr>
                         <th>Username</th>
+                        <th>รหัสผ่าน</th>
                         <th>Tenant</th>
                         <th>การจัดการ</th>
                     </tr>
@@ -213,21 +306,44 @@
                     <tr>
                         <td>{{ user.username }}{% if user.is_superuser %} <span class="badge bg-warning">Superuser</span>{% endif %}</td>
                         <td>
-                            {% if user.profile.tenant %}
-                                <span class="badge bg-primary">{{ user.profile.tenant.name }}</span>
+                            {% if user.stored_login_password %}
+                            <div class="d-flex gap-1 align-items-center">
+                                <input type="password" class="form-control form-control-sm font-monospace" id="upw{{ user.id }}" value="{{ user.stored_login_password }}" readonly autocomplete="off" style="max-width:140px;">
+                                <button type="button" class="btn btn-sm btn-outline-secondary pw-toggle" data-target="upw{{ user.id }}">แสดง</button>
+                            </div>
                             {% else %}
-                                <span class="text-muted">ยังไม่กำหนด</span>
+                            <span class="text-muted small">ยังไม่มีบันทึก</span>
                             {% endif %}
                         </td>
                         <td>
-                            {% if user.profile.tenant %}
-                            <form method="post" class="d-inline" onsubmit="return confirm('ยืนยันลบ Tenant ของ {{ user.username }}?')">
+                            {% with profiles=user.tenant_profiles.all %}
+                            {% if profiles %}
+                                {% for profile in profiles %}
+                                    {% if profile.tenant %}
+                                    <span class="badge bg-primary me-1">{{ profile.tenant.name }}{% if profile.role == 'tenant_admin' %} · admin{% endif %}</span>
+                                    {% endif %}
+                                {% endfor %}
+                            {% else %}
+                                <span class="text-muted">ยังไม่กำหนด</span>
+                            {% endif %}
+                            {% endwith %}
+                        </td>
+                        <td>
+                            {% with profiles=user.tenant_profiles.all %}
+                            {% for profile in profiles %}
+                            {% if profile.tenant %}
+                            <form method="post" class="d-inline me-1" onsubmit="return confirm('ยืนยันลบ {{ user.username }} ออกจาก {{ profile.tenant.name }}?')">
                                 {% csrf_token %}
                                 <input type="hidden" name="action" value="remove_user">
                                 <input type="hidden" name="user_id" value="{{ user.id }}">
-                                <button type="submit" class="btn btn-sm btn-danger">ลบ Tenant</button>
+                                <input type="hidden" name="tenant_id" value="{{ profile.tenant.id }}">
+                                <button type="submit" class="btn btn-sm btn-outline-danger">ลบ {{ profile.tenant.slug }}</button>
                             </form>
                             {% endif %}
+                            {% empty %}
+                            <span class="text-muted">—</span>
+                            {% endfor %}
+                            {% endwith %}
                         </td>
                     </tr>
                     {% endfor %}
@@ -240,5 +356,47 @@
     </div>
 </div>
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+<script>
+document.querySelectorAll('.pw-toggle').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+        const input = document.getElementById(btn.getAttribute('data-target'));
+        if (!input) return;
+        const show = input.type === 'password';
+        input.type = show ? 'text' : 'password';
+        btn.textContent = show ? 'ซ่อน' : 'แสดง';
+    });
+});
+
+(function () {
+    function toggleCreatePg() {
+        const backend = document.getElementById('createDbBackend');
+        const box = document.getElementById('createPgFields');
+        const url = document.getElementById('createDbUrl');
+        const user = document.getElementById('createDbUser');
+        const pass = document.getElementById('createDbPassword');
+        if (!backend || !box) return;
+        const isPg = backend.value === 'postgresql';
+        box.classList.toggle('d-none', !isPg);
+        [url, user, pass].forEach(function (el) {
+            if (!el) return;
+            el.required = isPg;
+        });
+    }
+    const backend = document.getElementById('createDbBackend');
+    if (backend) {
+        backend.addEventListener('change', toggleCreatePg);
+        toggleCreatePg();
+    }
+    document.querySelectorAll('.storage-backend-select').forEach(function (sel) {
+        sel.addEventListener('change', function () {
+            const form = sel.closest('form');
+            if (!form) return;
+            const pg = form.querySelector('.storage-pg-fields');
+            if (pg) pg.classList.toggle('d-none', sel.value !== 'postgresql');
+        });
+    });
+})();
+</script>
+{% include 'accounting/partials/idle_session.html' %}
 </body>
 </html>

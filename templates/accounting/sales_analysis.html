@@ -3,38 +3,38 @@
 {% block content %}
 <div class="d-flex justify-content-between align-items-start mb-3 flex-wrap gap-2">
     <div>
-        <h1 class="mb-0">📈 วิเคราะห์ยอดขาย</h1>
+        <h1 class="mb-0">{% ui_t %}📈 วิเคราะห์ยอดขาย{% endui_t %}</h1>
         <small class="text-muted">
-            {% if view_mode == 'customer' %}แยกตามลูกค้า{% elif view_mode == 'product' %}แยกตามสินค้า/บริการ{% else %}แยกตามเดือน{% endif %}
-            {% if current_fy %} — ปีงบประมาณ {{ current_fy.year_label }}{% endif %}
+            {% if view_mode == 'customer' %}{% ui_t %}แยกตามลูกค้า{% endui_t %}{% elif view_mode == 'product' %}{% ui_t %}แยกตามสินค้า/บริการ{% endui_t %}{% else %}{% ui_t %}แยกตามเดือน{% endui_t %}{% endif %}
+            {% if current_fy %}{% ui_t %} — ปีงบประมาณ{% endui_t %} {{ current_fy.year_label }}{% endif %}
         </small>
     </div>
-    <a href="{% tenant_url 'accounting:business_analysis' %}" class="btn btn-outline-secondary btn-sm">← กลับภาพรวม</a>
+    <a href="{% tenant_url 'accounting:business_analysis' %}" class="btn btn-outline-secondary btn-sm">{% ui_t %}← กลับภาพรวม{% endui_t %}</a>
 </div>
 
 <div class="card panel p-3 mb-4">
     <form method="get" class="row g-3 align-items-end">
         <div class="col-md-2">
-            <label class="form-label">มุมมอง</label>
+            <label class="form-label">{% ui_t %}มุมมอง{% endui_t %}</label>
             <select name="view" class="form-select">
-                <option value="customer" {% if view_mode == 'customer' %}selected{% endif %}>ตามลูกค้า</option>
-                <option value="product" {% if view_mode == 'product' %}selected{% endif %}>ตามสินค้า</option>
-                <option value="month" {% if view_mode == 'month' %}selected{% endif %}>ตามเดือน</option>
+                <option value="customer" {% if view_mode == 'customer' %}selected{% endif %}>{% ui_t %}ตามลูกค้า{% endui_t %}</option>
+                <option value="product" {% if view_mode == 'product' %}selected{% endif %}>{% ui_t %}ตามสินค้า{% endui_t %}</option>
+                <option value="month" {% if view_mode == 'month' %}selected{% endif %}>{% ui_t %}ตามเดือน{% endui_t %}</option>
             </select>
         </div>
         <div class="col-md-2">
-            <label class="form-label">วันที่เริ่ม</label>
+            <label class="form-label">{% ui_t %}วันที่เริ่ม{% endui_t %}</label>
             <input type="date" name="start_date" class="form-control" value="{{ start_date|date:'Y-m-d' }}">
         </div>
         <div class="col-md-2">
-            <label class="form-label">วันที่สิ้นสุด</label>
+            <label class="form-label">{% ui_t %}วันที่สิ้นสุด{% endui_t %}</label>
             <input type="date" name="end_date" class="form-control" value="{{ end_date|date:'Y-m-d' }}">
         </div>
         <div class="col-md-2">
-            <button type="submit" class="btn btn-primary w-100">แสดงรายงาน</button>
+            <button type="submit" class="btn btn-primary w-100">{% ui_t %}แสดงรายงาน{% endui_t %}</button>
         </div>
         <div class="col-md-2">
-            <a href="{% tenant_url 'accounting:sales_analysis' %}" class="btn btn-outline-secondary w-100">ล้างตัวกรอง</a>
+            <a href="{% tenant_url 'accounting:sales_analysis' %}" class="btn btn-outline-secondary w-100">{% ui_t %}ล้างตัวกรอง{% endui_t %}</a>
         </div>
     </form>
 </div>
@@ -45,19 +45,19 @@
             <thead class="table-dark">
                 <tr>
                     {% if view_mode == 'month' %}
-                    <th>เดือน</th>
-                    <th class="text-end">จำนวนใบ</th>
-                    <th class="text-end">ยอดขาย</th>
+                    <th>{% ui_t %}เดือน{% endui_t %}</th>
+                    <th class="text-end">{% ui_t %}จำนวนใบ{% endui_t %}</th>
+                    <th class="text-end">{% ui_t %}ยอดขาย{% endui_t %}</th>
                     {% elif view_mode == 'product' %}
-                    <th>รหัส</th>
-                    <th>สินค้า/บริการ</th>
-                    <th class="text-end">จำนวน</th>
-                    <th class="text-end">ยอดขาย</th>
+                    <th>{% ui_t %}รหัส{% endui_t %}</th>
+                    <th>{% ui_t %}สินค้า/บริการ{% endui_t %}</th>
+                    <th class="text-end">{% ui_t %}จำนวน{% endui_t %}</th>
+                    <th class="text-end">{% ui_t %}ยอดขาย{% endui_t %}</th>
                     {% else %}
-                    <th>รหัส</th>
-                    <th>ลูกค้า</th>
-                    <th class="text-end">จำนวนใบ</th>
-                    <th class="text-end">ยอดขาย</th>
+                    <th>{% ui_t %}รหัส{% endui_t %}</th>
+                    <th>{% ui_t %}ลูกค้า{% endui_t %}</th>
+                    <th class="text-end">{% ui_t %}จำนวนใบ{% endui_t %}</th>
+                    <th class="text-end">{% ui_t %}ยอดขาย{% endui_t %}</th>
                     {% endif %}
                 </tr>
             </thead>
@@ -81,13 +81,13 @@
                     {% endif %}
                 </tr>
             {% empty %}
-                <tr><td colspan="4" class="text-center text-muted py-4">ไม่มีข้อมูลยอดขายในช่วงที่เลือก</td></tr>
+                <tr><td colspan="4" class="text-center text-muted py-4">{% ui_t %}ไม่มีข้อมูลยอดขายในช่วงที่เลือก{% endui_t %}</td></tr>
             {% endfor %}
             </tbody>
             {% if rows %}
             <tfoot class="table-light">
                 <tr>
-                    <th colspan="{% if view_mode == 'month' or view_mode == 'customer' %}2{% else %}3{% endif %}" class="text-end">รวมทั้งสิ้น</th>
+                    <th colspan="{% if view_mode == 'month' or view_mode == 'customer' %}2{% else %}3{% endif %}" class="text-end">{% ui_t %}รวมทั้งสิ้น{% endui_t %}</th>
                     <th class="text-end">{{ grand_total|currency }}</th>
                 </tr>
             </tfoot>

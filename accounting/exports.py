@@ -319,13 +319,17 @@ def _draw_vat_sales_row(c, row, y, fn, layout):
     c.setFont(fn, 7)
     c.drawString(table['date_x'], y, row['date'].strftime('%d/%m/%Y'))
     c.drawString(table['doc_no_x'], y, _clip_text(row['doc_no'], 14))
+    gl_no = (row.get('gl_entry_no') or '').strip()
+    if gl_no and gl_no != (row.get('doc_no') or ''):
+        c.setFont(fn, 6)
+        c.drawString(table['doc_no_x'], y - 8, _clip_text(gl_no, 16))
     c.drawString(table['party_x'], y, _clip_text(row['party_name'], table['party_max']))
     if row['tax_id']:
         _draw_boxed_digits(
             c, table['tax_id_boxes_x'], y, row['tax_id'], fn, 7,
             spacing=table['tax_id_spacing'],
         )
-    c.drawCentredString(table['branch_x'], y, '00000')
+    c.drawCentredString(table['branch_x'], y, _format_rd_prep_branch(row.get('branch_code') or '00000'))
     _draw_right(c, table['taxable_x'], y, _fmt_decimal(row['taxable_amount']), fn, 7)
     _draw_right(c, table['vat_x'], y, _fmt_decimal(row['vat']), fn, 7)
 
@@ -338,13 +342,17 @@ def _draw_vat_purchase_row(c, row, y, index, fn, layout):
     c.drawCentredString(table['month_x'], y, row['date'].strftime('%m'))
     c.drawCentredString(table['year_x'], y, row['date'].strftime('%Y'))
     c.drawString(table['doc_no_x'], y, _clip_text(row['doc_no'], 10))
+    gl_no = (row.get('gl_entry_no') or '').strip()
+    if gl_no and gl_no != (row.get('doc_no') or ''):
+        c.setFont(fn, 6)
+        c.drawString(table['doc_no_x'], y - 8, _clip_text(gl_no, 14))
     c.drawString(table['party_x'], y, _clip_text(row['party_name'], table['party_max']))
     if row['tax_id']:
         _draw_boxed_digits(
             c, table['tax_id_boxes_x'], y, row['tax_id'], fn, 7,
             spacing=table['tax_id_spacing'],
         )
-    c.drawCentredString(table['branch_x'], y, '00000')
+    c.drawCentredString(table['branch_x'], y, _format_rd_prep_branch(row.get('branch_code') or '00000'))
     _draw_right(c, table['taxable_x'], y, _fmt_decimal(row['taxable_amount']), fn, 7)
     _draw_right(c, table['vat_x'], y, _fmt_decimal(row['vat']), fn, 7)
 
@@ -481,6 +489,7 @@ def export_vat_report_pdf(report, company_setting, report_type):
     table_data = [[
         Paragraph('วันที่', styles[0]),
         Paragraph('เลขที่เอกสาร', styles[0]),
+        Paragraph('เลขที่บันทึกบัญชี', styles[0]),
         Paragraph('ชื่อคู่ค้า', styles[0]),
         Paragraph('เลขผู้เสียภาษี', styles[0]),
         Paragraph('ยอดก่อนภาษี', styles[0]),
@@ -490,18 +499,19 @@ def export_vat_report_pdf(report, company_setting, report_type):
         table_data.append([
             Paragraph(row['date'].strftime('%d/%m/%Y'), styles[2]),
             Paragraph(_clip_text(row['doc_no'], 18), styles[2]),
-            Paragraph(_clip_text(row['party_name'], 28), styles[2]),
+            Paragraph(_clip_text(row.get('gl_entry_no') or '—', 16), styles[2]),
+            Paragraph(_clip_text(row['party_name'], 24), styles[2]),
             Paragraph(_clip_text(row['tax_id'], 13), styles[2]),
             Paragraph(_fmt_decimal(row['taxable_amount']), styles[3]),
             Paragraph(_fmt_decimal(row['vat']), styles[3]),
         ])
     table_data.append([
-        '', '', '', Paragraph('รวม', styles[0]),
+        '', '', '', '', Paragraph('รวม', styles[0]),
         Paragraph(_fmt_decimal(total_taxable), styles[3]),
         Paragraph(_fmt_decimal(total_vat), styles[3]),
     ])
 
-    table = Table(table_data, colWidths=[55, 70, 150, 80, 70, 55], repeatRows=1)
+    table = Table(table_data, colWidths=[48, 62, 58, 120, 72, 62, 48], repeatRows=1)
     table.setStyle(TableStyle([
         ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#17385D')),
         ('TEXTCOLOR', (0, 0), (-1, 0), colors.white),
@@ -517,18 +527,32 @@ def export_vat_report_pdf(report, company_setting, report_type):
     return buf.getvalue()
 
 
-def export_trial_balance_excel(rows, total_dr, total_cr):
+def export_trial_balance_excel(rows, total_dr, total_cr, total_opening=None, total_ending=None):
     import openpyxl
     from openpyxl.styles import Alignment, Font, PatternFill
     buf = io.BytesIO()
     wb = openpyxl.Workbook()
     ws = wb.active
     ws.title = 'Trial Balance'
-    headers = ['รหัส', 'ชื่อบัญชี', 'ประเภท', 'เดบิต', 'เครดิต']
+    headers = ['รหัส', 'ชื่อบัญชี', 'ประเภท', 'ยอดยกมาต้นงวด', 'เดบิต', 'เครดิต', 'ยอดยกมางวดนี้']
     ws.append(headers)
+    if total_opening is None:
+        total_opening = sum(Decimal(str(row.get('opening_balance') or 0)) for row in rows)
+    if total_ending is None:
+        total_ending = sum(
+            Decimal(str(row.get('ending_balance', row.get('balance') or 0))) for row in rows
+        )
     for row in rows:
-        ws.append([row['code'], row['name'], row['type'], float(row['debit']), float(row['credit'])])
-    ws.append(['', 'รวมทั้งสิ้น', '', float(total_dr), float(total_cr)])
+        opening = Decimal(str(row.get('opening_balance') or 0))
+        ending = Decimal(str(row.get('ending_balance', row.get('balance') or 0)))
+        ws.append([
+            row['code'], row['name'], row['type'],
+            float(opening), float(row['debit']), float(row['credit']), float(ending),
+        ])
+    ws.append([
+        '', 'รวมทั้งสิ้น', '',
+        float(total_opening), float(total_dr), float(total_cr), float(total_ending),
+    ])
     for cell in ws[1]:
         cell.fill = PatternFill('solid', fgColor='17385D')
         cell.font = Font(color='FFFFFF', bold=True)
@@ -537,7 +561,7 @@ def export_trial_balance_excel(rows, total_dr, total_cr):
         cell.fill = PatternFill('solid', fgColor='E7F1FF')
     for col in ws.columns:
         ws.column_dimensions[col[0].column_letter].width = min(max(len(str(c.value or '')) for c in col) + 3, 40)
-    for row in ws.iter_rows(min_row=2, min_col=4, max_col=5):
+    for row in ws.iter_rows(min_row=2, min_col=4, max_col=7):
         for cell in row:
             cell.number_format = '#,##0.00'
             cell.alignment = Alignment(horizontal='right')
@@ -556,6 +580,8 @@ def export_income_statement_excel(report):
     gross_profit   = report['gross_profit']
     expenses       = report['expenses']
     net_profit     = report['net_profit']
+    compare_enabled = bool(report.get('compare_enabled'))
+    compare_fy = report.get('compare_fy')
     budget_revenue      = report.get('budget_revenue', 0)
     budget_cogs         = report.get('budget_cogs', 0)
     budget_gross_profit = report.get('budget_gross_profit', 0)
@@ -576,6 +602,11 @@ def export_income_statement_excel(report):
         except Exception:
             return 0.0
 
+    def fmt_yoy_pct(val):
+        if val is None:
+            return 'N.M.'
+        return float(val)
+
     buf = io.BytesIO()
     wb = openpyxl.Workbook()
     ws = wb.active
@@ -589,26 +620,30 @@ def export_income_statement_excel(report):
     bold_white = Font(bold=True, color='FFFFFF')
     bold       = Font(bold=True)
     num_fmt    = '#,##0.00'
-    thin       = Side(style='thin')
-    border_top = Border(top=Side(style='medium'))
-
-    col_widths = [6, 32, 16, 16, 16, 12]
-    col_letters = [get_column_letter(i+1) for i in range(6)]
+    col_count = 6 if compare_enabled else 6
+    col_letters = [get_column_letter(i + 1) for i in range(col_count)]
+    col_widths = [8, 32, 16, 16, 16, 14]
     for i, w in enumerate(col_widths):
         ws.column_dimensions[col_letters[i]].width = w
 
-    # Title
+    title = 'งบกำไร-ขาดทุน'
+    if compare_enabled and compare_fy:
+        title += f' (เปรียบเทียบ {compare_fy.year_label})'
     ws.merge_cells('A1:F1')
-    ws['A1'] = 'งบกำไร-ขาดทุน'
+    ws['A1'] = title
     ws['A1'].font = Font(bold=True, size=14)
     ws['A1'].alignment = Alignment(horizontal='center')
     ws.merge_cells('A2:F2')
-    ws['A2'] = f'ณ วันที่ {date.today().strftime("%d/%m/%Y")}'
+    ws['A2'] = f'ณ วันที่ {date.today().strftime("%d/%m/%Y")} — %เปลี่ยนแปลงตามหลัก DBD: (ปีนี้-ปีก่อน)/ปีก่อน×100'
     ws['A2'].alignment = Alignment(horizontal='center')
     ws.append([])
 
-    # Header row
-    headers = ['รหัส', 'รายการ', 'จริง (บาท)', 'งบประมาณ', 'ผลต่าง', '% รายได้']
+    if compare_enabled:
+        cur_label = report.get('current_fy_label') or 'ปีปัจจุบัน'
+        prior_label = compare_fy.year_label if compare_fy else 'ปีเปรียบเทียบ'
+        headers = ['รหัส', 'รายการ', cur_label, prior_label, 'เพิ่มขึ้น(ลดลง)', '%เปลี่ยนแปลง']
+    else:
+        headers = ['รหัส', 'รายการ', 'จริง (บาท)', 'งบประมาณ', 'ผลต่าง', '% รายได้']
     ws.append(headers)
     for c, h in zip(col_letters, headers):
         cell = ws[f'{c}4']
@@ -617,70 +652,88 @@ def export_income_statement_excel(report):
         cell.alignment = Alignment(horizontal='center')
 
     def append_section_header(label, fill):
-        row = [None, label, None, None, None, None]
-        ws.append(row)
+        ws.append([None, label, None, None, None, None])
         r = ws.max_row
         for c in col_letters:
             ws[f'{c}{r}'].fill = fill
             ws[f'{c}{r}'].font = bold
 
-    def append_item(item, sign=1):
-        bal     = float(item.get('balance') or 0) * sign
-        bud     = float(item.get('budget') or 0) if item.get('budget') else None
-        var     = float(item.get('variance') or 0) * sign if item.get('budget') else None
-        p       = pct(item.get('balance') or 0)
-        ws.append([item['code'], item['name'], bal, bud, var, p])
-        r = ws.max_row
+    def style_num_row(r, fill=None, use_bold=False):
         for ci, col in enumerate(col_letters):
             cell = ws[f'{col}{r}']
-            cell.fill = sub_fill
+            if fill:
+                cell.fill = fill
+            if use_bold:
+                cell.font = bold
             if ci >= 2:
-                cell.number_format = num_fmt
+                if isinstance(cell.value, (int, float)):
+                    cell.number_format = num_fmt
                 cell.alignment = Alignment(horizontal='right')
+
+    def append_item(item, sign=1):
+        if compare_enabled:
+            ws.append([
+                item['code'], item['name'],
+                float(item.get('balance') or 0) * sign,
+                float(item.get('prior_balance') or 0) * sign,
+                float(item.get('yoy_change') or 0) * sign,
+                fmt_yoy_pct(item.get('yoy_pct')),
+            ])
+        else:
+            bal = float(item.get('balance') or 0) * sign
+            bud = float(item.get('budget') or 0) if item.get('budget') else None
+            var = float(item.get('variance') or 0) * sign if item.get('budget') else None
+            ws.append([item['code'], item['name'], bal, bud, var, pct(item.get('balance') or 0)])
+        style_num_row(ws.max_row, sub_fill)
+
+    def append_total_compare(label, actual, yoy, fill):
+        ws.append([
+            None, label, float(actual), float(yoy.get('prior') or 0),
+            float(yoy.get('change') or 0), fmt_yoy_pct(yoy.get('pct')),
+        ])
+        style_num_row(ws.max_row, fill, use_bold=True)
 
     def append_total(label, actual, budget_val, var_val, pct_val, fill):
         ws.append([None, label, float(actual), float(budget_val), float(var_val), float(pct_val)])
-        r = ws.max_row
-        for ci, col in enumerate(col_letters):
-            cell = ws[f'{col}{r}']
-            cell.fill = fill
-            cell.font = bold
-            if ci >= 2:
-                cell.number_format = num_fmt
-                cell.alignment = Alignment(horizontal='right')
+        style_num_row(ws.max_row, fill, use_bold=True)
 
-    # ---- รายได้ ----
     append_section_header('รายได้', grn_fill)
     for item in revenue_items:
         append_item(item)
-    append_total('รวมรายได้', revenue, budget_revenue, var_revenue, 100.00, grn_fill)
-
+    if compare_enabled:
+        append_total_compare('รวมรายได้', revenue, report.get('yoy_revenue') or {}, grn_fill)
+    else:
+        append_total('รวมรายได้', revenue, budget_revenue, var_revenue, 100.00, grn_fill)
     ws.append([])
 
-    # ---- ต้นทุนขาย ----
     append_section_header('ต้นทุนขาย (COGS)', ylw_fill)
     for item in cogs_items:
         append_item(item)
-    append_total('รวมต้นทุนขาย', cogs, budget_cogs, var_cogs, pct(cogs), ylw_fill)
-
+    if compare_enabled:
+        append_total_compare('รวมต้นทุนขาย', cogs, report.get('yoy_cogs') or {}, ylw_fill)
+    else:
+        append_total('รวมต้นทุนขาย', cogs, budget_cogs, var_cogs, pct(cogs), ylw_fill)
     ws.append([])
 
-    # ---- กำไรขั้นต้น ----
-    append_total('กำไรขั้นต้น', gross_profit, budget_gross_profit, var_gross_profit, pct(gross_profit), sub_fill)
-
+    if compare_enabled:
+        append_total_compare('กำไรขั้นต้น', gross_profit, report.get('yoy_gross_profit') or {}, sub_fill)
+    else:
+        append_total('กำไรขั้นต้น', gross_profit, budget_gross_profit, var_gross_profit, pct(gross_profit), sub_fill)
     ws.append([])
 
-    # ---- ค่าใช้จ่าย ----
     append_section_header('ค่าใช้จ่าย', ylw_fill)
     for item in expense_items:
         append_item(item)
-    append_total('รวมค่าใช้จ่าย', expenses, budget_expenses, var_expenses, pct(expenses), ylw_fill)
-
+    if compare_enabled:
+        append_total_compare('รวมค่าใช้จ่าย', expenses, report.get('yoy_expenses') or {}, ylw_fill)
+    else:
+        append_total('รวมค่าใช้จ่าย', expenses, budget_expenses, var_expenses, pct(expenses), ylw_fill)
     ws.append([])
 
-    # ---- กำไรสุทธิ ----
-    append_total('กำไรสุทธิ', net_profit, budget_net_profit, var_net_profit, pct(net_profit), tot_fill)
-    # override font color for dark fill
+    if compare_enabled:
+        append_total_compare('กำไรสุทธิ', net_profit, report.get('yoy_net_profit') or {}, tot_fill)
+    else:
+        append_total('กำไรสุทธิ', net_profit, budget_net_profit, var_net_profit, pct(net_profit), tot_fill)
     r = ws.max_row
     for col in col_letters:
         ws[f'{col}{r}'].font = bold_white
@@ -690,35 +743,189 @@ def export_income_statement_excel(report):
     return buf.getvalue()
 
 
-def export_balance_sheet_excel(assets, liabilities, equity, net_profit, total_assets, total_liabilities, total_equity):
+def export_balance_sheet_excel(assets, liabilities, equity, net_profit, total_assets, total_liabilities, total_equity, report=None):
     import openpyxl
+    report = report or {}
+    compare_enabled = bool(report.get('compare_enabled'))
+    compare_fy = report.get('compare_fy')
     buf = io.BytesIO()
     wb = openpyxl.Workbook()
     ws = wb.active
     ws.title = 'Balance Sheet'
-    ws.append(['งบดุล', ''])
-    ws.append([f'ณ วันที่ {date.today().strftime("%d/%m/%Y")}', ''])
+    title = report.get('statement_title') or 'งบดุล'
+    hide_current_earnings = bool(report.get('proforma_closed'))
+    if compare_enabled and compare_fy and not hide_current_earnings:
+        title += f' (เปรียบเทียบ {compare_fy.year_label})'
+    if compare_enabled:
+        ws.append([title, '', '', '', ''])
+        ws.append([f'ณ วันที่ {date.today().strftime("%d/%m/%Y")}', '', '', '', ''])
+        ws.append([])
+        prior_label = compare_fy.year_label if compare_fy else 'ปีก่อน'
+        ws.append(['รายการ', 'ปีปัจจุบัน', prior_label, 'เพิ่มขึ้น(ลดลง)', '%เปลี่ยนแปลง'])
+
+        def fmt_pct(val):
+            return 'N.M.' if val is None else float(val)
+
+        def append_line(label, current, prior, change, pct):
+            ws.append([label, float(current or 0), float(prior or 0), float(change or 0), fmt_pct(pct)])
+
+        ws.append(['สินทรัพย์', '', '', '', ''])
+        for item in assets:
+            if item.get('balance') or item.get('prior_balance'):
+                append_line(
+                    f"{item['code']} — {item['name']}",
+                    item.get('balance'), item.get('prior_balance'),
+                    item.get('yoy_change'), item.get('yoy_pct'),
+                )
+        yoy_a = report.get('yoy_total_assets') or {}
+        append_line('รวมสินทรัพย์', total_assets, yoy_a.get('prior'), yoy_a.get('change'), yoy_a.get('pct'))
+        ws.append(['หนี้สิน', '', '', '', ''])
+        for item in liabilities:
+            if item.get('balance') or item.get('prior_balance'):
+                append_line(
+                    f"{item['code']} — {item['name']}",
+                    item.get('balance'), item.get('prior_balance'),
+                    item.get('yoy_change'), item.get('yoy_pct'),
+                )
+        yoy_l = report.get('yoy_total_liabilities') or {}
+        append_line('รวมหนี้สิน', total_liabilities, yoy_l.get('prior'), yoy_l.get('change'), yoy_l.get('pct'))
+        ws.append(['ส่วนของผู้ถือหุ้น', '', '', '', ''])
+        for item in equity:
+            if item.get('balance') or item.get('prior_balance'):
+                append_line(
+                    f"{item['code']} — {item['name']}",
+                    item.get('balance'), item.get('prior_balance'),
+                    item.get('yoy_change'), item.get('yoy_pct'),
+                )
+        if not hide_current_earnings:
+            yoy_np = report.get('yoy_net_profit') or {}
+            append_line('กำไรสุทธิ', net_profit, yoy_np.get('prior'), yoy_np.get('change'), yoy_np.get('pct'))
+        yoy_e = report.get('yoy_total_equity') or {}
+        append_line('รวมส่วนของผู้ถือหุ้น', total_equity, yoy_e.get('prior'), yoy_e.get('change'), yoy_e.get('pct'))
+        financing_total = (total_liabilities or 0) + (total_equity or 0)
+        prior_financing = report.get('prior_bs_financing_total') or 0
+        append_line(
+            'รวมหนี้สินและส่วนของผู้ถือหุ้น',
+            financing_total,
+            prior_financing,
+            financing_total - prior_financing,
+            None,
+        )
+        for col in ws.columns:
+            ws.column_dimensions[col[0].column_letter].width = 28
+        for row in ws.iter_rows(min_row=4, max_col=5):
+            for cell in row[1:]:
+                if isinstance(cell.value, (int, float)):
+                    cell.number_format = '#,##0.00'
+    else:
+        ws.append([title, ''])
+        ws.append([f'ณ วันที่ {date.today().strftime("%d/%m/%Y")}', ''])
+        ws.append([])
+        ws.append(['สินทรัพย์', ''])
+        for item in assets:
+            if item['balance']:
+                ws.append([f"{item['code']} — {item['name']}", float(item['balance'])])
+        ws.append(['รวมสินทรัพย์', float(total_assets)])
+        ws.append(['หนี้สิน', ''])
+        for item in liabilities:
+            if item['balance']:
+                ws.append([f"{item['code']} — {item['name']}", float(item['balance'])])
+        ws.append(['รวมหนี้สิน', float(total_liabilities)])
+        ws.append(['ส่วนของผู้ถือหุ้น', ''])
+        for item in equity:
+            if item['balance']:
+                ws.append([f"{item['code']} — {item['name']}", float(item['balance'])])
+        if not hide_current_earnings:
+            ws.append(['กำไรสุทธิ', float(net_profit)])
+        ws.append(['รวมส่วนของผู้ถือหุ้น', float(total_equity)])
+        ws.append(['รวมหนี้สินและส่วนของผู้ถือหุ้น', float((total_liabilities or 0) + (total_equity or 0))])
+        for col in ws.columns:
+            ws.column_dimensions[col[0].column_letter].width = 36
+        for row in ws.iter_rows(min_row=1, max_col=2):
+            for cell in row:
+                if isinstance(cell.value, (int, float)):
+                    cell.number_format = '#,##0.00'
+    wb.save(buf)
+    buf.seek(0)
+    return buf.getvalue()
+
+
+def export_proforma_balance_sheet_excel(report):
+    import openpyxl
+    report = report or {}
+    buf = io.BytesIO()
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = 'งบดุลประมาณการ'
+    title = report.get('statement_title') or 'งบดุลประมาณการ (เสมือนปิดงบ — ไม่บันทึกรายการบัญชี)'
+    ws.append([title, '', '', '', ''])
+    ws.append([f'ณ วันที่ {date.today().strftime("%d/%m/%Y")}', '', '', '', ''])
+    ws.append(['จำนวนเงินคงเหลือ = ยอดยกมา + ยอดงวดนี้ · กำไรสุทธิโอนเข้ากำไรสะสมในคอลัมน์ยอดงวดนี้แล้ว', '', '', '', ''])
     ws.append([])
-    ws.append(['สินทรัพย์', ''])
-    for item in assets:
-        if item['balance']:
-            ws.append([f"{item['code']} — {item['name']}", float(item['balance'])])
-    ws.append(['รวมสินทรัพย์', float(total_assets)])
-    ws.append(['หนี้สิน', ''])
-    for item in liabilities:
-        if item['balance']:
-            ws.append([f"{item['code']} — {item['name']}", float(item['balance'])])
-    ws.append(['รวมหนี้สิน', float(total_liabilities)])
-    ws.append(['ส่วนของผู้ถือหุ้น', ''])
-    for item in equity:
-        if item['balance']:
-            ws.append([f"{item['code']} — {item['name']}", float(item['balance'])])
-    ws.append(['กำไรสุทธิ', float(net_profit)])
-    ws.append(['รวมส่วนของผู้ถือหุ้น', float(total_equity)])
-    for col in ws.columns:
-        ws.column_dimensions[col[0].column_letter].width = 36
-    for row in ws.iter_rows(min_row=1, max_col=2):
-        for cell in row:
+    ws.append(['รหัส', 'รายการ', 'ยอดยกมา', 'ยอดงวดนี้', 'จำนวนเงินคงเหลือ'])
+
+    def append_item(item):
+        ws.append([
+            item.get('code') or '',
+            item.get('name') or '',
+            float(item.get('opening_balance') or 0),
+            float(item.get('period_movement') or 0),
+            float(item.get('remaining') or item.get('balance') or 0),
+        ])
+
+    def append_total(label, opening, period, remaining):
+        ws.append([
+            '',
+            label,
+            float(opening or 0),
+            float(period or 0),
+            float(remaining or 0),
+        ])
+
+    ws.append(['', 'สินทรัพย์', '', '', ''])
+    for item in report.get('proforma_assets') or []:
+        append_item(item)
+    append_total(
+        'รวมสินทรัพย์',
+        report.get('proforma_total_assets_opening'),
+        report.get('proforma_total_assets_period'),
+        report.get('proforma_total_assets'),
+    )
+    ws.append(['', 'หนี้สิน', '', '', ''])
+    for item in report.get('proforma_liabilities') or []:
+        append_item(item)
+    append_total(
+        'รวมหนี้สิน',
+        report.get('proforma_total_liabilities_opening'),
+        report.get('proforma_total_liabilities_period'),
+        report.get('proforma_total_liabilities'),
+    )
+    ws.append(['', 'ส่วนของผู้ถือหุ้น (เสมือนปิดงบ)', '', '', ''])
+    for item in report.get('proforma_equity') or []:
+        append_item(item)
+    append_total(
+        'รวมส่วนของผู้ถือหุ้น',
+        report.get('proforma_total_equity_opening'),
+        report.get('proforma_total_equity_period'),
+        report.get('proforma_total_equity'),
+    )
+    append_total(
+        'รวมหนี้สินและส่วนของผู้ถือหุ้น',
+        report.get('proforma_financing_opening'),
+        report.get('proforma_financing_period'),
+        report.get('proforma_financing_total'),
+    )
+    append_total(
+        'ผลต่าง (สินทรัพย์ − หนี้สินและทุน)',
+        report.get('proforma_difference_opening'),
+        report.get('proforma_difference_period'),
+        report.get('proforma_difference'),
+    )
+    widths = {'A': 14, 'B': 48, 'C': 18, 'D': 18, 'E': 22}
+    for col, width in widths.items():
+        ws.column_dimensions[col].width = width
+    for row in ws.iter_rows(min_row=5, max_col=5):
+        for cell in row[2:]:
             if isinstance(cell.value, (int, float)):
                 cell.number_format = '#,##0.00'
     wb.save(buf)
@@ -757,6 +964,276 @@ def export_cash_flow_excel(cash_accounts, operating_cash_flow, investing_cash_fl
     return buf.getvalue()
 
 
+def _fmt_ratio_export(value, unit='pct'):
+    if value is None:
+        return 'N/A'
+    try:
+        amount = Decimal(str(value))
+    except Exception:
+        return 'N/A'
+    if unit == 'x':
+        return f'{amount:,.3f}x'
+    if unit == 'days':
+        return f'{amount:,.1f}'
+    return f'{amount:,.2f}%'
+
+
+def export_financial_ratios_excel(report, *, fy_label='', compare_label=''):
+    """Export financial ratio analysis workbook."""
+    import openpyxl
+    from openpyxl.styles import Alignment, Font, PatternFill, Border, Side
+
+    buf = io.BytesIO()
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = 'Financial Ratios'
+
+    header_fill = PatternFill('solid', fgColor='17385D')
+    header_font = Font(color='FFFFFF', bold=True)
+    thin = Border(
+        left=Side(style='thin', color='B0BEC5'),
+        right=Side(style='thin', color='B0BEC5'),
+        top=Side(style='thin', color='B0BEC5'),
+        bottom=Side(style='thin', color='B0BEC5'),
+    )
+    compare = bool(report.get('compare_enabled') and compare_label)
+
+    ws.append(['การวิเคราะห์อัตราส่วนทางการเงิน'])
+    ws['A1'].font = Font(bold=True, size=14, color='17385D')
+    period = fy_label or 'ปีปัจจุบัน'
+    if compare:
+        period = f'{fy_label or "ปีปัจจุบัน"} เปรียบเทียบกับ {compare_label}'
+    ws.append([period])
+    ws.append([f'ณ วันที่ {date.today().strftime("%d/%m/%Y")}'])
+    ws.append([])
+
+    inputs = report.get('ratio_inputs') or {}
+    ws.append(['ข้อมูลฐานที่ใช้คำนวณ', 'จำนวน (บาท)'])
+    for label, key in [
+        ('รายได้', 'revenue'),
+        ('ต้นทุนขาย', 'cogs'),
+        ('ค่าใช้จ่าย', 'expenses'),
+        ('กำไรขั้นต้น', 'gross_profit'),
+        ('กำไรสุทธิ', 'net_profit'),
+        ('สินทรัพย์รวม', 'total_assets'),
+        ('หนี้สินรวม', 'total_liabilities'),
+        ('ส่วนของผู้ถือหุ้น', 'total_equity'),
+        ('เงินสดและรายการเทียบเท่า', 'total_cash'),
+        ('สินทรัพย์หมุนเวียน', 'current_assets'),
+        ('สินค้าคงเหลือ', 'inventory'),
+        ('หนี้สินหมุนเวียน', 'current_liabilities'),
+    ]:
+        val = inputs.get(key)
+        ws.append([label, float(val) if val is not None else 0])
+    ws.append([])
+
+    headers = ['กลุ่ม', 'อัตราส่วน', 'ชื่ออังกฤษ', 'สูตร', 'ปีนี้']
+    if compare:
+        headers += [compare_label or 'ปีก่อน', 'เปลี่ยนแปลง']
+    headers.append('หมายเหตุ')
+    ws.append(headers)
+    header_row = ws.max_row
+    for cell in ws[header_row]:
+        cell.fill = header_fill
+        cell.font = header_font
+        cell.alignment = Alignment(wrap_text=True, vertical='center')
+
+    for group in report.get('ratio_groups') or []:
+        for ratio in group.get('ratios') or []:
+            row = [
+                group.get('title_th') or '',
+                ratio.get('name_th') or '',
+                ratio.get('name_en') or '',
+                ratio.get('formula') or '',
+                _fmt_ratio_export(ratio.get('value'), ratio.get('unit') or 'pct'),
+            ]
+            if compare:
+                row.append(_fmt_ratio_export(ratio.get('prior'), ratio.get('unit') or 'pct'))
+                change = ratio.get('change')
+                if change is None:
+                    row.append('—')
+                else:
+                    sign = '+' if change > 0 else ''
+                    row.append(f"{sign}{_fmt_ratio_export(change, ratio.get('unit') or 'pct')}")
+            row.append(ratio.get('note') or '')
+            ws.append(row)
+            for cell in ws[ws.max_row]:
+                cell.border = thin
+                cell.alignment = Alignment(wrap_text=True, vertical='center')
+
+    widths = [28, 36, 22, 42, 14]
+    if compare:
+        widths += [14, 14]
+    widths.append(28)
+    for idx, width in enumerate(widths, start=1):
+        ws.column_dimensions[ws.cell(row=1, column=idx).column_letter].width = width
+
+    # Highlight sheet
+    ws2 = wb.create_sheet('Highlights')
+    ws2.append(['ไฮไลต์อัตราส่วนสำคัญ'])
+    ws2['A1'].font = Font(bold=True, size=12, color='17385D')
+    ws2.append(['อัตราส่วน', 'ปีนี้', 'ปีก่อน' if compare else '', 'เปลี่ยนแปลง' if compare else ''])
+    for cell in ws2[2]:
+        cell.fill = header_fill
+        cell.font = header_font
+    for ratio in report.get('ratio_highlights') or []:
+        row = [
+            f"{ratio.get('name_th')} ({ratio.get('name_en')})",
+            _fmt_ratio_export(ratio.get('value'), ratio.get('unit') or 'pct'),
+        ]
+        if compare:
+            row.append(_fmt_ratio_export(ratio.get('prior'), ratio.get('unit') or 'pct'))
+            change = ratio.get('change')
+            if change is None:
+                row.append('—')
+            else:
+                sign = '+' if change > 0 else ''
+                row.append(f"{sign}{_fmt_ratio_export(change, ratio.get('unit') or 'pct')}")
+        ws2.append(row)
+    for col in ws2.columns:
+        ws2.column_dimensions[col[0].column_letter].width = 40
+
+    wb.save(buf)
+    buf.seek(0)
+    return buf.getvalue()
+
+
+def export_financial_ratios_pdf(report, *, company_name='', fy_label='', compare_label=''):
+    """PDF of financial ratio analysis (A4 portrait)."""
+    buf = io.BytesIO()
+    fn, fnb = _thai_font()
+    doc = SimpleDocTemplate(
+        buf, pagesize=A4,
+        leftMargin=12 * mm, rightMargin=12 * mm, topMargin=12 * mm, bottomMargin=12 * mm,
+    )
+    compare = bool(report.get('compare_enabled') and compare_label)
+    period = fy_label or 'ปีปัจจุบัน'
+    if compare:
+        period = f'{fy_label or "ปีปัจจุบัน"} vs {compare_label}'
+    subtitle = [
+        company_name or '—',
+        period,
+        f"ณ วันที่ {date.today().strftime('%d/%m/%Y')}",
+    ]
+    story = []
+    _build_pdf_report_header(story, fn, fnb, 'การวิเคราะห์อัตราส่วนทางการเงิน', subtitle)
+
+    cell = ParagraphStyle('rcell', fontName=fn, fontSize=8, leading=10)
+    hdr = ParagraphStyle('rhdr', fontName=fnb, fontSize=8, leading=10, textColor=colors.white)
+    section = ParagraphStyle('rsec', fontName=fnb, fontSize=9, leading=11, textColor=colors.HexColor('#17385D'))
+    muted = ParagraphStyle('rmuted', fontName=fn, fontSize=7.5, leading=9, textColor=colors.grey)
+
+    # Highlights
+    story.append(Paragraph('ไฮไลต์', section))
+    story.append(Spacer(1, 3 * mm))
+    hi_headers = [
+        Paragraph('อัตราส่วน', hdr),
+        Paragraph('ปีนี้', hdr),
+    ]
+    if compare:
+        hi_headers += [Paragraph(compare_label or 'ปีก่อน', hdr), Paragraph('Δ', hdr)]
+    hi_data = [hi_headers]
+    for ratio in report.get('ratio_highlights') or []:
+        row = [
+            Paragraph(f"{ratio.get('name_th')}<br/><font size='7' color='#64748b'>{ratio.get('name_en')}</font>", cell),
+            Paragraph(_fmt_ratio_export(ratio.get('value'), ratio.get('unit') or 'pct'), cell),
+        ]
+        if compare:
+            row.append(Paragraph(_fmt_ratio_export(ratio.get('prior'), ratio.get('unit') or 'pct'), cell))
+            change = ratio.get('change')
+            if change is None:
+                delta = '—'
+            else:
+                sign = '+' if change > 0 else ''
+                delta = f"{sign}{_fmt_ratio_export(change, ratio.get('unit') or 'pct')}"
+            row.append(Paragraph(delta, cell))
+        hi_data.append(row)
+    hi_widths = [90 * mm, 30 * mm] + ([30 * mm, 28 * mm] if compare else [])
+    hi_table = Table(hi_data, colWidths=hi_widths, repeatRows=1)
+    hi_table.setStyle(TableStyle([
+        ('FONTNAME', (0, 0), (-1, -1), fn),
+        ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#17385D')),
+        ('TEXTCOLOR', (0, 0), (-1, 0), colors.white),
+        ('ALIGN', (1, 1), (-1, -1), 'RIGHT'),
+        ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
+        ('GRID', (0, 0), (-1, -1), 0.3, colors.grey),
+        ('ROWBACKGROUNDS', (0, 1), (-1, -1), [colors.white, colors.HexColor('#F8FAFC')]),
+        ('LEFTPADDING', (0, 0), (-1, -1), 3),
+        ('RIGHTPADDING', (0, 0), (-1, -1), 3),
+        ('TOPPADDING', (0, 0), (-1, -1), 3),
+        ('BOTTOMPADDING', (0, 0), (-1, -1), 3),
+    ]))
+    story.append(hi_table)
+    story.append(Spacer(1, 6 * mm))
+
+    inputs = report.get('ratio_inputs') or {}
+    story.append(Paragraph(
+        f"ฐาน: รายได้ {_fmt_decimal(inputs.get('revenue'))} · "
+        f"กำไรขั้นต้น {_fmt_decimal(inputs.get('gross_profit'))} · "
+        f"กำไรสุทธิ {_fmt_decimal(inputs.get('net_profit'))} · "
+        f"สินทรัพย์ {_fmt_decimal(inputs.get('total_assets'))} · "
+        f"ทุน {_fmt_decimal(inputs.get('total_equity'))}",
+        muted,
+    ))
+    story.append(Spacer(1, 4 * mm))
+
+    for group in report.get('ratio_groups') or []:
+        story.append(Paragraph(group.get('title_th') or '', section))
+        story.append(Spacer(1, 2 * mm))
+        headers = [
+            Paragraph('อัตราส่วน', hdr),
+            Paragraph('สูตร', hdr),
+            Paragraph('ปีนี้', hdr),
+        ]
+        if compare:
+            headers += [Paragraph(compare_label or 'ปีก่อน', hdr), Paragraph('Δ', hdr)]
+        data = [headers]
+        for ratio in group.get('ratios') or []:
+            name = ratio.get('name_th') or ''
+            if ratio.get('note'):
+                name = f"{name}<br/><font size='6.5' color='#64748b'>{ratio.get('note')}</font>"
+            row = [
+                Paragraph(name, cell),
+                Paragraph(ratio.get('formula') or '', muted),
+                Paragraph(_fmt_ratio_export(ratio.get('value'), ratio.get('unit') or 'pct'), cell),
+            ]
+            if compare:
+                row.append(Paragraph(_fmt_ratio_export(ratio.get('prior'), ratio.get('unit') or 'pct'), cell))
+                change = ratio.get('change')
+                if change is None:
+                    delta = '—'
+                else:
+                    sign = '+' if change > 0 else ''
+                    delta = f"{sign}{_fmt_ratio_export(change, ratio.get('unit') or 'pct')}"
+                row.append(Paragraph(delta, cell))
+            data.append(row)
+        col_w = [52 * mm, 70 * mm, 22 * mm] + ([22 * mm, 20 * mm] if compare else [])
+        table = Table(data, colWidths=col_w, repeatRows=1)
+        table.setStyle(TableStyle([
+            ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#17385D')),
+            ('TEXTCOLOR', (0, 0), (-1, 0), colors.white),
+            ('ALIGN', (2, 1), (-1, -1), 'RIGHT'),
+            ('VALIGN', (0, 0), (-1, -1), 'TOP'),
+            ('GRID', (0, 0), (-1, -1), 0.25, colors.grey),
+            ('ROWBACKGROUNDS', (0, 1), (-1, -1), [colors.white, colors.HexColor('#F8FAFC')]),
+            ('LEFTPADDING', (0, 0), (-1, -1), 2),
+            ('RIGHTPADDING', (0, 0), (-1, -1), 2),
+            ('TOPPADDING', (0, 0), (-1, -1), 2),
+            ('BOTTOMPADDING', (0, 0), (-1, -1), 2),
+        ]))
+        story.append(table)
+        story.append(Spacer(1, 5 * mm))
+
+    story.append(Paragraph(
+        'หมายเหตุ: N/A = หารด้วยศูนย์ · สินทรัพย์หมุนเวียนโดยประมาณจากบัญชี 11–14xx · '
+        'หนี้สินหมุนเวียนจาก 21xx · ใช้เพื่อวิเคราะห์ภายใน',
+        muted,
+    ))
+    doc.build(story)
+    buf.seek(0)
+    return buf.getvalue()
+
+
 def export_monthly_vat_excel(report):
     import openpyxl
     from openpyxl.styles import Alignment, Font, PatternFill
@@ -772,19 +1249,24 @@ def export_monthly_vat_excel(report):
     ws.append(['สรุป', 'ยอดก่อนภาษี', 'VAT', 'ยอดรวม'])
     ws.append(['ภาษีขาย', float(report['sales_taxable_total']), float(report['sales_vat_total']), float(report['sales_total'])])
     ws.append(['ภาษีซื้อ', float(report['purchase_taxable_total']), float(report['purchase_vat_total']), float(report['purchase_total'])])
-    ws.append(['VAT สุทธิที่ต้องชำระ/(ขอคืน)', '', float(report['net_vat_payable']), ''])
+    ws.append(['VAT สุทธิ (ขาย-ซื้อ)', '', float(report['net_vat_payable']), ''])
+    ws.append(['ภาษีที่ชำระเกินยกมา', '', float(report.get('vat_excess_brought_forward') or 0), ''])
+    ws.append(['ยอดที่ต้องชำระใหม่', '', float(report.get('vat_amount_to_pay') or 0), ''])
+    ws.append(['ภาษีที่ชำระเกินยกไป', '', float(report.get('vat_excess_carry_forward') or 0), ''])
     ws.append([])
 
     def append_section(title, rows):
         ws.append([title])
         header_row = ws.max_row + 1
-        ws.append(['วันที่', 'เลขที่เอกสาร', 'ชื่อคู่ค้า', 'เลขประจำตัวผู้เสียภาษี', 'ยอดก่อนภาษี', 'VAT', 'ยอดรวม', 'สถานะ'])
+        ws.append(['วันที่', 'เลขที่เอกสาร', 'เลขที่บันทึกบัญชี', 'ชื่อคู่ค้า', 'เลขประจำตัวผู้เสียภาษี', 'สาขา', 'ยอดก่อนภาษี', 'VAT', 'ยอดรวม', 'สถานะ'])
         for row in rows:
             ws.append([
                 row['date'].strftime('%d/%m/%Y'),
                 row['doc_no'],
+                row.get('gl_entry_no') or '',
                 row['party_name'],
                 row['tax_id'],
+                row.get('branch_code') or '00000',
                 float(row['taxable_amount']),
                 float(row['vat']),
                 float(row['total']),
@@ -857,7 +1339,7 @@ RD_PREP_SUMMARY_HEADERS = [
     'ปีพ.ศ.',
     'ยอดขายในเดือนนี้',
     'ยอดขายที่เสียภาษีในอัตราร้อยละ 0',
-    'ยอดขายที่ได้รับยกเว้น',
+    'ภาษีชำระเกินยกมา',
     'ยอดขายที่ต้องเสียภาษี',
     'ภาษีขายเดือนนี้',
     'ยอดซื้อ',
@@ -873,11 +1355,14 @@ RD_PREP_README = """คำแนะนำการนำเข้า RD Prep ส
 ================================================
 
 ไฟล์หลัก: vat_summary_rd_prep.txt
-- คอลัมน์ตรงแบบ ภ.พ.30 ข้อ 1-9 (ยอดขายในเดือนนี้, ภาษีขายเดือนนี้, ยอดซื้อ, ฯลฯ)
+- ตามคู่มือ: นำภาษีชำระเกินยกมา มา map ที่ข้อ 3
+- ข้อ 4 = ข้อ 1 − ข้อ 2 − ข้อ 3
+- ข้อ 8/9 = |ภาษีขาย − ภาษีซื้อ|
 - ตั้งค่า: ตัวคั่น | , เปิด "บรรทัดแรกชื่อคอลัมน์"
 - สำนักงานใหญ่: สาขาที่ = 00000
 
 ก่อนดาวน์โหลด: ตั้งเลขประจำตัวผู้เสียภาษี 13 หลักในเมนูตั้งค่าบริษัท
+และตรวจยอดภาษีชำระเกินยกมาในรายงานภาษีซื้อ-ขาย
 
 ไฟล์เสริม (ใบแนบรายการ):
 - rdprep_sales_vat_*.txt
@@ -930,7 +1415,8 @@ def _build_rd_prep_vat_records(report, report_type):
     rows, headers = _rd_prep_vat_dataset(report, report_type)
     records = []
     for seq, row in enumerate(rows, start=1):
-        tax_id, branch = _split_tax_id_and_branch(row.get('tax_id'))
+        tax_id, branch_from_tax = _split_tax_id_and_branch(row.get('tax_id'))
+        branch = _format_rd_prep_branch(row.get('branch_code') or branch_from_tax)
         day, month, year = _rd_prep_date_parts(row['date'])
         records.append([
             str(seq),
@@ -948,18 +1434,37 @@ def _build_rd_prep_vat_records(report, report_type):
 
 
 def _rd_prep_summary_amounts(report):
-    net_vat = report['net_vat_payable']
-    if net_vat >= Decimal('0'):
-        return net_vat, Decimal('0.00'), net_vat
-    return Decimal('0.00'), abs(net_vat), Decimal('0.00')
+    """
+    ข้อ 8 = ภาษีต้องชำระ, ข้อ 9 = ภาษีชำระเกิน, ยอดชำระจริง = ข้อ 8 (หรือ 0)
+    ต้องเท่ากับ |ภาษีขาย − ภาษีซื้อ| — ไม่หักภาษีชำระเกินยกมาในไฟล์นี้
+    """
+    zero = Decimal('0.00')
+    sales_vat = Decimal(str(report.get('sales_vat_total') or 0)).quantize(Decimal('0.01'))
+    purchase_vat = Decimal(str(report.get('purchase_vat_total') or 0)).quantize(Decimal('0.01'))
+    net = (sales_vat - purchase_vat).quantize(Decimal('0.01'))
+    if net >= zero:
+        return net, zero, net
+    return zero, abs(net), zero
 
 
 def export_rd_prep_vat_summary_txt(report, company_setting=None, entry_type='1'):
     tax_id_raw = getattr(company_setting, 'tax_id', '') if company_setting else ''
     tax_id, branch = _split_tax_id_and_branch(tax_id_raw)
     period_start = report['tax_period_start']
-    sales_base = report['sales_taxable_total']
     zero = Decimal('0.00')
+    # ตามคู่มือ RD Prep: ภาษีชำระเกินยกมา → ข้อ 3, ข้อ 4 = ข้อ1 − ข้อ2 − ข้อ3
+    sales_this_month = Decimal(str(report.get('sales_taxable_total') or 0)).quantize(Decimal('0.01'))
+    sales_zero_rated = zero  # ข้อ 2
+    excess_bf = Decimal(str(report.get('vat_excess_brought_forward') or 0)).quantize(Decimal('0.01'))
+    if excess_bf < zero:
+        excess_bf = zero
+    taxable_sales = (sales_this_month - sales_zero_rated - excess_bf).quantize(Decimal('0.01'))  # ข้อ 4
+    if taxable_sales < zero:
+        taxable_sales = zero
+
+    purchase_base = Decimal(str(report.get('purchase_taxable_total') or 0)).quantize(Decimal('0.01'))
+    sales_vat = Decimal(str(report.get('sales_vat_total') or 0)).quantize(Decimal('0.01'))
+    purchase_vat = Decimal(str(report.get('purchase_vat_total') or 0)).quantize(Decimal('0.01'))
     vat_payable, vat_excess, actual_payment = _rd_prep_summary_amounts(report)
     record = [
         str(entry_type),
@@ -967,13 +1472,13 @@ def export_rd_prep_vat_summary_txt(report, company_setting=None, entry_type='1')
         branch,
         f'{period_start.month:02d}',
         str(period_start.year + 543),
-        _format_rd_prep_money(sales_base),
-        _format_rd_prep_money(zero),
-        _format_rd_prep_money(zero),
-        _format_rd_prep_money(sales_base),
-        _format_rd_prep_money(report['sales_vat_total']),
-        _format_rd_prep_money(report['purchase_taxable_total']),
-        _format_rd_prep_money(report['purchase_vat_total']),
+        _format_rd_prep_money(sales_this_month),
+        _format_rd_prep_money(sales_zero_rated),
+        _format_rd_prep_money(excess_bf),
+        _format_rd_prep_money(taxable_sales),
+        _format_rd_prep_money(sales_vat),
+        _format_rd_prep_money(purchase_base),
+        _format_rd_prep_money(purchase_vat),
         _format_rd_prep_money(vat_payable),
         _format_rd_prep_money(vat_excess),
         _format_rd_prep_money(zero),
@@ -1189,7 +1694,7 @@ def export_stock_moves_excel(moves):
     wb = openpyxl.Workbook()
     ws = wb.active
     ws.title = 'Stock Movements'
-    ws.append(['วันที่', 'สินค้า', 'ประเภท', 'จำนวน', 'ต้นทุน', 'อ้างอิง', 'หมายเหตุ'])
+    ws.append(['วันที่', 'สินค้า', 'ประเภท', 'จำนวน', 'ต้นทุน', 'Lot/Batch', 'อ้างอิง', 'หมายเหตุ'])
     for move in moves:
         ws.append([
             str(move.sdate),
@@ -1197,6 +1702,7 @@ def export_stock_moves_excel(moves):
             move.get_move_type_display(),
             float(move.qty),
             float(move.cost),
+            getattr(move, 'lot_number', '') or '',
             f'{move.ref_type} {move.ref_id}'.strip(),
             move.note,
         ])
@@ -1214,24 +1720,36 @@ def export_stock_moves_excel(moves):
     return buf.getvalue()
 
 
-def export_trial_balance_pdf(rows, total_dr, total_cr):
+def export_trial_balance_pdf(rows, total_dr, total_cr, total_opening=None, total_ending=None):
     buf = io.BytesIO()
     fn, fnb = _thai_font()
-    doc = SimpleDocTemplate(buf, pagesize=A4, leftMargin=15*mm, rightMargin=15*mm, topMargin=15*mm, bottomMargin=15*mm)
+    doc = SimpleDocTemplate(buf, pagesize=landscape(A4), leftMargin=12*mm, rightMargin=12*mm, topMargin=12*mm, bottomMargin=12*mm)
     story = [
         Paragraph('Trial Balance — งบทดลอง', ParagraphStyle('h', fontName=fnb, fontSize=14, textColor=colors.HexColor('#17385D'), spaceAfter=4)),
         Paragraph(f"ณ วันที่ {date.today().strftime('%d/%m/%Y')}", ParagraphStyle('s', fontName=fn, fontSize=9, textColor=colors.grey, spaceAfter=10)),
     ]
-    data = [['รหัส', 'ชื่อบัญชี', 'ประเภท', 'เดบิต', 'เครดิต']]
+    if total_opening is None:
+        total_opening = sum(Decimal(str(row.get('opening_balance') or 0)) for row in rows)
+    if total_ending is None:
+        total_ending = sum(Decimal(str(row.get('ending_balance', row.get('balance') or 0))) for row in rows)
+    data = [['รหัส', 'ชื่อบัญชี', 'ประเภท', 'ยอดยกมาต้นงวด', 'เดบิต', 'เครดิต', 'ยอดยกมางวดนี้']]
     for row in rows:
-        data.append([row['code'], row['name'], row['type'], f"{row['debit']:,.2f}", f"{row['credit']:,.2f}"])
-    data.append(['', 'รวมทั้งสิ้น', '', f"{total_dr:,.2f}", f"{total_cr:,.2f}"])
-    table = Table(data, colWidths=[20*mm, 65*mm, 30*mm, 30*mm, 30*mm], repeatRows=1)
+        opening = Decimal(str(row.get('opening_balance') or 0))
+        ending = Decimal(str(row.get('ending_balance', row.get('balance') or 0)))
+        data.append([
+            row['code'], row['name'], row['type'],
+            f"{opening:,.2f}", f"{row['debit']:,.2f}", f"{row['credit']:,.2f}", f"{ending:,.2f}",
+        ])
+    data.append([
+        '', 'รวมทั้งสิ้น', '',
+        f"{total_opening:,.2f}", f"{total_dr:,.2f}", f"{total_cr:,.2f}", f"{total_ending:,.2f}",
+    ])
+    table = Table(data, colWidths=[18*mm, 55*mm, 22*mm, 28*mm, 28*mm, 28*mm, 28*mm], repeatRows=1)
     table.setStyle(TableStyle([
         ('FONTNAME', (0, 0), (-1, -1), fn), ('FONTNAME', (0, 0), (-1, 0), fnb), ('FONTNAME', (0, -1), (-1, -1), fnb),
         ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#17385D')), ('TEXTCOLOR', (0, 0), (-1, 0), colors.white),
         ('BACKGROUND', (0, -1), (-1, -1), colors.HexColor('#E7F1FF')), ('ALIGN', (3, 0), (-1, -1), 'RIGHT'),
-        ('GRID', (0, 0), (-1, -1), 0.3, colors.grey), ('FONTSIZE', (0, 0), (-1, -1), 9),
+        ('GRID', (0, 0), (-1, -1), 0.3, colors.grey), ('FONTSIZE', (0, 0), (-1, -1), 8),
     ]))
     story.append(table)
     doc.build(story)
@@ -1408,6 +1926,217 @@ def export_job_cost_detail_pdf(detail_rows, detail_total, company_name='', perio
     return buf.getvalue()
 
 
+def export_product_detail_pdf(product, *, company_setting=None, recent_moves=None, detail_url=''):
+    """PDF sheet for a single inventory product."""
+    import os
+    from decimal import Decimal
+    from reportlab.lib.utils import ImageReader
+    from reportlab.platypus import Image as RLImage
+
+    def _collect_product_image_paths(max_images=4):
+        paths = []
+        seen = set()
+
+        def _add(field):
+            if not field or not getattr(field, 'name', None):
+                return
+            try:
+                path = field.path
+            except Exception:
+                return
+            if path and os.path.isfile(path) and path not in seen:
+                paths.append(path)
+                seen.add(path)
+
+        _add(getattr(product, 'image', None))
+        gallery = getattr(product, 'gallery_images', None)
+        if gallery is not None:
+            for item in gallery.all().order_by('sort_order', 'id')[:3]:
+                _add(getattr(item, 'image', None))
+        return paths[:max_images]
+
+    def _append_product_images(story):
+        image_paths = _collect_product_image_paths()
+        if not image_paths:
+            return
+        story.append(Paragraph('รูปภาพสินค้า', ParagraphStyle(
+            'pdImgH', fontName=fnb, fontSize=11, textColor=colors.HexColor('#17385D'), spaceAfter=6,
+        )))
+        usable_w = 165 * mm
+        gap = 5 * mm
+        box_h = 42 * mm
+        count = len(image_paths)
+        cols = min(count, 4)
+        box_w = (usable_w - (cols - 1) * gap) / cols
+        img_flowables = []
+        for path in image_paths:
+            try:
+                img_flowables.append(RLImage(path, width=box_w, height=box_h, kind='bound'))
+            except Exception:
+                continue
+        if not img_flowables:
+            return
+        if len(img_flowables) == 1:
+            story.append(img_flowables[0])
+        else:
+            col_widths = [box_w] * len(img_flowables)
+            img_table = Table([img_flowables], colWidths=col_widths, rowHeights=[box_h + 2 * mm])
+            img_table.setStyle(TableStyle([
+                ('ALIGN', (0, 0), (-1, -1), 'CENTER'),
+                ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
+                ('LEFTPADDING', (0, 0), (-1, -1), 4),
+                ('RIGHTPADDING', (0, 0), (-1, -1), 4),
+                ('TOPPADDING', (0, 0), (-1, -1), 4),
+                ('BOTTOMPADDING', (0, 0), (-1, -1), 4),
+            ]))
+            story.append(img_table)
+        story.append(Spacer(1, 8))
+
+    def _append_product_qr(story, detail_url):
+        if not detail_url:
+            return
+        try:
+            import qrcode
+        except ImportError:
+            story.append(Spacer(1, 8))
+            story.append(Paragraph('ลิงก์หน้ารายละเอียด', label_style))
+            story.append(Paragraph(detail_url.replace('&', '&amp;'), body_style))
+            return
+        qr_size = 40 * mm
+        qr_buf = io.BytesIO()
+        qrcode.make(detail_url).save(qr_buf, format='PNG')
+        qr_buf.seek(0)
+        qr_img = RLImage(qr_buf, width=qr_size, height=qr_size)
+        qr_text = [
+            Paragraph('QR Code', ParagraphStyle(
+                'pdQrH', fontName=fnb, fontSize=11, textColor=colors.HexColor('#17385D'), spaceAfter=4,
+            )),
+            Paragraph('สแกนเพื่อเปิดหน้ารายละเอียดสินค้านี้', body_style),
+            Spacer(1, 4),
+            Paragraph(detail_url.replace('&', '&amp;'), body_style),
+        ]
+        qr_table = Table([[qr_img, qr_text]], colWidths=[qr_size + 8 * mm, 117 * mm])
+        qr_table.setStyle(TableStyle([
+            ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
+            ('ALIGN', (0, 0), (0, -1), 'CENTER'),
+            ('LEFTPADDING', (0, 0), (-1, -1), 4),
+            ('RIGHTPADDING', (0, 0), (-1, -1), 4),
+            ('TOPPADDING', (0, 0), (-1, -1), 4),
+            ('BOTTOMPADDING', (0, 0), (-1, -1), 4),
+        ]))
+        story.append(Spacer(1, 8))
+        story.append(qr_table)
+
+    buf = io.BytesIO()
+    fn, fnb = _thai_font()
+    doc = SimpleDocTemplate(
+        buf, pagesize=A4, leftMargin=18 * mm, rightMargin=18 * mm, topMargin=15 * mm, bottomMargin=15 * mm,
+    )
+    company_name = (getattr(company_setting, 'company_name', '') or '').strip()
+    story = []
+    _build_pdf_report_header(
+        story,
+        fn,
+        fnb,
+        'รายละเอียดสินค้า',
+        [
+            company_name or '—',
+            f'{product.code} — {product.name}',
+            f"พิมพ์เมื่อ {date.today().strftime('%d/%m/%Y')}",
+        ],
+    )
+    _append_product_images(story)
+    body_style = ParagraphStyle('pdBody', fontName=fn, fontSize=9, leading=12)
+    label_style = ParagraphStyle('pdLabel', fontName=fnb, fontSize=9, leading=12)
+
+    def _cell(text):
+        return Paragraph((text or '—').replace('\n', '<br/>'), body_style)
+
+    ptype = 'บริการ' if product.product_type == 'service' else 'สินค้า'
+    stock_status = 'ต่ำกว่าขั้นต่ำ' if Decimal(product.qty or 0) <= Decimal(product.min_qty or 0) else 'ปกติ'
+    online = 'เปิด' if getattr(product, 'online_visible', False) else 'ปิด'
+    active = 'เปิดใช้' if getattr(product, 'is_active', True) else 'ปิดใช้'
+    rows = [
+        ('รหัสสินค้า', product.code),
+        ('ชื่อสินค้า', product.name),
+        ('ประเภท', ptype),
+        ('หน่วย', product.unit),
+        ('Barcode', product.barcode or '—'),
+        ('สถานที่เก็บ', product.storage_location or '—'),
+        ('ต้นทุน', f'{Decimal(product.cost or 0):,.2f}'),
+        ('ราคาขาย', f'{Decimal(product.price or 0):,.2f}'),
+    ]
+    if hasattr(product, 'promo_price'):
+        rows.append(('ราคาโปร', f'{Decimal(product.promo_price or 0):,.2f}'))
+    rows.extend([
+        ('คงเหลือ', f'{Decimal(product.qty or 0):,.2f} {product.unit}'),
+        ('ขั้นต่ำสต็อค', f'{Decimal(product.min_qty or 0):,.2f} {product.unit}'),
+        ('สถานะสต็อค', stock_status),
+        ('สถานะใช้งาน', active),
+        ('แสดงขายออนไลน์', online),
+    ])
+    data = [[Paragraph('รายการ', label_style), Paragraph('รายละเอียด', label_style)]]
+    for label, value in rows:
+        data.append([Paragraph(label, label_style), _cell(str(value))])
+    if (product.description or '').strip():
+        data.append([Paragraph('รายละเอียด', label_style), _cell(product.description)])
+    if (product.specs or '').strip():
+        data.append([Paragraph('สเป็ก', label_style), _cell(product.specs)])
+    table = Table(data, colWidths=[45 * mm, 120 * mm], repeatRows=1)
+    table.setStyle(TableStyle([
+        ('FONTNAME', (0, 0), (-1, -1), fn),
+        ('FONTNAME', (0, 0), (-1, 0), fnb),
+        ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#17385D')),
+        ('TEXTCOLOR', (0, 0), (-1, 0), colors.white),
+        ('VALIGN', (0, 0), (-1, -1), 'TOP'),
+        ('GRID', (0, 0), (-1, -1), 0.3, colors.grey),
+        ('FONTSIZE', (0, 0), (-1, -1), 9),
+        ('LEFTPADDING', (0, 0), (-1, -1), 6),
+        ('RIGHTPADDING', (0, 0), (-1, -1), 6),
+        ('TOPPADDING', (0, 0), (-1, -1), 4),
+        ('BOTTOMPADDING', (0, 0), (-1, -1), 4),
+    ]))
+    story.append(table)
+    _append_product_qr(story, detail_url)
+
+    if recent_moves:
+        story.append(Spacer(1, 10))
+        story.append(Paragraph('ความเคลื่อนไหวล่าสุด', ParagraphStyle(
+            'pdH', fontName=fnb, fontSize=11, textColor=colors.HexColor('#17385D'), spaceAfter=6,
+        )))
+        move_data = [[
+            Paragraph('วันที่', label_style),
+            Paragraph('ประเภท', label_style),
+            Paragraph('จำนวน', label_style),
+            Paragraph('คลัง', label_style),
+            Paragraph('หมายเหตุ', label_style),
+        ]]
+        for move in recent_moves:
+            wh = move.warehouse.code if move.warehouse_id else '—'
+            move_data.append([
+                _cell(move.sdate.strftime('%d/%m/%Y')),
+                _cell(move.get_move_type_display() if hasattr(move, 'get_move_type_display') else move.move_type),
+                _cell(f'{Decimal(move.qty or 0):,.2f}'),
+                _cell(wh),
+                _cell(move.note or '—'),
+            ])
+        move_table = Table(move_data, colWidths=[22 * mm, 28 * mm, 22 * mm, 22 * mm, 71 * mm], repeatRows=1)
+        move_table.setStyle(TableStyle([
+            ('FONTNAME', (0, 0), (-1, -1), fn),
+            ('FONTNAME', (0, 0), (-1, 0), fnb),
+            ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#17385D')),
+            ('TEXTCOLOR', (0, 0), (-1, 0), colors.white),
+            ('GRID', (0, 0), (-1, -1), 0.3, colors.grey),
+            ('FONTSIZE', (0, 0), (-1, -1), 8),
+            ('VALIGN', (0, 0), (-1, -1), 'TOP'),
+        ]))
+        story.append(move_table)
+
+    doc.build(story)
+    buf.seek(0)
+    return buf.getvalue()
+
+
 def export_simple_statement_pdf(title, lines, total_label, total_value):
     buf = io.BytesIO()
     fn, fnb = _thai_font()
@@ -1458,16 +2187,23 @@ WHT_CERTIFICATE_LAYOUT = {
         'pnd53': (402, 587),
     },
     'income_rows': {
-        # Y = PDF points จากล่างขึ้นบน ให้ตรงเส้นจุดของแต่ละแถวบนแบบฟอร์ม
-        '40_1': 536,   # แถว 1 เงินเดือน 40(1)
-        '40_2': 207,   # แถว 6 อื่น ๆ (เดิม 215 ไปทับแถว 5; 200 ต่ำเกินไป)
-        '40_3': 507,   # แถว 3 ค่าแห่งลิขสิทธิ์
-        '40_4a': 492,  # แถว 4 ดอกเบี้ย
-        '40_4b': 478,  # แถว 4 เงินปันผล
-        '40_5': 248,   # แถว 5 มาตรา 3 เตรส (กึ่งกลางแถวสูง)
-        '40_6': 248,
-        '40_7_8': 248,
-        'other': 207,  # แถว 6 อื่น ๆ (ระบุ)
+        # Y = PDF points จากล่างขึ้นบน ให้ตรง 6 แถวบนแบบ 50 ทวิ
+        '1': 536,      # แถว 1 เงินเดือน ค่าจ้าง
+        '2': 522,      # แถว 2 ค่าธรรมเนียม ค่านายหน้า
+        '3': 507,      # แถว 3 ค่าแห่งลิขสิทธิ์
+        '4': 485,      # แถว 4 (ก) ดอกเบี้ย (ข) เงินปันผล
+        '5': 248,      # แถว 5 มาตรา 3 เตรส / รางวัล แข่งขัน ชิงโชค
+        '6': 207,      # แถว 6 อื่น ๆ (ระบุ)
+        '40_1': 536,
+        '40_2': 522,
+        '40_3': 507,
+        '40_4a': 485,
+        '40_4b': 485,
+        '40_4': 485,
+        '40_5': 207,
+        '40_6': 207,
+        '40_7_8': 207,
+        'other': 207,
     },
     'other_description': (118, 207),
     'date_x': 335,
@@ -1532,7 +2268,9 @@ def _split_money_parts(value):
 
 
 def _income_row_y(income_type, layout):
-    return layout['income_rows'].get(income_type, layout['income_rows']['other'])
+    from .models import normalize_wht_income_type
+    key = normalize_wht_income_type(income_type)
+    return layout['income_rows'].get(key, layout['income_rows']['6'])
 
 
 def _wht_pillow_font_paths():
@@ -1678,7 +2416,8 @@ def export_wht_certificate_pdf(certificate, template_path=None):
             text_at(xs[index], pdf_y, digit, size=size, center=True)
 
     pay_date = certificate.payment_date or certificate.certificate_date
-    income_type = certificate.income_type or 'other'
+    from .models import is_wht_income_type_other, normalize_wht_income_type
+    income_type = normalize_wht_income_type(certificate.income_type)
     row_y = _income_row_y(income_type, layout)
 
     text_at(*layout['certificate_no'], certificate.certificate_no or '', size=9)
@@ -1693,16 +2432,14 @@ def export_wht_certificate_pdf(certificate, template_path=None):
         text_at(*layout['payee_address'], _clip_text(certificate.payee_address, 100), size=7.5)
     tax_id_at(layout['payee_tax_id_xs'], layout['payee_tax_id_y'], certificate.payee_tax_id)
 
-    text_at(*layout['seq_no'], certificate.id or '', size=9, center=True)
+    text_at(*layout['seq_no'], (getattr(certificate, 'attachment_seq_no', None) or '').strip(), size=9, center=True)
 
     form_mark = layout['form_type_marks'].get(certificate.form_type)
     if form_mark:
         check_at(*form_mark, size=7.5)
 
-    if income_type in ('other', '40_2') and certificate.income_description:
+    if is_wht_income_type_other(income_type) and certificate.income_description:
         text_at(*layout['other_description'], _clip_text(certificate.income_description, 40), size=8)
-    elif income_type in ('40_5', '40_6', '40_7_8') and certificate.income_description:
-        text_at(layout['other_description'][0], row_y, _clip_text(certificate.income_description, 28), size=8)
 
     date_text = pay_date.strftime('%d/%m/%Y') if pay_date else ''
     gross_int, gross_sat = _split_money_parts(certificate.gross_amount)

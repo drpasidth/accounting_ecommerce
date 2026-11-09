@@ -1,5 +1,66 @@
 {% extends 'accounting/base.html' %}
 {% load accounting_extras %}
+{% block extra_head %}
+<style>
+.ai-icon-picker {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+    gap: .55rem;
+}
+.ai-icon-option {
+    border: 2px solid #dbe4ef;
+    border-radius: .85rem;
+    padding: .55rem .35rem .45rem;
+    background: #fff;
+    cursor: pointer;
+    text-align: center;
+    transition: border-color .15s, box-shadow .15s, background .15s;
+}
+.ai-icon-option:hover {
+    border-color: #94a3b8;
+    background: #f8fafc;
+}
+.ai-icon-option.selected {
+    border-color: var(--app-primary, #17385d);
+    background: #eef6ff;
+    box-shadow: 0 0 0 3px rgba(23, 56, 93, .12);
+}
+.ai-icon-preview-circle {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 44px;
+    height: 44px;
+    border-radius: 50%;
+    background: var(--app-accent, #f5b82e);
+    color: var(--app-primary, #17385d);
+    margin-bottom: .35rem;
+}
+.ai-icon-preview-circle .bi { font-size: 1.25rem; line-height: 1; }
+.ai-icon-text {
+    font-size: .82rem;
+    font-weight: 800;
+    letter-spacing: -.03em;
+    font-family: "Segoe UI", Arial, sans-serif;
+}
+.ai-icon-label {
+    display: block;
+    font-size: .68rem;
+    line-height: 1.25;
+    color: #64748b;
+}
+.ai-icon-preview-fab {
+    width: 52px;
+    height: 52px;
+    padding: 0;
+    pointer-events: none;
+}
+.ai-icon-preview-fab .ai-chat-symbol {
+    width: 38px;
+    height: 38px;
+}
+</style>
+{% endblock %}
 {% block content %}
 
 <div class="d-flex align-items-center mb-4 gap-3">
@@ -9,23 +70,71 @@
     </div>
 </div>
 
-{% if user.is_superuser or is_tenant_admin %}
+{% if is_tenant_admin_member %}
+<div class="card panel mb-4 border-primary">
+    <div class="card-header d-flex align-items-center gap-2">
+        <span style="font-size:1.2rem;">⭐</span>
+        <strong>Custom Menu</strong>
+    </div>
+    <div class="card-body">
+        <p class="mb-2 small text-muted">
+            เลือกเฉพาะเมนูที่จำเป็น — ซ่อนรายการอื่นในแถบด้านซ้ายให้สั้นลง
+        </p>
+        <a href="{% tenant_url 'accounting:custom_menu' %}" class="btn btn-outline-primary">
+            จัดการ Custom Menu
+        </a>
+    </div>
+</div>
+{% endif %}
+
+{% if is_tenant_admin_member %}
+<div class="card panel mb-4 border-info">
+    <div class="card-header d-flex align-items-center gap-2">
+        <span style="font-size:1.2rem;">🛡️</span>
+        <strong>สิทธิเจ้าของข้อมูล (PDPA)</strong>
+    </div>
+    <div class="card-body">
+        <p class="mb-2 small text-muted">
+            ส่งออกหรือลบ/ปกปิดข้อมูลส่วนบุคคลของลูกค้า ผู้ขาย พนักงาน คำสั่งซื้อออนไลน์
+            — เอกสารภาษียังเก็บตามกฎหมาย
+        </p>
+        <a href="{% tenant_url 'accounting:dsar_rights' %}" class="btn btn-outline-primary">
+            เปิดเครื่องมือ PDPA
+        </a>
+        <a href="{% url 'manual_pdpa' %}" class="btn btn-outline-secondary ms-1" target="_blank" rel="noopener">
+            คู่มือ PDPA
+        </a>
+        <a href="{% url 'manual_pdpa_download' %}" class="btn btn-outline-success ms-1">
+            ⬇ ดาวน์โหลดคู่มือ PDF
+        </a>
+    </div>
+</div>
+{% endif %}
+
+{% if is_tenant_admin_member %}
 <div class="card panel mb-4 border-warning">
     <div class="card-header d-flex align-items-center gap-2">
         <span style="font-size:1.2rem;">🗄️</span>
-        <strong>สำรอง/กู้คืนข้อมูล Tenant (SQL)</strong>
+        <strong>สำรอง/กู้คืนข้อมูล Tenant</strong>
     </div>
     <div class="card-body">
         <div class="d-flex flex-wrap gap-2">
+            <a href="{% tenant_url 'accounting:tenant_backup' %}" class="btn btn-success">
+                สำรองชุดเต็ม · กำหนดเวลา · Backup log
+            </a>
             <a href="{% tenant_url 'accounting:company_settings_export_sql' %}" class="btn btn-outline-success">
                 Export SQL
             </a>
             <button type="button" class="btn btn-outline-warning" data-bs-toggle="modal" data-bs-target="#tenantImportSqlModal">
                 Import SQL
             </button>
+            <a href="{% url 'sla_notice' %}" class="btn btn-outline-secondary" target="_blank" rel="noopener">
+                SLA สำรอง/กู้คืน
+            </a>
         </div>
         <div class="small text-muted mt-2">
-            Import จะล้างข้อมูลธุรกิจของ Tenant ปัจจุบันก่อน แล้วแทนที่ด้วยข้อมูลจากไฟล์สำรอง
+            ชุดเต็ม = SQL + ไฟล์แนบ + log การอนุมัติ/เปลี่ยนแปลง + Audit Trail ·
+            Import SQL จะล้างข้อมูลธุรกิจของ Tenant ปัจจุบันก่อน แล้วแทนที่ด้วยข้อมูลจากไฟล์สำรอง
         </div>
     </div>
 </div>
@@ -67,8 +176,25 @@
     ยังไม่สามารถเปิดใช้งานได้ กรุณารัน <code>python manage.py migrate</code> ก่อน
 </div>
 {% else %}
+{% if form.errors or app_form and app_form.errors %}
+<div class="alert alert-danger">
+    <strong>บันทึกไม่สำเร็จ — ตรวจฟิลด์เหล่านี้:</strong>
+    <ul class="mb-0 mt-2">
+        {% for field, errors in form.errors.items %}
+        <li>{% if field == '__all__' %}{{ errors|join:', ' }}{% else %}{{ field }}: {{ errors|join:', ' }}{% endif %}</li>
+        {% endfor %}
+        {% if app_form %}
+        {% for field, errors in app_form.errors.items %}
+        <li>{% if field == '__all__' %}{{ errors|join:', ' }}{% else %}platform/{{ field }}: {{ errors|join:', ' }}{% endif %}</li>
+        {% endfor %}
+        {% endif %}
+    </ul>
+</div>
+{% endif %}
 <form method="post" enctype="multipart/form-data">
     {% csrf_token %}
+    {# First submit control wins on Enter — must be Save, not Test SMTP #}
+    <button type="submit" name="action" value="save_settings" class="visually-hidden" tabindex="-1" aria-hidden="true">บันทึกการตั้งค่า</button>
 
     <!-- Company Info Card -->
     <div class="card panel mb-4">
@@ -106,13 +232,21 @@
                     <input type="range" class="form-range mt-2" id="logoHeightRange" min="24" max="200" step="1"
                            value="{{ form.instance.logo_height|default:72 }}">
                 </div>
+                <div class="col-12 col-lg-4">
+                    <label class="form-label fw-semibold" for="id_doc_font_size">ขนาดตัวอักษรเอกสารพิมพ์</label>
+                    <div class="input-group">
+                        {{ form.doc_font_size }}
+                        <span class="input-group-text">px</span>
+                    </div>
+                    <div class="form-text">ขนาดตัวอักษรเนื้อหา 8–24 (ค่าเริ่มต้น 16) ปรับเพิ่มเติมได้ที่หน้าพิมพ์</div>
+                </div>
                 <div class="col-md-6">
                     <label class="form-label fw-semibold" for="id_signature_image">✍️ ลายเซ็นอิเล็กทรอนิกส์</label>
                     <div class="d-flex flex-wrap align-items-start gap-3">
                         {% if form.instance.signature_image %}
                         <div class="border rounded p-2 bg-light">
                             <img src="{{ form.instance.signature_image.url }}" alt="ลายเซ็น"
-                                 style="max-height:70px; max-width:180px; object-fit:contain;">
+                                 style="width:150px; height:56px; object-fit:contain; object-position:center bottom;">
                         </div>
                         {% endif %}
                         <div class="flex-grow-1" style="min-width:220px;">
@@ -121,7 +255,7 @@
                                 {{ form.show_signature_on_docs }}
                                 <label class="form-check-label" for="id_show_signature_on_docs">แสดงลายเซ็นบนเอกสาร</label>
                             </div>
-                            <div class="form-text">พื้นหลังโปร่งใส (PNG) แนะนำ — เปิด/ปิดได้อิสระจากตรายาง</div>
+                            <div class="form-text">ระบบย่อ/ขยายให้อยู่ในช่องมาตรฐานบนเอกสาร (150×56 px) — แนะนำพื้นหลังโปร่งใส (PNG)</div>
                         </div>
                     </div>
                 </div>
@@ -131,7 +265,7 @@
                         {% if form.instance.stamp_image %}
                         <div class="border rounded p-2 bg-light">
                             <img src="{{ form.instance.stamp_image.url }}" alt="ตรายาง"
-                                 style="max-height:90px; max-width:90px; object-fit:contain;">
+                                 style="width:70px; height:70px; object-fit:contain; object-position:center center;">
                         </div>
                         {% endif %}
                         <div class="flex-grow-1" style="min-width:220px;">
@@ -140,7 +274,7 @@
                                 {{ form.show_stamp_on_docs }}
                                 <label class="form-check-label" for="id_show_stamp_on_docs">แสดงตรายางบนเอกสาร</label>
                             </div>
-                            <div class="form-text">พื้นหลังโปร่งใส (PNG) แนะนำ — เปิด/ปิดได้อิสระจากลายเซ็น</div>
+                            <div class="form-text">ระบบย่อ/ขยายให้อยู่ในช่องมาตรฐานบนเอกสาร (70×70 px) — แนะนำพื้นหลังโปร่งใส (PNG)</div>
                         </div>
                     </div>
                 </div>
@@ -273,6 +407,11 @@
                     <label class="form-label fw-semibold" for="id_social_security_max">เพดานประกันสังคมสูงสุด (บาท)</label>
                     {{ form.social_security_max }}
                 </div>
+                <div class="col-md-3">
+                    <label class="form-label fw-semibold" for="id_base_currency">สกุลเงินหลัก (Base)</label>
+                    {{ form.base_currency }}
+                    <div class="form-text"><a href="{% tenant_url 'accounting:currencies' %}">จัดการอัตราแลกเปลี่ยน →</a></div>
+                </div>
             </div>
             <div class="alert alert-info small mt-3 mb-0">
                 <strong>ข้อกำหนดกรมสรรพากร (ใบกำกับภาษี):</strong>
@@ -288,37 +427,168 @@
         <div class="card-header d-flex align-items-center gap-2">
             <span style="font-size:1.2rem;">🔢</span>
             <strong>ระบบหมายเลขเอกสาร</strong>
-            <small class="text-muted ms-2">เลือกอัตโนมัติ หรือกำหนดเองเมื่อสร้างเอกสาร</small>
+            <small class="text-muted ms-2">กำหนด Prefix / Format / Running number (4–5 หลัก)</small>
         </div>
         <div class="card-body">
-            <div class="row g-3">
-                <div class="col-md-4">
-                    <label class="form-label fw-semibold" for="id_quotation_numbering_mode">ใบเสนอราคา</label>
-                    {{ form.quotation_numbering_mode }}
+            <div class="alert alert-light border mb-3 py-2 small">
+                <strong>Format tokens:</strong>
+                <code>{PREFIX}</code> คำนำหน้า ·
+                <code>{YYYY}</code> ปี 4 หลัก ·
+                <code>{YY}</code> ปี 2 หลัก ·
+                <code>{MM}</code> เดือน ·
+                <code>{DD}</code> วัน ·
+                <code>{SEQ}</code> เลข running อัตโนมัติ
+                <br>
+                ตัวอย่าง: <code>{PREFIX}{SEQ}</code> → INV00001 ·
+                <code>{PREFIX}{YYYY}{MM}-{SEQ}</code> → QT202608-0001 ·
+                <code>{PREFIX}-{YY}-{SEQ}</code> → REC-26-0001
+            </div>
+            <div class="table-responsive">
+                <table class="table table-sm align-middle mb-0">
+                    <thead>
+                        <tr>
+                            <th style="min-width:140px;">เอกสาร</th>
+                            <th style="min-width:130px;">โหมด</th>
+                            <th style="min-width:100px;">Prefix</th>
+                            <th style="min-width:180px;">Format</th>
+                            <th style="min-width:100px;">หลัก Running</th>
+                            <th style="min-width:140px;">ตัวอย่าง</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td class="fw-semibold">ใบเสนอราคา</td>
+                            <td>{{ form.quotation_numbering_mode }}</td>
+                            <td>{{ form.quotation_number_prefix }}</td>
+                            <td>{{ form.quotation_number_format }}</td>
+                            <td>{{ form.quotation_number_digits }}</td>
+                            <td><code class="doc-no-preview" data-prefix-input="id_quotation_number_prefix" data-format-input="id_quotation_number_format" data-digits-input="id_quotation_number_digits">—</code></td>
+                        </tr>
+                        <tr>
+                            <td class="fw-semibold">ใบกำกับภาษี</td>
+                            <td>{{ form.invoice_numbering_mode }}</td>
+                            <td>{{ form.invoice_number_prefix }}</td>
+                            <td>{{ form.invoice_number_format }}</td>
+                            <td>{{ form.invoice_number_digits }}</td>
+                            <td><code class="doc-no-preview" data-prefix-input="id_invoice_number_prefix" data-format-input="id_invoice_number_format" data-digits-input="id_invoice_number_digits">—</code></td>
+                        </tr>
+                        <tr>
+                            <td class="fw-semibold">ใบเสร็จรับเงิน</td>
+                            <td>{{ form.receipt_numbering_mode }}</td>
+                            <td>{{ form.receipt_number_prefix }}</td>
+                            <td>{{ form.receipt_number_format }}</td>
+                            <td>{{ form.receipt_number_digits }}</td>
+                            <td><code class="doc-no-preview" data-prefix-input="id_receipt_number_prefix" data-format-input="id_receipt_number_format" data-digits-input="id_receipt_number_digits">—</code></td>
+                        </tr>
+                        <tr>
+                            <td class="fw-semibold">ใบส่งของ</td>
+                            <td>{{ form.delivery_note_numbering_mode }}</td>
+                            <td>{{ form.delivery_note_number_prefix }}</td>
+                            <td>{{ form.delivery_note_number_format }}</td>
+                            <td>{{ form.delivery_note_number_digits }}</td>
+                            <td><code class="doc-no-preview" data-prefix-input="id_delivery_note_number_prefix" data-format-input="id_delivery_note_number_format" data-digits-input="id_delivery_note_number_digits">—</code></td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+            <div class="form-text mt-2">ใบส่งของใช้เลขแยกจากใบกำกับภาษี (สร้างอัตโนมัติเมื่อออกใบขาย / พิมพ์ใบส่งของครั้งแรก)</div>
+        </div>
+    </div>
+    <script>
+    (function () {
+        function pad(n, digits) {
+            var s = String(n);
+            while (s.length < digits) s = '0' + s;
+            return s;
+        }
+        function previewOne(el) {
+            var prefixEl = document.getElementById(el.dataset.prefixInput);
+            var formatEl = document.getElementById(el.dataset.formatInput);
+            var digitsEl = document.getElementById(el.dataset.digitsInput);
+            if (!prefixEl || !formatEl || !digitsEl) return;
+            var prefix = (prefixEl.value || '').trim() || 'X';
+            var fmt = (formatEl.value || '').trim() || '{PREFIX}{SEQ}';
+            var digits = parseInt(digitsEl.value || '5', 10) || 5;
+            var now = new Date();
+            var yyyy = String(now.getFullYear());
+            var yy = yyyy.slice(-2);
+            var mm = pad(now.getMonth() + 1, 2);
+            var dd = pad(now.getDate(), 2);
+            var out = fmt
+                .replaceAll('{PREFIX}', prefix)
+                .replaceAll('{YYYY}', yyyy)
+                .replaceAll('{YY}', yy)
+                .replaceAll('{MM}', mm)
+                .replaceAll('{DD}', dd)
+                .replaceAll('{SEQ}', pad(1, digits));
+            el.textContent = out;
+        }
+        function refreshAll() {
+            document.querySelectorAll('.doc-no-preview').forEach(previewOne);
+        }
+        document.querySelectorAll(
+            '#id_quotation_number_prefix, #id_quotation_number_format, #id_quotation_number_digits,' +
+            '#id_invoice_number_prefix, #id_invoice_number_format, #id_invoice_number_digits,' +
+            '#id_receipt_number_prefix, #id_receipt_number_format, #id_receipt_number_digits,' +
+            '#id_delivery_note_number_prefix, #id_delivery_note_number_format, #id_delivery_note_number_digits'
+        ).forEach(function (el) {
+            el.addEventListener('input', refreshAll);
+            el.addEventListener('change', refreshAll);
+        });
+        refreshAll();
+    })();
+    </script>
+
+    <!-- Journal / Job Costing options -->
+    {% if is_tenant_admin_member %}
+    <div class="card panel mb-4">
+        <div class="card-header d-flex align-items-center gap-2">
+            <span style="font-size:1.2rem;">🌐</span>
+            <strong>การแสดงผล &amp; รูปแบบวันที่</strong>
+        </div>
+        <div class="card-body">
+            <div class="row g-3 align-items-end">
+                <div class="col-md-6 col-lg-4">
+                    <label class="form-label fw-semibold" for="id_date_display_format">รูปแบบวันที่</label>
+                    {{ form.date_display_format }}
+                    <div class="form-text">ใช้แสดงวันที่ในตาราง รายการ และรายงานของ Tenant นี้</div>
                 </div>
-                <div class="col-md-4">
-                    <label class="form-label fw-semibold" for="id_invoice_numbering_mode">ใบกำกับภาษี / ใบส่งของ</label>
-                    {{ form.invoice_numbering_mode }}
-                    <div class="form-text">ใบส่งของใช้เลขเดียวกับใบกำกับภาษี</div>
-                </div>
-                <div class="col-md-4">
-                    <label class="form-label fw-semibold" for="id_receipt_numbering_mode">ใบเสร็จรับเงิน</label>
-                    {{ form.receipt_numbering_mode }}
+                <div class="col-md-6 col-lg-4">
+                    <div class="border rounded p-3 bg-light h-100">
+                        <div class="small text-muted mb-1">ตัวอย่าง</div>
+                        <div class="fw-bold" id="dateFormatPreview">{{ tenant_date_format_example }}</div>
+                        <div class="small text-muted mt-1">ช่องกรอกวันที่ (HTML) ยังใช้ปฏิทิน yyyy-mm-dd ตามมาตรฐานเบราว์เซอร์</div>
+                    </div>
                 </div>
             </div>
         </div>
     </div>
+    {% endif %}
 
-    <!-- Job Costing Card -->
     <div class="card panel mb-4">
         <div class="card-header d-flex align-items-center gap-2">
-            <span style="font-size:1.2rem;">🏭</span>
-            <strong>Job Costing</strong>
+            <span style="font-size:1.2rem;">📒</span>
+            <strong>สมุดรายวัน &amp; Job Costing</strong>
         </div>
         <div class="card-body">
+            {% if nav_can.virtual_journals %}
+            <div class="form-check form-switch">
+                {{ form.virtual_journal_enabled }}
+                <label class="form-check-label fw-semibold" for="id_virtual_journal_enabled">เปิดใช้สมุดรายวันเสมือน</label>
+            </div>
+            <div class="form-text mt-2 mb-3">
+                <strong>ปิด:</strong> รายการบัญชีลงสมุดรายวันทั่วไป (GL) ทันทีเหมือนปกติ<br>
+                <strong>เปิด:</strong> รายการลงสมุดเสมือนก่อน — Tenant Admin / Superuser กด Post จึงจะลง GL จริง (รายการที่ Post แล้วจะหายจากสมุดเสมือน)
+            </div>
+            <hr>
+            {% else %}
+            <div class="alert alert-light border small mb-3">
+                สมุดรายวันเสมือนไม่อยู่ในแพ็กเกจปัจจุบัน — เพิ่มฟีเจอร์นี้ในแพ็กเกจเพื่อเปิดใช้งานได้
+            </div>
+            {% endif %}
             <div class="form-check form-switch">
                 {{ form.job_costing_link_gl }}
-                <label class="form-check-label fw-semibold" for="id_job_costing_link_gl">เชื่อมโยงกับการลงบัญชี (GL)</label>
+                <label class="form-check-label fw-semibold" for="id_job_costing_link_gl">Job Costing เชื่อมโยงกับการลงบัญชี (GL)</label>
             </div>
             <div class="form-text mt-2">
                 <strong>ปิด:</strong> บันทึกต้นทุนงานอย่างเดียว ไม่สร้างรายการบัญชีเพิ่ม<br>
@@ -393,13 +663,34 @@
                             <label class="form-label fw-semibold" for="id_accent_color">สี Accent</label>
                             {{ form.accent_color }}
                         </div>
-                        <div class="col-md-6 col-12">
+                        <div class="col-md-12 col-12">
                             <label class="form-label fw-semibold" for="id_ai_advisor_icon">ไอคอน AI Accounting Advisor</label>
-                            <div class="d-flex align-items-center gap-3">
-                                <div class="flex-grow-1">{{ form.ai_advisor_icon }}</div>
-                                <div id="aiIconPreview" class="btn btn-primary rounded-circle d-flex align-items-center justify-content-center" style="width:52px; height:52px; font-size:24px; font-weight:800;">AI</div>
+                            <div class="d-none">{{ form.ai_advisor_icon }}</div>
+                            <div class="ai-icon-picker mb-2" id="aiIconPicker" role="radiogroup" aria-label="เลือกไอคอน AI">
+                                {% for key, label, bi in ai_advisor_icon_options %}
+                                <button type="button"
+                                        class="ai-icon-option{% if form.ai_advisor_icon.value == key %} selected{% endif %}"
+                                        data-icon-key="{{ key }}"
+                                        title="{{ label }}"
+                                        aria-pressed="{% if form.ai_advisor_icon.value == key %}true{% else %}false{% endif %}">
+                                    <span class="ai-icon-preview-circle">
+                                        {% if bi %}
+                                        <i class="bi {{ bi }}" aria-hidden="true"></i>
+                                        {% else %}
+                                        <span class="ai-icon-text">AI</span>
+                                        {% endif %}
+                                    </span>
+                                    <span class="ai-icon-label">{{ label }}</span>
+                                </button>
+                                {% endfor %}
                             </div>
-                            <div class="form-text">เลือกสัญลักษณ์ที่จะแสดงบนปุ่ม AI มุมล่างขวาของหน้าจอ</div>
+                            <div class="d-flex align-items-center gap-3 mt-2">
+                                <span class="small text-muted">ตัวอย่างบนปุ่มมุมล่างขวา:</span>
+                                <div id="aiIconPreviewFab" class="btn btn-primary rounded-circle d-flex align-items-center justify-content-center ai-icon-preview-fab">
+                                    {% ai_advisor_icon_html form.ai_advisor_icon.value|default:'ai' %}
+                                </div>
+                            </div>
+                            <div class="form-text">เลือกสัญลักษณ์ Bootstrap Icons แบบมืออาชีพ — แสดงบนปุ่ม AI มุมล่างขวาของหน้าจอ</div>
                         </div>
                     </div>
                 </div>
@@ -451,6 +742,63 @@
                         <div class="mt-2 rounded" id="preview_cd" style="height:28px; background:{{ form.customer_deposit_color.value|default:'#F59E0B' }};"></div>
                     </div>
                 </div>
+                <div class="col-md-3 col-6">
+                    <div class="border rounded p-3 text-center h-100">
+                        <label class="form-label fw-semibold d-block">ใบสำคัญรับเงิน</label>
+                        {{ form.receipt_voucher_color }}
+                        <div class="mt-2 rounded" id="preview_rv" style="height:28px; background:{{ form.receipt_voucher_color.value|default:'#059669' }};"></div>
+                    </div>
+                </div>
+                <div class="col-md-3 col-6">
+                    <div class="border rounded p-3 text-center h-100">
+                        <label class="form-label fw-semibold d-block">ใบสำคัญจ่ายเงิน</label>
+                        {{ form.payment_voucher_color }}
+                        <div class="mt-2 rounded" id="preview_pv" style="height:28px; background:{{ form.payment_voucher_color.value|default:'#0d6efd' }};"></div>
+                    </div>
+                </div>
+                <div class="col-md-3 col-6">
+                    <div class="border rounded p-3 text-center h-100">
+                        <label class="form-label fw-semibold d-block">ใบจ่ายเงินมัดจำ</label>
+                        {{ form.vendor_deposit_color }}
+                        <div class="mt-2 rounded" id="preview_vd" style="height:28px; background:{{ form.vendor_deposit_color.value|default:'#6366F1' }};"></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- POS 80mm print Card -->
+    <div class="card panel mb-4">
+        <div class="card-header d-flex align-items-center gap-2">
+            <span style="font-size:1.2rem;">🖨️</span>
+            <strong>พิมพ์ใบกำกับภาษีอย่างย่อ (POS 80 มม.)</strong>
+            <small class="text-muted ms-2">เครื่องพิมพ์สลิปมักไม่เห็นหมึกสีและเทา</small>
+        </div>
+        <div class="card-body">
+            <div class="row g-4 align-items-start">
+                <div class="col-md-3 col-6">
+                    <label class="form-label fw-semibold d-block" for="id_pos_print_font_color">สีตัวอักษร</label>
+                    {{ form.pos_print_font_color }}
+                    <div class="form-text">แนะนำสีดำ เพื่อให้หมึกติดชัดบนสลิป</div>
+                </div>
+                <div class="col-md-4 col-12">
+                    <label class="form-label fw-semibold" for="id_pos_print_font_size">ขนาดตัวอักษร</label>
+                    <div class="input-group">
+                        {{ form.pos_print_font_size }}
+                        <span class="input-group-text">px</span>
+                    </div>
+                    <div class="form-text">ขนาดหลัก 10–20 (ค่าเริ่มต้น 13)</div>
+                    <input type="range" class="form-range mt-2" id="posPrintFontSizeRange" min="10" max="20" step="1"
+                           value="{{ form.instance.pos_print_font_size|default:13 }}">
+                </div>
+                <div class="col-md-5 col-12">
+                    <label class="form-label fw-semibold d-block">ตัวอย่าง</label>
+                    <div id="posPrintPreview" class="border rounded p-3 bg-white"
+                         style="color:{{ form.instance.pos_print_font_color|default:'#000000' }}; font-size:{{ form.instance.pos_print_font_size|default:13 }}px; font-weight:600; line-height:1.4;">
+                        ใบกำกับภาษีอย่างย่อ<br>
+                        เลขที่ INV00001 · รวมทั้งสิ้น 1,070.00
+                    </div>
+                </div>
             </div>
         </div>
     </div>
@@ -482,38 +830,155 @@
                     {{ app_form.app_subtitle_en }}
                 </div>
                 <div class="col-md-6">
-                    <label class="form-label fw-semibold" for="id_notify_email">อีเมลแจ้งเตือนเมื่อมีผู้สมัครแพ็กเกจ</label>
+                    <label class="form-label fw-semibold" for="{{ app_form.notify_email.id_for_label }}">อีเมลแจ้งเตือนเมื่อมีผู้สมัครแพ็กเกจ</label>
                     {{ app_form.notify_email }}
                     <div class="form-text">
-                        ส่งอีเมลถึงที่อยู่นี้เมื่อมีผู้สมัครใหม่ / ข้อความติดต่อเรา (นอกเหนือจากอีเมล Superuser)
-                        — หากใช้ Gmail บัญชีเดียวกับ SMTP มักเห็นจดหมายในโฟลเดอร์ <strong>Sent</strong> ไม่ใช่ Inbox
-                        · ดูข้อความติดต่อเราได้ที่ <a href="{% url 'contact_messages_admin' %}">/contact-messages/</a>
+                        ส่งถึงอีเมลนี้ + อีเมลของ Superuser เท่านั้น
+                        · ดูรายการผู้สมัครที่ <a href="{% url 'package_applicants' %}">/applicants/</a>
+                        · ข้อความติดต่อเราที่ <a href="{% url 'contact_messages_admin' %}">/contact-messages/</a>
                     </div>
                 </div>
             </div>
             <hr class="my-4">
-            <h3 class="h6 fw-bold mb-3">ใบแจ้งชำระ / PromptPay (อัปเกรดแพ็กเกจ)</h3>
+            <h3 class="h6 fw-bold mb-2">รหัสโปรโมชันทดลองใช้ฟรี</h3>
+            <p class="text-muted small mb-3">
+                เปิด/ปิดรหัสโปรโมชันสำหรับหน้า Home — ผู้สมัครกรอกรหัสถูกต้องจะได้ระยะทดลองตามจำนวนเดือนที่กำหนด (1 เดือน ≈ 30 วัน)
+                แทนระยะทดลองตามแพ็กเกจปกติ
+            </p>
+            <div class="row g-3 align-items-end">
+                <div class="col-md-3">
+                    <div class="form-check mb-2">
+                        {{ app_form.trial_promo_enabled }}
+                        <label class="form-check-label fw-semibold" for="{{ app_form.trial_promo_enabled.id_for_label }}">เปิดใช้รหัสโปรโมชัน</label>
+                    </div>
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label fw-semibold" for="{{ app_form.trial_promo_code.id_for_label }}">รหัสโปรโมชัน</label>
+                    {{ app_form.trial_promo_code }}
+                    <div class="form-text">ไม่สนใจตัวพิมพ์เล็ก-ใหญ่ · บันทึกเป็นตัวพิมพ์ใหญ่อัตโนมัติ</div>
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label fw-semibold" for="{{ app_form.trial_promo_months.id_for_label }}">จำนวนเดือนทดลอง</label>
+                    {{ app_form.trial_promo_months }}
+                </div>
+                <div class="col-md-2">
+                    <div class="small text-muted">
+                        ≈ {{ app_form.instance.trial_promo_months|default:6 }} × 30 วัน
+                    </div>
+                </div>
+            </div>
+            <hr class="my-4">
+            <h3 class="h6 fw-bold mb-2">SMTP ระบบ (ส่งอีเมลแจ้งแอดมินเมื่อมีผู้สมัคร)</h3>
+            <p class="text-muted small mb-3">เฉพาะ Superuser · ใช้ส่งอีเมลแจ้งคำขอสมัคร / ติดต่อเรา / ใกล้หมดอายุ — ไม่ใช่ SMTP ของแต่ละบริษัท</p>
+            {% if app_form.instance.has_smtp_password_stored %}
+            <div class="alert alert-success small py-2">
+                <strong>✓ บันทึก App Password ของระบบไว้แล้ว</strong>
+                — ช่องรหัสผ่านว่างเป็นปกติ (ไม่แสดงรหัสที่บันทึก) · กรอกใหม่เฉพาะเมื่อต้องการเปลี่ยน
+            </div>
+            {% else %}
+            <div class="alert alert-warning small">
+                <strong>ยังไม่มี App Password ของระบบ</strong> — อีเมลแจ้งเตือนเมื่อมีผู้สมัครใหม่จะส่งไม่ได้จนกว่าจะกรอก App Password แล้วกดบันทึก + ทดสอบ SMTP ระบบ
+            </div>
+            {% endif %}
             <div class="row g-3">
                 <div class="col-md-6">
-                    <label class="form-label fw-semibold" for="id_billing_company_name">ชื่อบริษัท</label>
+                    <label class="form-label fw-semibold" for="{{ app_form.smtp_host.id_for_label }}">SMTP Host</label>
+                    {{ app_form.smtp_host }}
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label fw-semibold" for="{{ app_form.smtp_port.id_for_label }}">Port</label>
+                    {{ app_form.smtp_port }}
+                </div>
+                <div class="col-md-3 d-flex align-items-end gap-3 pb-2">
+                    <div class="form-check">{{ app_form.smtp_use_tls }} <label class="form-check-label" for="{{ app_form.smtp_use_tls.id_for_label }}">TLS</label></div>
+                    <div class="form-check">{{ app_form.smtp_use_ssl }} <label class="form-check-label" for="{{ app_form.smtp_use_ssl.id_for_label }}">SSL</label></div>
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label fw-semibold" for="{{ app_form.smtp_username.id_for_label }}">SMTP Username</label>
+                    {{ app_form.smtp_username }}
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label fw-semibold" for="{{ app_form.smtp_password.id_for_label }}">SMTP App Password</label>
+                    {{ app_form.smtp_password }}
+                    {% if app_form.instance.has_smtp_password_stored %}
+                    <div class="form-text text-success">บันทึกไว้แล้ว — เว้นว่างถ้าไม่เปลี่ยน</div>
+                    {% else %}
+                    <div class="form-text text-danger">ยังไม่ได้บันทึก — กรอก App Password จาก Google แล้วกดบันทึก</div>
+                    {% endif %}
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label fw-semibold" for="{{ app_form.smtp_from_email.id_for_label }}">From Email</label>
+                    {{ app_form.smtp_from_email }}
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label fw-semibold" for="platform_smtp_test_to">ทดสอบส่งไปที่</label>
+                    <div class="input-group">
+                        <input type="email" name="platform_smtp_test_to" id="platform_smtp_test_to" class="form-control" placeholder="{{ app_form.notify_email.value|default:user.email }}">
+                        <button type="submit" name="action" value="test_platform_smtp" class="btn btn-outline-primary">ทดสอบ SMTP ระบบ</button>
+                    </div>
+                    <div class="form-text">ถ้าส่งถึงอีเมลเดียวกับ Username มักไปอยู่โฟลเดอร์ Sent — แนะนำใช้อีเมลปลายทางอื่นทดสอบ</div>
+                </div>
+            </div>
+            <hr class="my-4">
+            <h3 class="h6 fw-bold mb-3">ใบแจ้งชำระ / PromptPay / บัญชีธนาคาร (อัปเกรดแพ็กเกจ · พีเอสอีโวลูชั่น)</h3>
+            <div class="alert alert-light border small mb-3">
+                ใช้สำหรับหน้าชำระค่าบริการ Biz-Flow · โหมด <strong>PromptPay</strong> และ <strong>โอนเข้าบัญชีธนาคาร</strong>
+                จะสร้าง QR PromptPay จากเบอร์โทร (ค่าเริ่มต้น <strong>092-264-8640</strong> หากไม่ระบุ)
+            </div>
+            <div class="row g-3">
+                <div class="col-md-6">
+                    <label class="form-label fw-semibold" for="{{ app_form.billing_company_name.id_for_label }}">ชื่อบริษัท</label>
                     {{ app_form.billing_company_name }}
                 </div>
                 <div class="col-md-6">
-                    <label class="form-label fw-semibold" for="id_billing_tax_id">เลขประจำตัวผู้เสียภาษีอากร</label>
+                    <label class="form-label fw-semibold" for="{{ app_form.billing_tax_id.id_for_label }}">เลขประจำตัวผู้เสียภาษีอากร</label>
                     {{ app_form.billing_tax_id }}
                 </div>
                 <div class="col-12">
-                    <label class="form-label fw-semibold" for="id_billing_address">ที่อยู่</label>
+                    <label class="form-label fw-semibold" for="{{ app_form.billing_address.id_for_label }}">ที่อยู่</label>
                     {{ app_form.billing_address }}
                 </div>
                 <div class="col-md-6">
-                    <label class="form-label fw-semibold" for="id_promptpay_id">PromptPay ID</label>
-                    {{ app_form.promptpay_id }}
-                    <div class="form-text">เบอร์โทร 0xxxxxxxxx หรือเลขภาษี 13 หลัก — ใช้สร้าง QR ชำระเงิน</div>
+                    <label class="form-label fw-semibold" for="{{ app_form.package_payment_qr_mode.id_for_label }}">รูปแบบ QR ชำระเงิน</label>
+                    {{ app_form.package_payment_qr_mode }}
                 </div>
                 <div class="col-md-6">
-                    <label class="form-label fw-semibold" for="id_promptpay_account_name">ชื่อบัญชี PromptPay</label>
+                    <label class="form-label fw-semibold" for="{{ app_form.promptpay_id.id_for_label }}">PromptPay / เบอร์สร้าง QR</label>
+                    {{ app_form.promptpay_id }}
+                    <div class="form-text">เบอร์ 0922648640 หรือเลขภาษี 13 หลัก — ใช้ทั้งโหมด PromptPay และโอนเข้าบัญชีธนาคาร</div>
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label fw-semibold" for="{{ app_form.promptpay_account_name.id_for_label }}">ชื่อบัญชี PromptPay</label>
                     {{ app_form.promptpay_account_name }}
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label fw-semibold" for="{{ app_form.billing_tenant.id_for_label }}">Tenant ออกใบกำกับแพ็กเกจ</label>
+                    {{ app_form.billing_tenant }}
+                    <div class="form-text">ลูกค้าจากการชำระแพ็กเกจและใบกำกับภาษีจะถูกสร้างใน Tenant นี้</div>
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label fw-semibold" for="{{ app_form.package_quotation_tenant.id_for_label }}">Tenant รับใบเสนอราคา (ขอจากแพ็กเกจ)</label>
+                    {{ app_form.package_quotation_tenant }}
+                    <div class="form-text">ใบเสนอราคาจากหน้าต่ออายุ/ชำระแพ็กเกจจะบันทึกใน Tenant นี้ · ว่าง = ใช้ Tenant ออกใบกำกับ</div>
+                </div>
+            </div>
+            <h4 class="h6 fw-semibold mt-4 mb-3">บัญชีธนาคารรับชำระ (แสดงเมื่อเลือกโอนเข้าบัญชีธนาคาร)</h4>
+            <div class="row g-3">
+                <div class="col-md-4">
+                    <label class="form-label fw-semibold" for="{{ app_form.billing_bank_name.id_for_label }}">ธนาคาร</label>
+                    {{ app_form.billing_bank_name }}
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label fw-semibold" for="{{ app_form.billing_bank_branch.id_for_label }}">สาขา</label>
+                    {{ app_form.billing_bank_branch }}
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label fw-semibold" for="{{ app_form.billing_bank_account_no.id_for_label }}">เลขที่บัญชี</label>
+                    {{ app_form.billing_bank_account_no }}
+                </div>
+                <div class="col-12">
+                    <label class="form-label fw-semibold" for="{{ app_form.billing_bank_account_name.id_for_label }}">ชื่อบัญชีธนาคาร</label>
+                    {{ app_form.billing_bank_account_name }}
                 </div>
             </div>
             <hr class="my-4">
@@ -533,6 +998,10 @@
                     {{ app_form.contact_line }}
                 </div>
                 <div class="col-md-6">
+                    <label class="form-label fw-semibold" for="id_contact_facebook">Facebook Page URL</label>
+                    {{ app_form.contact_facebook }}
+                </div>
+                <div class="col-md-6">
                     <label class="form-label fw-semibold" for="id_contact_website">เว็บไซต์</label>
                     {{ app_form.contact_website }}
                 </div>
@@ -542,12 +1011,153 @@
                 </div>
             </div>
             <hr class="my-4">
-            <h3 class="h6 fw-bold mb-3">ข้อความรับรองซอฟต์แวร์ (หน้า Home)</h3>
+            <h3 class="h6 fw-bold mb-3">แจ้งเตือนความผิดปกติ (Incident Response / DPO)</h3>
+            <p class="text-muted small mb-3">
+                เมื่อระบบตรวจพบ export PII เกินเกณฑ์ / login จาก IP ใหม่ / ยกระดับสิทธิ์
+                จะสร้างเหตุการณ์พร้อม <code>detected_at</code> (เริ่มนับ 72 ชม. ตาม PDPA) และยิง alert ทันที
+                · ดูรายการที่ <a href="{% url 'security_incidents_platform' %}">/security/incidents/</a>
+            </p>
             <div class="row g-3">
+                <div class="col-12">
+                    <label class="form-label fw-semibold" for="{{ app_form.security_alert_emails.id_for_label }}">อีเมล IR / DPO</label>
+                    {{ app_form.security_alert_emails }}
+                    <div class="form-text">คั่นด้วยจุลภาคหรือขึ้นบรรทัดใหม่</div>
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label fw-semibold" for="{{ app_form.security_telegram_bot_token.id_for_label }}">Telegram Bot Token</label>
+                    {{ app_form.security_telegram_bot_token }}
+                    <div class="form-text">จาก @BotFather · เว้นว่างถ้าไม่เปลี่ยน</div>
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label fw-semibold" for="{{ app_form.security_telegram_chat_id.id_for_label }}">Telegram Chat ID</label>
+                    {{ app_form.security_telegram_chat_id }}
+                    <div class="form-text">กลุ่มหรือผู้รับ — เริ่มแชทกับบอทก่อน แล้วหา chat id</div>
+                </div>
+                <div class="col-12">
+                    <button type="submit" name="action" value="test_telegram" class="btn btn-outline-primary">
+                        ทดสอบ Telegram
+                    </button>
+                    <span class="form-text ms-2">ส่งข้อความทดสอบไป Chat ID ที่ตั้งไว้ (บันทึกค่าในฟอร์มก่อนก็ได้)</span>
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label fw-semibold" for="{{ app_form.security_slack_webhook_url.id_for_label }}">Slack Webhook URL</label>
+                    {{ app_form.security_slack_webhook_url }}
+                </div>
+                <div class="col-12">
+                    <label class="form-label fw-semibold" for="{{ app_form.security_webhook_url.id_for_label }}">Generic Webhook URL</label>
+                    {{ app_form.security_webhook_url }}
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label fw-semibold" for="{{ app_form.security_pii_export_threshold.id_for_label }}">เกณฑ์ export PII (รายการ)</label>
+                    {{ app_form.security_pii_export_threshold }}
+                    <div class="form-text">ค่าเริ่มต้น 1,000</div>
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label fw-semibold" for="{{ app_form.security_pii_export_window_minutes.id_for_label }}">หน้าต่างเวลา (นาที)</label>
+                    {{ app_form.security_pii_export_window_minutes }}
+                    <div class="form-text">ค่าเริ่มต้น 5</div>
+                </div>
+                <div class="col-md-4 d-flex flex-column justify-content-end gap-2 pb-1">
+                    <div class="form-check">{{ app_form.security_unusual_login_enabled }} <label class="form-check-label" for="{{ app_form.security_unusual_login_enabled.id_for_label }}">แจ้ง login จาก IP ใหม่</label></div>
+                    <div class="form-check">{{ app_form.security_privilege_alert_enabled }} <label class="form-check-label" for="{{ app_form.security_privilege_alert_enabled.id_for_label }}">แจ้งเมื่อยกระดับสิทธิ์</label></div>
+                </div>
+            </div>
+            <hr class="my-4">
+            <h3 class="h6 fw-bold mb-3">เอกสารกฎหมาย (PDPA / เงื่อนไข)</h3>
+            <p class="text-muted small mb-3">
+                อัปโหลดไฟล์ PDF หรือ Word เพื่อให้ผู้ใช้ดาวน์โหลดได้จากหน้า
+                <a href="{% url 'privacy_notice' %}" target="_blank" rel="noopener">ประกาศความเป็นส่วนตัว</a>
+                และ
+                <a href="{% url 'terms_of_service' %}" target="_blank" rel="noopener">เงื่อนไขการใช้บริการ</a>
+                — หน้าเว็บ HTML ยังแสดงอยู่เสมอ
+            </p>
+            <div class="row g-3">
+                <div class="col-md-8">
+                    <label class="form-label fw-semibold" for="{{ app_form.privacy_document.id_for_label }}">ไฟล์ประกาศความเป็นส่วนตัว</label>
+                    {{ app_form.privacy_document }}
+                    <div class="form-text">รองรับ PDF, Word, ODT, TXT · สูงสุด 12 MB</div>
+                    {% if app_form.instance.privacy_document %}
+                    <div class="mt-1">
+                        <a class="btn btn-sm btn-outline-success" href="{% url 'privacy_document_download' %}">⬇ ดาวน์โหลดไฟล์ปัจจุบัน</a>
+                        <span class="text-muted small ms-1">{{ app_form.instance.privacy_document.name }}</span>
+                    </div>
+                    {% endif %}
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label fw-semibold" for="{{ app_form.privacy_document_version.id_for_label }}">เวอร์ชัน (Privacy)</label>
+                    {{ app_form.privacy_document_version }}
+                    <div class="form-text">ว่าง = ใช้ค่าเริ่มต้นระบบ</div>
+                </div>
+                <div class="col-md-8">
+                    <label class="form-label fw-semibold" for="{{ app_form.terms_document.id_for_label }}">ไฟล์เงื่อนไขการใช้บริการ</label>
+                    {{ app_form.terms_document }}
+                    <div class="form-text">รองรับ PDF, Word, ODT, TXT · สูงสุด 12 MB</div>
+                    {% if app_form.instance.terms_document %}
+                    <div class="mt-1">
+                        <a class="btn btn-sm btn-outline-success" href="{% url 'terms_document_download' %}">⬇ ดาวน์โหลดไฟล์ปัจจุบัน</a>
+                        <span class="text-muted small ms-1">{{ app_form.instance.terms_document.name }}</span>
+                    </div>
+                    {% endif %}
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label fw-semibold" for="{{ app_form.terms_document_version.id_for_label }}">เวอร์ชัน (Terms)</label>
+                    {{ app_form.terms_document_version }}
+                    <div class="form-text">ว่าง = ใช้ค่าเริ่มต้นระบบ</div>
+                </div>
+            </div>
+            <hr class="my-4">
+            <h3 class="h6 fw-bold mb-3">AI-OCR (อ่านใบเสร็จ/ใบกำกับ)</h3>
+            <div class="row g-3">
+                <div class="col-12">
+                    <label class="form-label fw-semibold" for="{{ app_form.ai_ocr_webhook_url.id_for_label }}">AI-OCR Webhook URL</label>
+                    {{ app_form.ai_ocr_webhook_url }}
+                    <div class="form-text">
+                        n8n webhook สำหรับส่งเอกสาร OCR → แนะนำการลงบัญชี · ต้องเป็น <code>https://</code>
+                        · ว่าง = ใช้ค่า <code>N8N_INVOICE_OCR_WEBHOOK_URL</code> จาก <code>.env</code> (ถ้ามี)
+                    </div>
+                </div>
+            </div>
+            <hr class="my-4">
+            <h3 class="h6 fw-bold mb-3">AI Chat (ที่ปรึกษาบัญชี / ถาม AI)</h3>
+            <div class="row g-3">
+                <div class="col-12">
+                    <label class="form-label fw-semibold" for="{{ app_form.ai_chat_webhook_url.id_for_label }}">AI Chat Webhook URL</label>
+                    {{ app_form.ai_chat_webhook_url }}
+                    <div class="form-text">
+                        n8n Production webhook สำหรับ AI Accounting Advisor (แยกจาก OCR)
+                        · ตัวอย่าง <code>.../webhook/accounting-ai-chat</code>
+                        · ว่าง = ใช้ <code>N8N_AI_CHAT_WEBHOOK_URL</code> จาก <code>.env</code> หรือ Django Admin → AI chat settings
+                    </div>
+                </div>
+                <div class="col-md-8">
+                    <label class="form-label fw-semibold" for="{{ app_form.ai_chat_coa_ingest_webhook_url.id_for_label }}">CoA Ingest Webhook URL</label>
+                    {{ app_form.ai_chat_coa_ingest_webhook_url }}
+                    <div class="form-text">
+                        อัปโหลดผังบัญชีเข้า Qdrant · ตัวอย่าง <code>.../webhook/accounting-coa-ingest</code>
+                    </div>
+                </div>
+                <div class="col-md-4">
+                    <label class="form-label fw-semibold" for="{{ app_form.ai_chat_timeout_seconds.id_for_label }}">Timeout (วินาที)</label>
+                    {{ app_form.ai_chat_timeout_seconds }}
+                </div>
+            </div>
+            <hr class="my-4">
+            <h3 class="h6 fw-bold mb-3">ข้อความรับรองซอฟต์แวร์ (เลขประจำตัวซอฟต์แวร์เฮ้าส์)</h3>
+            <div class="row g-3">
+                <div class="col-12">
+                    <label class="form-label fw-semibold d-block">แสดงบนหน้าจอ</label>
+                    <div class="btn-group" role="group" aria-label="แสดงเลขประจำตัวซอฟต์แวร์เฮ้าส์">
+                        <input type="radio" class="btn-check" name="show_rd_software_notice" id="rdSoftwareShow" value="True" {% if app_form.show_rd_software_notice.value != False and app_form.show_rd_software_notice.value != 'False' %}checked{% endif %}>
+                        <label class="btn btn-outline-success" for="rdSoftwareShow">Show</label>
+                        <input type="radio" class="btn-check" name="show_rd_software_notice" id="rdSoftwareHide" value="False" {% if app_form.show_rd_software_notice.value == False or app_form.show_rd_software_notice.value == 'False' %}checked{% endif %}>
+                        <label class="btn btn-outline-secondary" for="rdSoftwareHide">No Show</label>
+                    </div>
+                    <div class="form-text">Show = แสดงเลขประจำตัวซอฟต์แวร์เฮ้าส์บนหน้าแรกและแถบด้านบน · No Show = ไม่แสดง</div>
+                </div>
                 <div class="col-12">
                     <label class="form-label fw-semibold" for="id_rd_software_notice">ข้อความตามมาตรฐานกรมสรรพากร</label>
                     {{ app_form.rd_software_notice }}
-                    <div class="form-text">แสดงท้ายหน้า Home — ว่างไว้ถ้าไม่ต้องการแสดง · แก้เลขซอฟต์แวร์เฮ้าส์ / ก-0001 ได้ที่นี่</div>
+                    <div class="form-text">แก้เลขซอฟต์แวร์เฮ้าส์ได้ที่นี่ ข้อความนี้จะแสดงเมื่อเลือก Show</div>
                 </div>
             </div>
         </div>
@@ -555,7 +1165,7 @@
     {% endif %}
 
     <div class="d-flex gap-2 mb-4">
-        <button type="submit" class="btn btn-primary px-4">💾 บันทึกการตั้งค่า</button>
+        <button type="submit" name="action" value="save_settings" class="btn btn-primary px-4">💾 บันทึกการตั้งค่า</button>
     </div>
 </form>
 
@@ -564,7 +1174,7 @@
         <div class="card-header d-flex align-items-center gap-2">
             <span style="font-size:1.2rem;">📐</span>
             <strong>หน่วยสินค้า / บริการ</strong>
-            <small class="text-muted ms-2">ใช้เลือกเมื่อเพิ่มสินค้า และเมื่อออกใบสั่งซื้อแบบไม่ผูกสต็อค</small>
+            <small class="text-muted ms-2">ใช้เลือกเมื่อเพิ่มสินค้า และเมื่อออกใบสั่งซื้อ/รายการขายแบบไม่ผูกสินค้า</small>
         </div>
         <div class="card-body">
             <form method="post" class="row g-2 align-items-end mb-3">
@@ -627,6 +1237,101 @@
             {% endif %}
         </div>
     </div>
+
+    {% if has_ecommerce_category %}
+    <!-- Product Categories Card -->
+    <div class="card panel mb-4">
+        <div class="card-header d-flex align-items-center gap-2">
+            <span style="font-size:1.2rem;">🏷️</span>
+            <strong>หมวดสินค้า</strong>
+            <small class="text-muted ms-2">ใช้จัดกลุ่มในรายการสินค้า และแสดงแยกตามหมวดบนหน้า E-Shop</small>
+        </div>
+        <div class="card-body">
+            <form method="post" class="row g-2 align-items-end mb-3">
+                {% csrf_token %}
+                <input type="hidden" name="action" value="add_product_category">
+                <div class="col-md-4">
+                    <label class="form-label fw-semibold" for="id_category_name">เพิ่มหมวดใหม่</label>
+                    <input type="text" name="category_name" id="id_category_name" class="form-control"
+                           maxlength="120" placeholder="เช่น อุปกรณ์สำนักงาน, บริการ" required>
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label fw-semibold" for="id_category_name_en">ชื่อ EN (ไม่บังคับ)</label>
+                    <input type="text" name="category_name_en" id="id_category_name_en" class="form-control"
+                           maxlength="120" placeholder="Office Supplies">
+                </div>
+                <div class="col-md-2">
+                    <button type="submit" class="btn btn-primary w-100">➕ เพิ่มหมวด</button>
+                </div>
+            </form>
+            {% if product_categories %}
+            <div class="table-responsive">
+                <table class="table table-sm table-hover align-middle mb-0">
+                    <thead class="table-light">
+                        <tr>
+                            <th style="width:70px;">ลำดับ</th>
+                            <th>ชื่อหมวด</th>
+                            <th>ชื่อ EN</th>
+                            <th class="text-center" style="width:110px;">สถานะ</th>
+                            <th class="text-end" style="width:220px;">จัดการ</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                    {% for cat in product_categories %}
+                        <tr class="{% if not cat.is_active %}table-secondary text-muted{% endif %}">
+                            <td>
+                                <form method="post" id="save-cat-{{ cat.id }}">
+                                    {% csrf_token %}
+                                    <input type="hidden" name="action" value="save_product_category">
+                                    <input type="hidden" name="category_id" value="{{ cat.id }}">
+                                    <input type="number" name="sort_order" class="form-control form-control-sm"
+                                           value="{{ cat.sort_order }}" min="1" style="width:70px;">
+                                </form>
+                            </td>
+                            <td>
+                                <input type="text" name="category_name" class="form-control form-control-sm"
+                                       value="{{ cat.name }}" maxlength="120" required form="save-cat-{{ cat.id }}">
+                            </td>
+                            <td>
+                                <input type="text" name="category_name_en" class="form-control form-control-sm"
+                                       value="{{ cat.name_en }}" maxlength="120" placeholder="EN" form="save-cat-{{ cat.id }}">
+                            </td>
+                            <td class="text-center">
+                                {% if cat.is_active %}
+                                <span class="badge bg-success">ใช้งาน</span>
+                                {% else %}
+                                <span class="badge bg-secondary">ปิดใช้</span>
+                                {% endif %}
+                            </td>
+                            <td class="text-end">
+                                <button type="submit" class="btn btn-sm btn-outline-primary" form="save-cat-{{ cat.id }}">บันทึก</button>
+                                <form method="post" class="d-inline">
+                                    {% csrf_token %}
+                                    <input type="hidden" name="action" value="toggle_product_category">
+                                    <input type="hidden" name="category_id" value="{{ cat.id }}">
+                                    <button type="submit" class="btn btn-sm btn-outline-secondary">
+                                        {% if cat.is_active %}ปิดใช้{% else %}เปิดใช้{% endif %}
+                                    </button>
+                                </form>
+                                <form method="post" class="d-inline"
+                                      onsubmit="return confirm('ลบหมวด {{ cat.name }} ? สินค้าที่ผูกหมวดนี้จะไม่มีหมวด');">
+                                    {% csrf_token %}
+                                    <input type="hidden" name="action" value="delete_product_category">
+                                    <input type="hidden" name="category_id" value="{{ cat.id }}">
+                                    <button type="submit" class="btn btn-sm btn-outline-danger">ลบ</button>
+                                </form>
+                            </td>
+                        </tr>
+                    {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            {% else %}
+            <div class="text-muted small">ยังไม่มีหมวดสินค้า — เพิ่มหมวดด้านบน แล้วเลือกหมวดได้ที่หน้ารายการสินค้า</div>
+            {% endif %}
+        </div>
+    </div>
+    {% endif %}
 
     <!-- Warehouses / Locations Card -->
     <div class="card panel mb-4">
@@ -838,25 +1543,57 @@
     updateThemePreview();
 
     const aiIconInput = document.getElementById('id_ai_advisor_icon');
-    const aiIconPreview = document.getElementById('aiIconPreview');
-    const aiIconMap = {
-        ai: 'AI',
-        robot: '🤖',
-        sparkles: '✨',
-        brain: '🧠',
-        chat: '💬',
-        calculator: '🧮',
+    const aiIconPicker = document.getElementById('aiIconPicker');
+    const aiIconPreviewFab = document.getElementById('aiIconPreviewFab');
+    const aiIconBootstrap = {
+        ai: null,
+        robot: 'bi-robot',
+        cpu: 'bi-cpu-fill',
+        stars: 'bi-stars',
+        sparkles: 'bi-stars',
+        lightning: 'bi-lightning-charge-fill',
+        magic: 'bi-magic',
+        nodes: 'bi-diagram-3-fill',
+        brain: 'bi-bezier2',
+        chat: 'bi-chat-dots-fill',
+        calculator: 'bi-calculator-fill',
+        gem: 'bi-gem',
+        scan: 'bi-file-earmark-text',
+        shield: 'bi-shield-check',
+        graph: 'bi-graph-up-arrow',
     };
 
-    function updateAiIconPreview() {
-        if (!aiIconInput || !aiIconPreview) return;
-        aiIconPreview.textContent = aiIconMap[aiIconInput.value] || 'AI';
-        aiIconPreview.style.fontSize = aiIconInput.value === 'ai' ? '18px' : '24px';
+    function renderAiIconPreview(key) {
+        if (!aiIconPreviewFab) return;
+        const bi = aiIconBootstrap[key] || null;
+        if (bi) {
+            aiIconPreviewFab.innerHTML = '<span class="ai-chat-symbol icon-bi" role="img" aria-label="AI Accounting Advisor"><i class="bi ' + bi + '" aria-hidden="true"></i></span>';
+        } else {
+            aiIconPreviewFab.innerHTML = '<span class="ai-chat-symbol text-icon" aria-label="AI Accounting Advisor">AI</span>';
+        }
     }
 
+    function selectAiIcon(key) {
+        if (aiIconInput) aiIconInput.value = key;
+        if (aiIconPicker) {
+            aiIconPicker.querySelectorAll('.ai-icon-option').forEach(function (btn) {
+                const active = btn.dataset.iconKey === key;
+                btn.classList.toggle('selected', active);
+                btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+            });
+        }
+        renderAiIconPreview(key);
+    }
+
+    if (aiIconPicker) {
+        aiIconPicker.querySelectorAll('.ai-icon-option').forEach(function (btn) {
+            btn.addEventListener('click', function () {
+                selectAiIcon(btn.dataset.iconKey || 'ai');
+            });
+        });
+    }
     if (aiIconInput) {
-        aiIconInput.addEventListener('change', updateAiIconPreview);
-        updateAiIconPreview();
+        selectAiIcon(aiIconInput.value || 'ai');
     }
 
     const colorMap = [
@@ -865,6 +1602,9 @@
         ['id_tax_invoice_color',   'preview_ti'],
         ['id_receipt_color',       'preview_rc'],
         ['id_customer_deposit_color', 'preview_cd'],
+        ['id_receipt_voucher_color', 'preview_rv'],
+        ['id_payment_voucher_color', 'preview_pv'],
+        ['id_vendor_deposit_color', 'preview_vd'],
     ];
     colorMap.forEach(([inputId, previewId]) => {
         const input = document.getElementById(inputId);
@@ -894,6 +1634,47 @@
     }
     if (logoHeightRange) {
         logoHeightRange.addEventListener('input', function () { syncLogoHeight(this.value); });
+    }
+
+    const posFontColorInput = document.getElementById('id_pos_print_font_color');
+    const posFontSizeInput = document.getElementById('id_pos_print_font_size');
+    const posFontSizeRange = document.getElementById('posPrintFontSizeRange');
+    const posPrintPreview = document.getElementById('posPrintPreview');
+    function syncPosPrintPreview() {
+        let size = parseInt(posFontSizeInput && posFontSizeInput.value, 10);
+        if (isNaN(size)) size = 13;
+        size = Math.max(10, Math.min(20, size));
+        if (posFontSizeInput) posFontSizeInput.value = size;
+        if (posFontSizeRange) posFontSizeRange.value = size;
+        if (posPrintPreview) {
+            posPrintPreview.style.fontSize = size + 'px';
+            posPrintPreview.style.color = (posFontColorInput && posFontColorInput.value) || '#000000';
+        }
+    }
+    if (posFontColorInput) posFontColorInput.addEventListener('input', syncPosPrintPreview);
+    if (posFontSizeInput) {
+        posFontSizeInput.addEventListener('input', syncPosPrintPreview);
+        posFontSizeInput.addEventListener('change', syncPosPrintPreview);
+    }
+    if (posFontSizeRange) posFontSizeRange.addEventListener('input', function () {
+        if (posFontSizeInput) posFontSizeInput.value = this.value;
+        syncPosPrintPreview();
+    });
+
+    const dateFormatExamples = {
+        dmy_slash: '30/08/2026',
+        mdy_slash: '08/30/2026',
+        ymd_dash: '2026-08-30',
+    };
+    const dateFormatSelect = document.getElementById('id_date_display_format');
+    const dateFormatPreview = document.getElementById('dateFormatPreview');
+    function refreshDateFormatPreview() {
+        if (!dateFormatSelect || !dateFormatPreview) return;
+        dateFormatPreview.textContent = dateFormatExamples[dateFormatSelect.value] || dateFormatExamples.dmy_slash;
+    }
+    if (dateFormatSelect) {
+        dateFormatSelect.addEventListener('change', refreshDateFormatPreview);
+        refreshDateFormatPreview();
     }
 </script>
 {% endif %}

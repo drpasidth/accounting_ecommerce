@@ -55,7 +55,7 @@
             <div class="row g-2 mb-3 align-items-end">
                 <div class="col-md-5">
                     <label for="customerSearchInput" class="form-label small text-muted mb-1">ค้นหา</label>
-                    <input type="text" id="customerSearchInput" class="form-control form-control-sm" placeholder="ค้นหา รหัส/ชื่อ/เลขภาษี/เบอร์โทร">
+                    <input type="text" id="customerSearchInput" class="form-control form-control-sm" placeholder="ค้นหา รหัส/ชื่อ/ผู้ติดต่อ/เลขภาษี/เบอร์โทร/อีเมล/Line">
                 </div>
                 <div class="col-md-4">
                     <label for="customerCreditFilter" class="form-label small text-muted mb-1">กรองตามเครดิต</label>
@@ -90,8 +90,12 @@
                             </th>
                             <th>รหัส</th>
                             <th>ชื่อลูกค้า</th>
+                            <th>ชื่อผู้ติดต่อ</th>
                             <th>เลขภาษี</th>
                             <th>เบอร์โทร</th>
+                            <th>Email</th>
+                            <th>Line ID</th>
+                            <th>ธนาคาร</th>
                             <th>ที่อยู่</th>
                             <th class="text-center">เครดิต (วัน)</th>
                             <th class="text-center">จัดการ</th>
@@ -105,17 +109,26 @@
                             </td>
                             <td><span class="badge bg-primary-subtle text-primary-emphasis fw-semibold">{{ c.code }}</span></td>
                             <td class="fw-semibold">{{ c.name }}</td>
+                            <td class="text-muted small">{{ c.contact_name|default:"—" }}</td>
                             <td class="text-muted small">{{ c.tax_id|default:"—" }}</td>
                             <td class="text-muted small">{{ c.phone|default:"—" }}</td>
-                            <td class="text-muted small" style="max-width:220px; white-space:normal;">{{ c.address|default:"—" }}</td>
+                            <td class="text-muted small">{{ c.email|default:"—" }}</td>
+                            <td class="text-muted small">{{ c.line_id|default:"—" }}</td>
+                            <td class="text-muted small" style="max-width:180px; white-space:normal;">
+                                {% if c.bank_name or c.bank_account_number %}
+                                    {{ c.bank_name|default:"" }}{% if c.bank_account_number %}<br>{{ c.bank_account_number }}{% endif %}
+                                    {% if c.bank_account_name %}<br>{{ c.bank_account_name }}{% endif %}
+                                    {% if c.bank_account_type %}<br><span class="badge bg-light text-dark">{{ c.get_bank_account_type_display }}</span>{% endif %}
+                                {% else %}—{% endif %}
+                            </td>
+                            <td class="text-muted small" style="max-width:180px; white-space:normal;">{{ c.address|default:"—" }}</td>
                             <td class="text-center">{{ c.credit_days }}</td>
                             <td class="text-center">
                                 <div class="d-flex gap-1 justify-content-center">
-                                    <button type="button" class="btn btn-sm btn-outline-primary"
+                                    <button type="button" class="btn btn-sm btn-outline-primary js-edit-contact"
                                             data-bs-toggle="modal" data-bs-target="#editContactModal"
                                             data-type="customer" data-id="{{ c.id }}" data-name="{{ c.name }}"
-                                            data-tax-id="{{ c.tax_id }}" data-phone="{{ c.phone }}"
-                                            data-address="{{ c.address }}" data-credit-days="{{ c.credit_days }}">
+                                            data-payload="{{ contacts_edit_json.customer|dict_get:c.id|as_json_attr }}">
                                         แก้ไข
                                     </button>
                                     <button type="button" class="btn btn-sm btn-outline-danger"
@@ -149,7 +162,7 @@
             <div class="row g-2 mb-3 align-items-end">
                 <div class="col-md-5">
                     <label for="supplierSearchInput" class="form-label small text-muted mb-1">ค้นหา</label>
-                    <input type="text" id="supplierSearchInput" class="form-control form-control-sm" placeholder="ค้นหา รหัส/ชื่อ/เลขภาษี/เบอร์โทร">
+                    <input type="text" id="supplierSearchInput" class="form-control form-control-sm" placeholder="ค้นหา รหัส/ชื่อ/ผู้ติดต่อ/เลขภาษี/เบอร์โทร/อีเมล/Line">
                 </div>
                 <div class="col-md-4">
                     <label for="supplierCreditFilter" class="form-label small text-muted mb-1">กรองตามเครดิต</label>
@@ -184,8 +197,12 @@
                             </th>
                             <th>รหัส</th>
                             <th>ชื่อผู้จำหน่าย</th>
+                            <th>ชื่อผู้ติดต่อ</th>
                             <th>เลขภาษี</th>
                             <th>เบอร์โทร</th>
+                            <th>Email</th>
+                            <th>Line ID</th>
+                            <th>ธนาคาร</th>
                             <th>ที่อยู่</th>
                             <th class="text-center">เครดิต (วัน)</th>
                             <th class="text-center">จัดการ</th>
@@ -199,17 +216,26 @@
                             </td>
                             <td><span class="badge bg-secondary-subtle text-secondary-emphasis fw-semibold">{{ s.code }}</span></td>
                             <td class="fw-semibold">{{ s.name }}</td>
+                            <td class="text-muted small">{{ s.contact_name|default:"—" }}</td>
                             <td class="text-muted small">{{ s.tax_id|default:"—" }}</td>
                             <td class="text-muted small">{{ s.phone|default:"—" }}</td>
-                            <td class="text-muted small" style="max-width:220px; white-space:normal;">{{ s.address|default:"—" }}</td>
+                            <td class="text-muted small">{{ s.email|default:"—" }}</td>
+                            <td class="text-muted small">{{ s.line_id|default:"—" }}</td>
+                            <td class="text-muted small" style="max-width:180px; white-space:normal;">
+                                {% if s.bank_name or s.bank_account_number %}
+                                    {{ s.bank_name|default:"" }}{% if s.bank_account_number %}<br>{{ s.bank_account_number }}{% endif %}
+                                    {% if s.bank_account_name %}<br>{{ s.bank_account_name }}{% endif %}
+                                    {% if s.bank_account_type %}<br><span class="badge bg-light text-dark">{{ s.get_bank_account_type_display }}</span>{% endif %}
+                                {% else %}—{% endif %}
+                            </td>
+                            <td class="text-muted small" style="max-width:180px; white-space:normal;">{{ s.address|default:"—" }}</td>
                             <td class="text-center">{{ s.credit_days }}</td>
                             <td class="text-center">
                                 <div class="d-flex gap-1 justify-content-center">
-                                    <button type="button" class="btn btn-sm btn-outline-primary"
+                                    <button type="button" class="btn btn-sm btn-outline-primary js-edit-contact"
                                             data-bs-toggle="modal" data-bs-target="#editContactModal"
                                             data-type="supplier" data-id="{{ s.id }}" data-name="{{ s.name }}"
-                                            data-tax-id="{{ s.tax_id }}" data-phone="{{ s.phone }}"
-                                            data-address="{{ s.address }}" data-credit-days="{{ s.credit_days }}">
+                                            data-payload="{{ contacts_edit_json.supplier|dict_get:s.id|as_json_attr }}">
                                         แก้ไข
                                     </button>
                                     <button type="button" class="btn btn-sm btn-outline-danger"
@@ -244,7 +270,7 @@
                 <div class="modal-body">
                     <div class="alert alert-info small">
                         ใช้ไฟล์ .xlsx ที่มีชีต <strong>Customers</strong> และ/หรือ <strong>Suppliers</strong>
-                        โดยใช้คอลัมน์ <strong>code, name, tax_id, phone, address, credit_days</strong>
+                        โดยใช้คอลัมน์ <strong>code, name, contact_name, tax_id, phone, address, credit_days</strong>
                         หากไม่ระบุ code ระบบจะสร้างรหัสให้อัตโนมัติ และหาก code ซ้ำกับข้อมูลเดิม ระบบจะอัปเดตรายการนั้น
                     </div>
                     <div class="mb-3">
@@ -275,10 +301,18 @@
             <form method="post">
                 {% csrf_token %}
                 <input type="hidden" name="action" value="edit_contact">
-                <input type="hidden" name="contact_type" id="editContactType">
+                <input type="hidden" name="original_contact_type" id="editOriginalContactType">
                 <input type="hidden" name="contact_id" id="editContactId">
                 <div class="modal-body">
                     <div class="row g-3">
+                        <div class="col-12">
+                            <label class="form-label fw-semibold">ประเภท <span class="text-danger">*</span></label>
+                            <select name="contact_type" id="editContactType" class="form-select" required>
+                                <option value="customer">ลูกค้า</option>
+                                <option value="supplier">คู่ค้า / ซัพพลายเออร์</option>
+                            </select>
+                            <small class="text-muted">เปลี่ยนประเภทได้ — ระบบจะออกรหัสใหม่ (C… ↔ S…) ต่อจากรายการที่มีอยู่ หากมีเอกสารอ้างอิงจะคงรายการเดิมไว้ด้วย</small>
+                        </div>
                         <div class="col-12">
                             <label class="form-label fw-semibold">ชื่อ / บริษัท <span class="text-danger">*</span></label>
                             <input type="text" name="name" id="editContactName" class="form-control" required>
@@ -291,6 +325,7 @@
                             <label class="form-label fw-semibold">เบอร์โทรศัพท์</label>
                             <input type="text" name="phone" id="editContactPhone" class="form-control">
                         </div>
+                        {% include 'accounting/_contact_branch_fields.html' with id_prefix='editContact' %}
                         <div class="col-md-4">
                             <label class="form-label fw-semibold">เครดิต (วัน)</label>
                             <input type="number" name="credit_days" id="editContactCreditDays" class="form-control" min="0">
@@ -299,6 +334,7 @@
                             <label class="form-label fw-semibold">ที่อยู่</label>
                             <textarea name="address" id="editContactAddress" class="form-control" rows="3"></textarea>
                         </div>
+                        {% include 'accounting/_contact_extra_fields.html' with id_prefix='editContact' %}
                     </div>
                 </div>
                 <div class="modal-footer">
@@ -360,6 +396,7 @@
 {% endblock %}
 
 {% block extra_scripts %}
+{{ contacts_edit_json|json_script:"contacts-edit-data" }}
 <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
 <script src="https://cdn.datatables.net/1.13.7/js/jquery.dataTables.min.js"></script>
 <script src="https://cdn.datatables.net/1.13.7/js/dataTables.bootstrap5.min.js"></script>
@@ -458,7 +495,7 @@ $(document).ready(function () {
 
         $(creditFilterId).on('change', function () {
             const mode = this.value;
-            const columnIndex = 6;
+            const columnIndex = 10;
             if (mode === 'all') {
                 table.column(columnIndex).search('', true, false).draw();
                 return;
@@ -541,16 +578,20 @@ $(document).ready(function () {
         });
     }
 
-    {% if customers %}
-    tableRefs.customer = $('#customerTable').DataTable(dtOpts);
-    bindTableFilters('customer', tableRefs.customer);
-    setupBulkSelection('customer', tableRefs.customer);
-    {% endif %}
-    {% if suppliers %}
-    tableRefs.supplier = $('#supplierTable').DataTable(dtOpts);
-    bindTableFilters('supplier', tableRefs.supplier);
-    setupBulkSelection('supplier', tableRefs.supplier);
-    {% endif %}
+    try {
+        {% if customers %}
+        tableRefs.customer = $('#customerTable').DataTable(dtOpts);
+        bindTableFilters('customer', tableRefs.customer);
+        setupBulkSelection('customer', tableRefs.customer);
+        {% endif %}
+        {% if suppliers %}
+        tableRefs.supplier = $('#supplierTable').DataTable(dtOpts);
+        bindTableFilters('supplier', tableRefs.supplier);
+        setupBulkSelection('supplier', tableRefs.supplier);
+        {% endif %}
+    } catch (err) {
+        console.error('contacts DataTable init failed', err);
+    }
 
     $('#confirmBulkDeleteBtn').on('click', function () {
         if (!pendingBulkDeleteType) return;
@@ -561,40 +602,151 @@ $(document).ready(function () {
     });
 
     // Sync global modal tab with page tab
-    document.getElementById('pgTabSupplier').addEventListener('shown.bs.tab', function () {
-        const addBtn = document.querySelector('[data-bs-target="#globalContactModal"]');
-        if (addBtn) addBtn.dataset.defaultTab = 'supplier';
-    });
-    document.getElementById('pgTabCustomer').addEventListener('shown.bs.tab', function () {
-        const addBtn = document.querySelector('[data-bs-target="#globalContactModal"]');
-        if (addBtn) addBtn.dataset.defaultTab = 'customer';
-    });
+    const pgTabSupplier = document.getElementById('pgTabSupplier');
+    const pgTabCustomer = document.getElementById('pgTabCustomer');
+    if (pgTabSupplier) {
+        pgTabSupplier.addEventListener('shown.bs.tab', function () {
+            const addBtn = document.querySelector('[data-bs-target="#globalContactModal"]');
+            if (addBtn) addBtn.dataset.defaultTab = 'supplier';
+        });
+    }
+    if (pgTabCustomer) {
+        pgTabCustomer.addEventListener('shown.bs.tab', function () {
+            const addBtn = document.querySelector('[data-bs-target="#globalContactModal"]');
+            if (addBtn) addBtn.dataset.defaultTab = 'customer';
+        });
+    }
 
-    document.getElementById('globalContactModal').addEventListener('show.bs.modal', function () {
-        const addBtn = document.querySelector('[data-bs-target="#globalContactModal"]');
-        const tab = addBtn && addBtn.dataset.defaultTab === 'supplier' ? 'supplier' : 'customer';
-        if (typeof switchContactTab === 'function') switchContactTab(tab);
-    });
-
-    document.getElementById('editContactModal').addEventListener('show.bs.modal', function (event) {
-        const button = event.relatedTarget;
-        const type = button.dataset.type;
-        document.getElementById('editContactTitle').textContent = type === 'supplier' ? 'แก้ไขซัพพลายเออร์ / คู่ค้า' : 'แก้ไขลูกค้า';
-        document.getElementById('editContactType').value = type;
-        document.getElementById('editContactId').value = button.dataset.id;
-        document.getElementById('editContactName').value = button.dataset.name || '';
-        document.getElementById('editContactTaxId').value = button.dataset.taxId || '';
-        document.getElementById('editContactPhone').value = button.dataset.phone || '';
-        document.getElementById('editContactAddress').value = button.dataset.address || '';
-        document.getElementById('editContactCreditDays').value = button.dataset.creditDays || 30;
-    });
-
-    document.getElementById('deleteContactModal').addEventListener('show.bs.modal', function (event) {
-        const button = event.relatedTarget;
-        document.getElementById('deleteContactType').value = button.dataset.type;
-        document.getElementById('deleteContactId').value = button.dataset.id;
-        document.getElementById('deleteContactName').textContent = button.dataset.name || '';
-    });
+    const globalContactModal = document.getElementById('globalContactModal');
+    if (globalContactModal) {
+        globalContactModal.addEventListener('show.bs.modal', function () {
+            const addBtn = document.querySelector('[data-bs-target="#globalContactModal"]');
+            const tab = addBtn && addBtn.dataset.defaultTab === 'supplier' ? 'supplier' : 'customer';
+            if (typeof switchContactTab === 'function') switchContactTab(tab);
+        });
+    }
 });
+</script>
+<script>
+(function () {
+    function normalizeEditMap(raw) {
+        var out = { customer: {}, supplier: {} };
+        if (!raw || typeof raw !== 'object') return out;
+        ['customer', 'supplier'].forEach(function (type) {
+            var src = raw[type] || {};
+            Object.keys(src).forEach(function (k) {
+                out[type][String(k)] = src[k];
+            });
+        });
+        return out;
+    }
+    var contactsEditMap = { customer: {}, supplier: {} };
+    var mapEl = document.getElementById('contacts-edit-data');
+    if (mapEl) {
+        try { contactsEditMap = normalizeEditMap(JSON.parse(mapEl.textContent)); } catch (e) {}
+    }
+    var lastEditBtn = null;
+
+    function setInputValue(id, value) {
+        var modal = document.getElementById('editContactModal');
+        var el = (modal && modal.querySelector('#' + id)) || document.getElementById(id);
+        if (el) el.value = (value == null ? '' : value);
+    }
+
+    function parsePayload(button) {
+        if (!button) return null;
+        var type = button.getAttribute('data-type') || 'customer';
+        var id = String(button.getAttribute('data-id') || '');
+        var data = ((contactsEditMap[type] || {})[id]) || null;
+        if (data) return data;
+        var raw = button.getAttribute('data-payload');
+        if (raw) {
+            try { return JSON.parse(raw); } catch (e) {}
+        }
+        return null;
+    }
+
+    function fillEditContactModal(button) {
+        if (!button) return;
+        if (button.closest) button = button.closest('.js-edit-contact') || button;
+        var type = button.getAttribute('data-type') || 'customer';
+        var id = String(button.getAttribute('data-id') || '');
+        var data = parsePayload(button) || {};
+
+        var title = document.getElementById('editContactTitle');
+        if (title) title.textContent = type === 'supplier' ? 'แก้ไขซัพพลายเออร์ / คู่ค้า' : 'แก้ไขลูกค้า';
+        setInputValue('editOriginalContactType', type);
+        setInputValue('editContactType', type);
+        setInputValue('editContactId', id || String(data.id || ''));
+        setInputValue('editContactName', data.name || button.getAttribute('data-name') || '');
+        setInputValue('editContactContactName', data.contact_name || '');
+        setInputValue('editContactTaxId', data.tax_id || '');
+        setInputValue('editContactPhone', data.phone || '');
+        setInputValue('editContactAddress', data.address || '');
+        setInputValue('editContactCreditDays', data.credit_days != null ? data.credit_days : 30);
+        setInputValue('editContactEmail', data.email || '');
+        setInputValue('editContactLineId', data.line_id || '');
+        setInputValue('editContactBankName', data.bank_name || '');
+        setInputValue('editContactBankAccountName', data.bank_account_name || '');
+        setInputValue('editContactBankAccountNumber', data.bank_account_number || '');
+        setInputValue('editContactBankAccountType', data.bank_account_type || '');
+
+        var branchCode = String(data.branch_code || '').trim();
+        var branchKind = 'none';
+        if (branchCode === '00000') branchKind = 'head_office';
+        else if (branchCode) branchKind = 'branch';
+        var hq = document.getElementById('editContactBranchKindHq');
+        var br = document.getElementById('editContactBranchKindBranch');
+        var none = document.getElementById('editContactBranchKindNone');
+        if (hq && br && none) {
+            hq.checked = branchKind === 'head_office';
+            br.checked = branchKind === 'branch';
+            none.checked = branchKind === 'none';
+        }
+        var codeInput = document.getElementById('editContactBranchCode');
+        var codeWrap = document.querySelector('#editContactModal .contact-branch-code-wrap');
+        if (codeInput) codeInput.value = branchKind === 'branch' ? branchCode : '';
+        if (codeWrap) codeWrap.style.display = branchKind === 'branch' ? '' : 'none';
+    }
+
+    document.addEventListener('click', function (ev) {
+        var btn = ev.target && ev.target.closest ? ev.target.closest('.js-edit-contact') : null;
+        if (!btn) return;
+        lastEditBtn = btn;
+        fillEditContactModal(btn);
+    }, true);
+
+    function bindModals() {
+        var modal = document.getElementById('editContactModal');
+        if (modal && !modal.dataset.contactFillBound) {
+            modal.dataset.contactFillBound = '1';
+            modal.addEventListener('show.bs.modal', function (event) {
+                var btn = event.relatedTarget;
+                if (btn && btn.closest) btn = btn.closest('.js-edit-contact') || btn;
+                fillEditContactModal(btn || lastEditBtn);
+            });
+        }
+        var delModal = document.getElementById('deleteContactModal');
+        if (delModal && !delModal.dataset.contactFillBound) {
+            delModal.dataset.contactFillBound = '1';
+            delModal.addEventListener('show.bs.modal', function (event) {
+                var button = event.relatedTarget;
+                if (!button) return;
+                var type = button.getAttribute('data-type') || 'customer';
+                var id = String(button.getAttribute('data-id') || '');
+                var data = parsePayload(button) || ((contactsEditMap[type] || {})[id]) || {};
+                setInputValue('deleteContactType', type);
+                setInputValue('deleteContactId', id);
+                var nameEl = document.getElementById('deleteContactName');
+                if (nameEl) nameEl.textContent = data.name || button.getAttribute('data-name') || '';
+            });
+        }
+    }
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', bindModals);
+    } else {
+        bindModals();
+    }
+})();
 </script>
 {% endblock %}

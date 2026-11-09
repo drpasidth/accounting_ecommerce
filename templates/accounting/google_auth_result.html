@@ -1,3 +1,4 @@
+{% load accounting_extras %}
 <!DOCTYPE html>
 <html lang="th">
 <head>
@@ -17,8 +18,8 @@
 <body>
 <div class="card">
     <p class="err">{{ error }}</p>
-    <a class="primary" href="{{ home_url }}#signup">กลับไปสมัครใช้งาน</a>
-    <a class="ghost" href="{{ login_url }}">เข้าสู่ระบบ</a>
+    <a class="primary" href="{{ home_url }}#signup">{% ui_t %}กลับไปสมัครใช้งาน{% endui_t %}</a>
+    <a class="ghost" href="{{ login_url }}">{% ui_t %}เข้าสู่ระบบ{% endui_t %}</a>
 </div>
 </body>
 </html>

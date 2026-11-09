@@ -7,15 +7,16 @@
       <title>{{ certificate.certificate_no }}</title>
       <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
       <style>
-          body { font-family: Arial, sans-serif; background: white; color: #111827; font-size: 11.5px; margin: 0; }
+          :root { --doc-fs: 11.5px; }
+          body { font-family: Arial, sans-serif; background: white; color: #111827; font-size: var(--doc-fs); margin: 0; }
           @page { size: A4; margin: 5mm 5mm 3mm 5mm; }
           html, body { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
           .container { max-width: 980px; }
           .document { border: 2px solid #111827; padding: 6px 8px; max-width: 980px; margin: 0 auto; }
-          .form-title { font-size: 25px; font-weight: 700; text-align: center; line-height: 1.1; }
-          .form-subtitle { text-align: center; font-size: 13.5px; margin-top: 2px; }
-          .top-note { font-size: 10.5px; line-height: 1.15; }
-          .top-right { text-align: right; font-size: 10.5px; }
+          .form-title { font-size: calc(var(--doc-fs) * 2.1739); font-weight: 700; text-align: center; line-height: 1.1; }
+          .form-subtitle { text-align: center; font-size: calc(var(--doc-fs) * 1.1739); margin-top: 2px; }
+          .top-note { font-size: calc(var(--doc-fs) * 0.913); line-height: 1.15; }
+          .top-right { text-align: right; font-size: calc(var(--doc-fs) * 0.913); }
           .section-box { border: 1px solid #111827; border-radius: 4px; padding: 4px 6px; margin-bottom: 4px; }
           .section-title { font-weight: 700; }
           .line-field { display: inline-block; min-height: 15px; border-bottom: 1px dotted #6b7280; vertical-align: bottom; }
@@ -24,18 +25,18 @@
           .line-md { width: 130px; }
           .line-lg { width: 220px; }
           .tax-id-box { display: grid; grid-template-columns: repeat(13, 1fr); gap: 2px; width: 280px; }
-          .tax-id-box span { border: 1px solid #9ca3af; height: 22px; display: inline-flex; align-items: center; justify-content: center; font-size: 12px; }
-          .choice-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px 8px; font-size: 11.5px; }
+          .tax-id-box span { border: 1px solid #9ca3af; height: 22px; display: inline-flex; align-items: center; justify-content: center; font-size: calc(var(--doc-fs) * 1.0435); }
+          .choice-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px 8px; font-size: var(--doc-fs); }
           .choice-item { display: flex; align-items: center; gap: 6px; }
-          .checkbox { width: 12px; height: 12px; border: 1px solid #111827; display: inline-flex; align-items: center; justify-content: center; font-size: 11px; line-height: 1; }
+          .checkbox { width: 12px; height: 12px; border: 1px solid #111827; display: inline-flex; align-items: center; justify-content: center; font-size: calc(var(--doc-fs) * 0.9565); line-height: 1; }
           .income-table { width: 100%; border-collapse: collapse; margin-top: 4px; }
-          .income-table th, .income-table td { border: 1px solid #111827; padding: 3px 4px; vertical-align: top; font-size: 11px; }
+          .income-table th, .income-table td { border: 1px solid #111827; padding: 3px 4px; vertical-align: top; font-size: calc(var(--doc-fs) * 0.9565); }
           .income-table th { text-align: center; font-weight: 700; }
           .income-list div { margin-bottom: 2px; line-height: 1.15; }
           .summary-row td { font-weight: 700; }
           .footer-box { border: 1px solid #111827; padding: 4px 6px; }
           .signature-box { border: 1px solid #111827; min-height: 72px; padding: 6px; }
-          .small-text { font-size: 10.5px; line-height: 1.2; }
+          .small-text { font-size: calc(var(--doc-fs) * 0.913); line-height: 1.2; }
           .address-field {
               display: inline;
               white-space: nowrap;
@@ -63,6 +64,7 @@
   <div class="container py-1">
       <div class="d-flex justify-content-between align-items-center mb-2 no-print">
           <a href="{{ back_url|default:'/sales/history/' }}" class="btn btn-outline-secondary">ย้อนกลับ</a>
+          {% include 'accounting/_print_fontsize.html' with fs_key='withholding_tax_certificate' fs_default='11.5' fs_min=8 fs_max=14 %}
           <button onclick="window.print()" class="btn btn-primary">พิมพ์</button>
       </div>
       <div class="document">
@@ -113,7 +115,7 @@
               <div class="d-flex justify-content-between align-items-start">
                   <div>
                       <div class="section-title">ลำดับที่</div>
-                      <div><span class="line-field line-sm">{{ certificate.id }}</span></div>
+                      <div><span class="line-field line-sm">{{ certificate.attachment_seq_no }}</span></div>
                   </div>
                   <div class="flex-grow-1 ms-3">
                       <div class="section-title mb-1">แบบฟอร์ม</div>
@@ -143,12 +145,12 @@
               <tbody>
                   <tr style="height: 215px;">
                       <td class="income-list">
-                          <div>1. เงินเดือน ค่าจ้าง เบี้ยเลี้ยง โบนัส ฯลฯ ตามมาตรา 40 (1)</div>
-                          <div>2. ค่าธรรมเนียม ค่านายหน้า ฯลฯ ตามมาตรา 40 (2)</div>
-                          <div>3. ค่าแห่งกิตติศัพท์ ฯลฯ ตามมาตรา 40 (3)</div>
-                          <div>4. ค่าเช่า ค่าวิชาชีพอิสระ ค่าบริการ หรือรายได้อื่น ตามมาตรา 40 (4)</div>
-                          <div>5. ค่ารับเหมา ค่าขนส่ง ค่าโฆษณา และรายได้ตามมาตรา 40 (8)</div>
-                          <div>6. อื่น ๆ <span class="line-field line-md">{% if certificate.income_type == 'other' %}{{ certificate.income_description }}{% endif %}</span></div>
+                          <div{% if certificate.income_type_form == '1' %} class="fw-bold"{% endif %}>1. เงินเดือน ค่าจ้าง</div>
+                          <div{% if certificate.income_type_form == '2' %} class="fw-bold"{% endif %}>2. ค่าธรรมเนียม ค่านายหน้า</div>
+                          <div{% if certificate.income_type_form == '3' %} class="fw-bold"{% endif %}>3. ค่าแห่งลิขสิทธิ์</div>
+                          <div{% if certificate.income_type_form == '4' %} class="fw-bold"{% endif %}>4. (ก) ดอกเบี้ย (ข) เงินปันผล</div>
+                          <div{% if certificate.income_type_form == '5' %} class="fw-bold"{% endif %}>5. การจ่ายเงินมาตรา 3 เตรส รางวัล แข่งขัน ชิงโชค</div>
+                          <div{% if certificate.income_type_form == '6' %} class="fw-bold"{% endif %}>6. อื่น ๆ (ระบุ) <span class="line-field line-md">{% if certificate.income_type_form == '6' %}{{ certificate.income_description }}{% endif %}</span></div>
 
                       </td>
                       <td class="text-center">{% if certificate.payment_date %}{{ certificate.payment_date|date:'d/m/Y' }}{% else %}{{ certificate.certificate_date|date:'d/m/Y' }}{% endif %}</td>
@@ -176,10 +178,10 @@
                       <div class="mb-1">ออกให้ตลอดไป <span class="checkbox">{% if certificate.payer_condition == 'ongoing' %}✓{% endif %}</span> &nbsp;&nbsp; ออกให้ครั้งเดียว <span class="checkbox">{% if certificate.payer_condition == 'once' %}✓{% endif %}</span></div>
                       <div class="d-flex align-items-end gap-2 mt-2" style="min-height:56px;">
                           {% if certificate.show_signature and company_settings.signature_image %}
-                          <img src="{{ company_settings.signature_image.url }}" alt="ลายเซ็น" style="max-height:48px; max-width:140px; object-fit:contain;">
+                          <img src="{{ company_settings.signature_image.url }}" alt="ลายเซ็น" style="width:140px; height:48px; object-fit:contain; object-position:center bottom;">
                           {% endif %}
                           {% if certificate.show_stamp and company_settings.stamp_image %}
-                          <img src="{{ company_settings.stamp_image.url }}" alt="ตรายาง" style="max-height:52px; max-width:52px; object-fit:contain;">
+                          <img src="{{ company_settings.stamp_image.url }}" alt="ตรายาง" style="width:52px; height:52px; object-fit:contain; object-position:center center;">
                           {% endif %}
                       </div>
                       <div class="small-text mt-1">

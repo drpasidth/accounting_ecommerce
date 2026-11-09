@@ -1,0 +1,95 @@
+{% extends 'accounting/base.html' %}
+{% load accounting_extras %}
+
+{% block content %}
+<div class="d-flex align-items-center justify-content-between mb-3 flex-wrap gap-2">
+    <div>
+        <h1 class="mb-0">📬 Inbox E-Shop</h1>
+        <small class="text-muted">{% ui_t %}ข้อความจากแบบฟอร์มติดต่อบนหน้าร้าน{% endui_t %}{% ui_t %} — เก็บในระบบ ไม่ส่งอีเมล{% endui_t %}</small>
+    </div>
+    <div class="d-flex gap-2 flex-wrap">
+        <a href="{% tenant_url 'accounting:online_products' %}#contact" class="btn btn-outline-secondary btn-sm" target="_blank" rel="noopener">{% ui_t %}เปิดฟอร์มติดต่อ{% endui_t %}</a>
+        {% if unread %}
+        <form method="post" class="d-inline">
+            {% csrf_token %}
+            <input type="hidden" name="action" value="mark_all_read">
+            <button type="submit" class="btn btn-outline-primary btn-sm">{% ui_t %}อ่านทั้งหมด{% endui_t %} ({{ unread }})</button>
+        </form>
+        {% endif %}
+    </div>
+</div>
+
+<ul class="nav nav-pills mb-3 gap-1">
+    <li class="nav-item">
+        <a class="nav-link {% if filter_mode == 'all' %}active{% endif %}" href="{% tenant_url 'accounting:ecommerce_inbox' %}">{% ui_t %}ทั้งหมด{% endui_t %}</a>
+    </li>
+    <li class="nav-item">
+        <a class="nav-link {% if filter_mode == 'unread' %}active{% endif %}" href="{% tenant_url 'accounting:ecommerce_inbox' %}?filter=unread">{% ui_t %}ยังไม่อ่าน{% endui_t %}{% if unread %} <span class="badge text-bg-danger">{{ unread }}</span>{% endif %}</a>
+    </li>
+    <li class="nav-item">
+        <a class="nav-link {% if filter_mode == 'read' %}active{% endif %}" href="{% tenant_url 'accounting:ecommerce_inbox' %}?filter=read">{% ui_t %}อ่านแล้ว{% endui_t %}</a>
+    </li>
+</ul>
+
+<div class="card panel p-0 overflow-hidden">
+    <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0">
+            <thead class="table-light">
+                <tr>
+                    <th style="width:140px;">{% ui_t %}เวลา{% endui_t %}</th>
+                    <th style="width:220px;">{% ui_t %}ผู้ส่ง{% endui_t %}</th>
+                    <th>{% ui_t %}หัวข้อ / ข้อความ{% endui_t %}</th>
+                    <th style="width:200px;" class="text-end">{% ui_t %}จัดการ{% endui_t %}</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for m in rows %}
+                <tr class="{% if not m.is_read %}table-warning{% endif %}">
+                    <td class="small text-muted">{{ m.created_at|date:"d/m/Y H:i" }}</td>
+                    <td>
+                        <div class="fw-semibold">{{ m.name }}</div>
+                        <div class="small"><a href="mailto:{{ m.email }}">{{ m.email }}</a></div>
+                        {% if m.phone %}<div class="small text-muted">{{ m.phone }}</div>{% endif %}
+                        {% if not m.is_read %}<span class="badge text-bg-warning">{% ui_t %}ใหม่{% endui_t %}</span>{% endif %}
+                    </td>
+                    <td>
+                        <div class="fw-semibold mb-1">{% if m.subject %}{{ m.subject }}{% else %}{% ui_t %}(ไม่มีหัวข้อ){% endui_t %}{% endif %}</div>
+                        <div class="small" style="white-space:pre-wrap; max-height:160px; overflow:auto;">{{ m.message }}</div>
+                    </td>
+                    <td class="text-end">
+                        <div class="d-inline-flex flex-wrap gap-1 justify-content-end">
+                            <a class="btn btn-sm btn-outline-primary" href="mailto:{{ m.email }}?subject=Re:%20{{ m.subject|urlencode }}">{% ui_t %}ตอบอีเมล{% endui_t %}</a>
+                            {% if m.is_read %}
+                            <form method="post" class="d-inline">
+                                {% csrf_token %}
+                                <input type="hidden" name="action" value="mark_unread">
+                                <input type="hidden" name="message_id" value="{{ m.id }}">
+                                <button type="submit" class="btn btn-sm btn-outline-secondary">{% ui_t %}ยังไม่อ่าน{% endui_t %}</button>
+                            </form>
+                            {% else %}
+                            <form method="post" class="d-inline">
+                                {% csrf_token %}
+                                <input type="hidden" name="action" value="mark_read">
+                                <input type="hidden" name="message_id" value="{{ m.id }}">
+                                <button type="submit" class="btn btn-sm btn-outline-success">{% ui_t %}อ่านแล้ว{% endui_t %}</button>
+                            </form>
+                            {% endif %}
+                            <form method="post" class="d-inline" onsubmit="return confirm('{% ui_t %}ลบข้อความนี้?{% endui_t %}');">
+                                {% csrf_token %}
+                                <input type="hidden" name="action" value="delete">
+                                <input type="hidden" name="message_id" value="{{ m.id }}">
+                                <button type="submit" class="btn btn-sm btn-outline-danger">{% ui_t %}ลบ{% endui_t %}</button>
+                            </form>
+                        </div>
+                    </td>
+                </tr>
+                {% empty %}
+                <tr>
+                    <td colspan="4" class="text-center text-muted py-5">{% ui_t %}ยังไม่มีข้อความจากหน้าร้าน{% endui_t %}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}

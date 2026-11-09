@@ -11,12 +11,14 @@ CAT_USER = 'user'
 CAT_ACCOUNT = 'account'
 CAT_PACKAGE = 'package'
 CAT_DOCUMENT = 'document'
+CAT_BACKUP = 'backup'
 
 CATEGORY_LABELS = {
     CAT_USER: 'ผู้ใช้',
     CAT_ACCOUNT: 'ผังบัญชี',
     CAT_PACKAGE: 'แพ็กเกจ',
     CAT_DOCUMENT: 'เอกสาร',
+    CAT_BACKUP: 'สำรองข้อมูล',
 }
 
 ACTION_LABELS = {
@@ -45,16 +47,29 @@ ACTION_LABELS = {
     'invoice.create': 'สร้างใบกำกับภาษี',
     'invoice.edit': 'แก้ไขใบกำกับภาษี',
     'invoice.delete': 'ลบใบกำกับภาษี',
+    'invoice.cancel': 'ยกเลิกใบกำกับภาษี',
     'receipt.create': 'สร้างใบเสร็จรับเงิน',
+    'receipt.edit': 'แก้ไขใบเสร็จรับเงิน',
     'purchase.create': 'สร้างใบซื้อ',
     'purchase.edit': 'แก้ไขใบซื้อ',
+    'purchase.cancel': 'ยกเลิกใบซื้อ',
     'purchase.delete': 'ลบใบซื้อ',
     'journal.create': 'บันทึกรายการบัญชี',
     'journal.reverse': 'กลับรายการบัญชี',
     'journal.adjust': 'รายการปรับปรุงบัญชี',
+    'journal.delete': 'ลบรายการบัญชีเสมือน',
     'wht.create': 'สร้างหนังสือรับรองหัก ณ ที่จ่าย',
     'wht.edit': 'แก้ไขหนังสือรับรองหัก ณ ที่จ่าย',
     'credit_debit.create': 'สร้างเครดิต/เดบิตโน้ต',
+    'user.login': 'เข้าสู่ระบบ',
+    'user.logout': 'ออกจากระบบ',
+    'pdpa.dsar_export': 'ส่งออกข้อมูลส่วนบุคคล (DSAR)',
+    'pdpa.dsar_erase': 'ลบ/ปกปิดข้อมูลส่วนบุคคล (DSAR)',
+    'data.export_contacts': 'ส่งออกรายชื่อติดต่อ',
+    'backup.export_start': 'เริ่มสำรองข้อมูล Tenant',
+    'backup.export_done': 'สำรองข้อมูล Tenant สำเร็จ',
+    'backup.export_fail': 'สำรองข้อมูล Tenant ไม่สำเร็จ',
+    'backup.schedule_update': 'อัปเดตกำหนดเวลาสำรองข้อมูล',
 }
 
 # Map activity-log actions → tax audit trail (action, object_type default)
@@ -62,9 +77,12 @@ TAX_AUDIT_ACTION_MAP = {
     'invoice.create': ('create', 'Invoice'),
     'invoice.edit': ('update', 'Invoice'),
     'invoice.delete': ('delete_blocked', 'Invoice'),
+    'invoice.cancel': ('reverse', 'Invoice'),
     'receipt.create': ('create', 'Receipt'),
+    'receipt.edit': ('update', 'Receipt'),
     'purchase.create': ('create', 'Purchase'),
     'purchase.edit': ('update', 'Purchase'),
+    'purchase.cancel': ('reverse', 'Purchase'),
     'purchase.delete': ('delete_blocked', 'Purchase'),
     'journal.create': ('create', 'Journal'),
     'journal.reverse': ('reverse', 'Journal'),
@@ -73,7 +91,7 @@ TAX_AUDIT_ACTION_MAP = {
     'wht.create': ('create', 'WithholdingTaxCertificate'),
     'wht.edit': ('update', 'WithholdingTaxCertificate'),
     'quotation.convert': ('create', 'Invoice'),
-    'credit_debit.create': ('create', 'Invoice'),
+    'credit_debit.create': ('create', 'CreditDebitNote'),
 }
 
 
@@ -103,11 +121,8 @@ def log_activity(
         from .models import TenantActivityLog
         ip = ''
         if request is not None:
-            ip = (
-                request.META.get('HTTP_X_FORWARDED_FOR', '').split(',')[0].strip()
-                or request.META.get('REMOTE_ADDR', '')
-                or ''
-            )[:64]
+            from .security_utils import client_ip
+            ip = (client_ip(request) or '')[:64]
         username = ''
         if user is not None and getattr(user, 'is_authenticated', False):
             username = (getattr(user, 'username', '') or '')[:150]
@@ -162,3 +177,48 @@ def log_activity(
             logger.exception('Failed to mirror tax audit for %s', action)
 
     return row
+
+
+def log_document_tax_audit(
+    *,
+    tenant,
+    user=None,
+    action: str,
+    obj,
+    object_type: str,
+    object_label: str = '',
+    before_data=None,
+    after_data=None,
+    request=None,
+    reason: str = '',
+    summary: str = '',
+    tax_scopes=None,
+):
+    """Convenience wrapper: TenantActivityLog + TaxAuditTrail for tax/GL documents."""
+    label = object_label or str(
+        getattr(obj, 'inv_no', None)
+        or getattr(obj, 'pur_no', None)
+        or getattr(obj, 'rec_no', None)
+        or getattr(obj, 'certificate_no', None)
+        or getattr(obj, 'note_no', None)
+        or getattr(obj, 'entry_no', None)
+        or getattr(obj, 'bill_no', None)
+        or getattr(obj, 'pk', '')
+        or ''
+    )
+    return log_activity(
+        tenant=tenant,
+        user=user,
+        category=CAT_DOCUMENT,
+        action=action,
+        object_type=object_type,
+        object_id=str(getattr(obj, 'pk', '') or ''),
+        object_label=label,
+        summary=summary or '',
+        reason=reason,
+        before_data=before_data,
+        after_data=after_data,
+        request=request,
+        tax_scopes=tax_scopes,
+        write_tax_audit=True,
+    )

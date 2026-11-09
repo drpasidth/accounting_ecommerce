@@ -1,13 +1,82 @@
 {% extends 'accounting/base.html' %}
 {% load accounting_extras %}
 
+{% block extra_head %}
+<style>
+    .style-pick-card {
+        display: block;
+        cursor: pointer;
+        color: inherit;
+        text-decoration: none;
+        border: 2px solid #dee2e6;
+        border-radius: 12px;
+        overflow: hidden;
+        background: #fff;
+        height: 100%;
+        transition: border-color .15s ease, box-shadow .15s ease;
+    }
+    .style-pick-card:hover { border-color: #86b7fe; }
+    .style-pick-card.is-selected {
+        border-color: #0d6efd;
+        box-shadow: 0 0 0 4px rgba(13,110,253,.15);
+    }
+    .style-pick-preview {
+        height: 148px;
+        padding: 12px 14px;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+    }
+    .style-pick-nav { font-size: 11px; letter-spacing: .08em; }
+    .style-pick-hero {
+        flex: 1;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-weight: 700;
+        border-radius: 8px;
+    }
+    .style-pick-cards { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
+    .style-pick-cards span { height: 28px; border-radius: 4px; display: block; }
+    .style-pick-editorial { background: #111; color: #fff; }
+    .style-pick-editorial .style-pick-hero {
+        background: linear-gradient(180deg, #333, #000);
+        letter-spacing: .18em;
+        font-family: Georgia, serif;
+        font-size: 22px;
+    }
+    .style-pick-editorial .style-pick-cards span { background: #2a2a2a; }
+    .style-pick-fresh { background: #f4faf5; color: #198754; }
+    .style-pick-fresh .style-pick-nav { letter-spacing: 0; }
+    .style-pick-fresh .style-pick-hero {
+        background: linear-gradient(180deg, #7dcea0, #198754);
+        color: #fff;
+        font-size: 20px;
+        box-shadow: 0 4px 10px rgba(25,135,84,.25);
+    }
+    .style-pick-fresh .style-pick-cards span {
+        background: #fff;
+        box-shadow: 0 2px 6px rgba(0,0,0,.08);
+    }
+    .style-pick-meta { padding: 12px 14px 14px; border-top: 1px solid #eee; }
+</style>
+{% endblock %}
+
 {% block content %}
 <div class="d-flex align-items-center justify-content-between mb-3">
     <div>
         <h1 class="mb-0">🛍️ Ecommerce Settings</h1>
         <small class="text-muted">แยกเนื้อหาไทย / อังกฤษ ได้ทุกส่วน — ช่อง EN ว่างจะใช้ข้อความไทยแทน</small>
+        <div class="mt-2 small">
+            URL ร้านค้า:
+            <code id="eshopPublicUrl">/{% if current_tenant %}{{ current_tenant.slug }}{% endif %}/online/</code>
+            <button type="button" class="btn btn-sm btn-outline-secondary ms-1" id="copyEshopUrlBtn">คัดลอก</button>
+        </div>
     </div>
     <div class="d-flex gap-2">
+        {% if edit_style == 'software' %}
+        <a href="{% tenant_url 'accounting:ecommerce_layout_builder' %}" class="btn btn-success">ออกแบบเลย์เอาต์ (ลากวาง)</a>
+        {% endif %}
         <a href="{% tenant_url 'accounting:ecommerce_products_manage' %}" class="btn btn-outline-secondary">จัดการสินค้า</a>
         <a href="{% tenant_url 'accounting:online_products' %}" class="btn btn-primary" target="_blank" rel="noopener">เปิด E-Shop</a>
     </div>
@@ -15,6 +84,126 @@
 
 <form method="post" enctype="multipart/form-data">
     {% csrf_token %}
+    <input type="hidden" name="edit_style" value="{{ edit_style }}">
+
+    <div class="card panel p-4 mb-3 border-primary" id="eshop-style-picker">
+        <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-3">
+            <div>
+                <h5 class="mb-0">รูปแบบหน้าร้าน Ecommerce (2 สไตล์)</h5>
+                <small class="text-muted">แต่ละสไตล์เก็บโลโก้ Hero เนื้อหา แบนเนอร์ และการตั้งค่าของตัวเองแยกกัน</small>
+            </div>
+            <a href="{% tenant_url 'accounting:online_products' %}" class="btn btn-sm btn-outline-primary" target="_blank" rel="noopener">
+                เปิดหน้าร้านเพื่อตรวจรูปแบบ
+            </a>
+        </div>
+        <div class="row g-3">
+            <div class="col-lg-4">
+                <a class="style-pick-card {% if edit_style == 'editorial' %}is-selected{% endif %}"
+                   href="?style=editorial">
+                    <div class="style-pick-preview style-pick-editorial">
+                        <div class="style-pick-nav">EDITORIAL · SHOP · ABOUT</div>
+                        <div class="style-pick-hero">LUXURY</div>
+                        <div class="style-pick-cards">
+                            <span></span><span></span><span></span>
+                        </div>
+                    </div>
+                    <div class="style-pick-meta">
+                        <div class="d-flex justify-content-between align-items-center gap-2">
+                            <div class="fw-semibold">1. Editorial / Luxury</div>
+                            {% if active_style == 'editorial' %}<span class="badge text-bg-success">ใช้งานอยู่</span>{% endif %}
+                        </div>
+                        <div class="small text-muted">รูปแบบเดิม — ตัวอักษรหรู สีขาวดำ Hero เต็มจอ</div>
+                    </div>
+                </a>
+            </div>
+            <div class="col-lg-4">
+                <a class="style-pick-card {% if edit_style == 'fresh_market' %}is-selected{% endif %}"
+                   href="?style=fresh_market">
+                    <div class="style-pick-preview style-pick-fresh">
+                        <div class="style-pick-nav">Home · Products · About</div>
+                        <div class="style-pick-hero">Fresh Market</div>
+                        <div class="style-pick-cards">
+                            <span></span><span></span><span></span>
+                        </div>
+                    </div>
+                    <div class="style-pick-meta">
+                        <div class="d-flex justify-content-between align-items-center gap-2">
+                            <div class="fw-semibold">2. Fresh Market</div>
+                            {% if active_style == 'fresh_market' %}<span class="badge text-bg-success">ใช้งานอยู่</span>{% endif %}
+                        </div>
+                        <div class="small text-muted">ตามแบบ 137.184.86.182:8001 — เขียวอ่อน การ์ดเงา Hero โค้งมน</div>
+                    </div>
+                </a>
+            </div>
+            <div class="col-lg-4">
+                <a class="style-pick-card {% if edit_style == 'software' %}is-selected{% endif %}"
+                   href="?style=software">
+                    <div class="style-pick-preview" style="background:linear-gradient(160deg,#0b3a73,#1d6fbf);color:#fff;">
+                        <div class="style-pick-nav">หน้าหลัก · คุณสมบัติ · ราคา</div>
+                        <div class="style-pick-hero">SOFTWARE</div>
+                        <div class="style-pick-cards">
+                            <span></span><span></span><span></span>
+                        </div>
+                    </div>
+                    <div class="style-pick-meta">
+                        <div class="d-flex justify-content-between align-items-center gap-2">
+                            <div class="fw-semibold">3. Software Sales</div>
+                            {% if active_style == 'software' %}<span class="badge text-bg-success">ใช้งานอยู่</span>{% endif %}
+                        </div>
+                        <div class="small text-muted">ขายซอฟต์แวร์อย่างเดียว — หน้าแนะนำ ชุดคุณสมบัติ และแพ็กเกจราคา</div>
+                    </div>
+                </a>
+            </div>
+        </div>
+        <div class="d-flex align-items-center gap-2 mt-3">
+            <strong>
+                กำลังแก้ไข:
+                {% if edit_style == 'fresh_market' %}Fresh Market{% elif edit_style == 'software' %}Software Sales{% else %}Editorial / Luxury{% endif %}
+            </strong>
+            {% if active_style != edit_style %}
+            <button type="submit" name="action" value="activate_style" class="btn btn-sm btn-primary" formnovalidate>
+                ใช้สไตล์นี้กับหน้าร้าน
+            </button>
+            {% endif %}
+        </div>
+    </div>
+
+    {% if edit_style == 'software' %}
+    <div class="alert alert-info d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+        <div>
+            <strong>Software Sales ใช้ตัวสร้างเลย์เอาต์แบบลากวาง</strong>
+            <div class="small mb-0">จัดเรียง Hero, ข้อความ, รูปภาพ, คุณสมบัติ, แพ็กเกจ, ติดต่อ ฯลฯ บนแคนวาส — ฟอร์มด้านล่างยังใช้ตั้งแบรนด์ / VAT / PromptPay</div>
+        </div>
+        <a href="{% tenant_url 'accounting:ecommerce_layout_builder' %}" class="btn btn-success">เปิดตัวสร้างเลย์เอาต์</a>
+    </div>
+    {% endif %}
+
+<div class="card panel p-4 mb-3" id="eshop-contact-messages">
+    <div class="d-flex align-items-center justify-content-between mb-2 flex-wrap gap-2">
+        <div>
+            <h5 class="mb-0">ข้อความจาก E-Shop</h5>
+            <small class="text-muted">ล่าสุด 5 รายการ — ดูทั้งหมดที่ Inbox</small>
+        </div>
+        <a href="{% tenant_url 'accounting:ecommerce_inbox' %}" class="btn btn-sm btn-primary">
+            📬 เปิด Inbox{% if contact_unread %} <span class="badge text-bg-light text-dark">{{ contact_unread }}</span>{% endif %}
+        </a>
+    </div>
+    {% if contact_messages %}
+    <ul class="list-group list-group-flush">
+        {% for m in contact_messages %}
+        <li class="list-group-item px-0 d-flex justify-content-between gap-3 {% if not m.is_read %}bg-warning-subtle{% endif %}">
+            <div>
+                <div class="fw-semibold">{{ m.name }} · {{ m.subject|default:"(ไม่มีหัวข้อ)" }}</div>
+                <div class="small text-muted">{{ m.created_at|date:"d/m/Y H:i" }} — {{ m.message|truncatechars:80 }}</div>
+            </div>
+            {% if not m.is_read %}<span class="badge text-bg-warning align-self-center">ใหม่</span>{% endif %}
+        </li>
+        {% endfor %}
+    </ul>
+    {% else %}
+    <div class="text-muted small">ยังไม่มีข้อความ</div>
+    {% endif %}
+</div>
 
     <div class="card panel p-4 mb-3">
         <h5 class="mb-3">แบรนด์ &amp; เมนู</h5>
@@ -30,7 +219,17 @@
             <div class="col-md-3">
                 <label class="form-label fw-semibold">โลโก้</label>
                 {{ form.logo }}
-                {% if form.instance.logo %}<div class="mt-2"><img src="{{ form.instance.logo.url }}" alt="logo" style="height:40px;"></div>{% endif %}
+                {% if form.instance.logo %}
+                <div class="mt-2">
+                    <img id="ecommerceLogoPreview" src="{{ form.instance.logo.url }}" alt="logo"
+                         style="height:{% if form.instance.logo_height %}{{ form.instance.logo_height }}{% else %}36{% endif %}px;width:auto;max-width:100%;">
+                </div>
+                {% endif %}
+            </div>
+            <div class="col-md-3">
+                <label class="form-label fw-semibold">ความสูงโลโก้ (px)</label>
+                {{ form.logo_height }}
+                <div class="form-text">แนะนำ 24–96 (ค่าเริ่มต้น 36)</div>
             </div>
             <div class="col-md-3">
                 <label class="form-label fw-semibold">แถบประกาศ (ไทย)</label>
@@ -84,6 +283,40 @@
         </div>
     </div>
 
+    {% if edit_style == 'fresh_market' %}
+    <div class="card panel p-4 mb-3">
+        <h5 class="mb-3">Hero Carousel (สไลด์หน้าแรก)</h5>
+        <p class="form-text mt-0 mb-3">
+            ใส่รูปสไลด์ได้ถึง 3 รูป — ระบบจะแสดงเฉพาะช่องที่ใส่รูปหรือหัวข้อไว้ และเรียงตามเลขลำดับ
+        </p>
+        <div class="row g-3">
+            {% for slide in carousel_slide_fields %}
+            <div class="col-md-4">
+                <div class="border rounded p-3 h-100">
+                    <div class="d-flex align-items-center gap-2 mb-2">
+                        <label class="form-label mb-0 fw-semibold" style="white-space:nowrap;">สไลด์ {{ slide.number }} · ลำดับ</label>
+                        {{ slide.order }}
+                    </div>
+                    <label class="form-label">รูปสไลด์</label>
+                    {{ slide.image }}
+                    {% if slide.current_image %}
+                    <div class="mt-2"><img src="{{ slide.current_image.url }}" alt="slide {{ slide.number }}" style="max-height:90px;"></div>
+                    {% endif %}
+                    <label class="form-label mt-2">หัวข้อ (ไทย)</label>{{ slide.title }}
+                    <label class="form-label mt-2">Title (EN)</label>{{ slide.title_en }}
+                    <label class="form-label mt-2">คำโปรย (ไทย)</label>{{ slide.subtitle }}
+                    <label class="form-label mt-2">Subtitle (EN)</label>{{ slide.subtitle_en }}
+                </div>
+            </div>
+            {% endfor %}
+            <div class="col-md-4">
+                <label class="form-label fw-semibold">ความเร็วเลื่อนสไลด์ (ms)</label>
+                {{ form.carousel_interval_ms }}
+                <div class="form-text">{{ form.carousel_interval_ms.help_text }}</div>
+            </div>
+        </div>
+    </div>
+    {% else %}
     <div class="card panel p-4 mb-3">
         <h5 class="mb-3">Hero Banner</h5>
         <div class="row g-3">
@@ -267,9 +500,12 @@
             </div>
         </div>
     </div>
+    {% endif %}
 
     <div class="card panel p-4 mb-3">
-        <h5 class="mb-3">บริการ / Trust Badges</h5>
+        <h5 class="mb-3">
+            {% if edit_style == 'fresh_market' %}Features / จุดขาย (4 ช่อง){% else %}บริการ / Trust Badges{% endif %}
+        </h5>
         <p class="form-text mt-0 mb-3">ใส่เลขลำดับด้านหน้าแต่ละรายการ เพื่อจัดเรียงบนหน้า E-Shop</p>
         <div class="row g-3">
             <div class="col-md-6">
@@ -318,13 +554,18 @@
     <div class="card panel p-4 mb-3">
         <h5 class="mb-3">About / Contact / Footer</h5>
         <div class="row g-3">
-            <div class="col-md-6">
+            <div class="col-md-5">
                 <label class="form-label fw-semibold">หัวข้อ About (ไทย)</label>
                 {{ form.about_title }}
             </div>
-            <div class="col-md-6">
+            <div class="col-md-5">
                 <label class="form-label fw-semibold">About title (EN)</label>
                 {{ form.about_title_en }}
+            </div>
+            <div class="col-md-2">
+                <label class="form-label fw-semibold">ขนาดหัวข้อ (px)</label>
+                {{ form.about_title_size }}
+                <div class="form-text">ค่าเริ่มต้น 34</div>
             </div>
             <div class="col-md-6">
                 <label class="form-label fw-semibold">เนื้อหา About (ไทย)</label>
@@ -350,6 +591,7 @@
                 <label class="form-label fw-semibold">Footer note (EN)</label>
                 {{ form.footer_note_en }}
             </div>
+            {% if edit_style != 'fresh_market' %}
             <div class="col-md-3">
                 <label class="form-label fw-semibold">Newsletter (ไทย)</label>
                 {{ form.newsletter_title }}
@@ -366,6 +608,7 @@
                 <label class="form-label fw-semibold">Newsletter text (EN)</label>
                 {{ form.newsletter_text_en }}
             </div>
+            {% endif %}
             <div class="col-md-6">
                 <label class="form-label fw-semibold">Copyright (ไทย)</label>
                 {{ form.copyright_text }}
@@ -378,7 +621,10 @@
     </div>
 
     <div class="d-flex gap-2 mb-4">
-        <button type="submit" class="btn btn-success">💾 บันทึก Ecommerce</button>
+        <button type="submit" class="btn btn-success">
+            💾 บันทึกการตั้งค่า
+            {% if edit_style == 'fresh_market' %}Fresh Market{% elif edit_style == 'software' %}Software Sales{% else %}Editorial / Luxury{% endif %}
+        </button>
         <a href="{% tenant_url 'accounting:online_products' %}" class="btn btn-outline-primary" target="_blank" rel="noopener">ดูตัวอย่างหน้า E-Shop</a>
     </div>
 </form>
@@ -503,4 +749,34 @@
     <div class="text-muted">ยังไม่พร้อมใช้งานหมวดสินค้า (รอ migrate)</div>
     {% endif %}
 </div>
+<script>
+(function () {
+  var btn = document.getElementById('copyEshopUrlBtn');
+  var el = document.getElementById('eshopPublicUrl');
+  if (!btn || !el) return;
+  var absolute = window.location.origin + el.textContent.trim();
+  el.textContent = absolute;
+  btn.addEventListener('click', function () {
+    navigator.clipboard.writeText(absolute).then(function () {
+      btn.textContent = 'คัดลอกแล้ว';
+      setTimeout(function () { btn.textContent = 'คัดลอก'; }, 1500);
+    });
+  });
+})();
+(function () {
+  var input = document.getElementById('id_logo_height');
+  var preview = document.getElementById('ecommerceLogoPreview');
+  if (!input) return;
+  function syncPreview() {
+    var h = parseInt(input.value, 10);
+    if (!h || h < 16) h = 16;
+    if (h > 120) h = 120;
+    if (preview) {
+      preview.style.height = h + 'px';
+    }
+  }
+  input.addEventListener('input', syncPreview);
+  input.addEventListener('change', syncPreview);
+})();
+</script>
 {% endblock %}

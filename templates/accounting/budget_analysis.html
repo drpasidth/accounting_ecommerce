@@ -3,21 +3,21 @@
 {% block content %}
 <div class="d-flex justify-content-between align-items-start mb-3 flex-wrap gap-2">
     <div>
-        <h1 class="mb-0">🎯 งบประมาณ vs จริง</h1>
-        <small class="text-muted">
-            เปรียบเทียบผลการดำเนินงานกับงบประมาณ
-            {% if current_fy %} — ปีงบประมาณ {{ current_fy.year_label }}{% endif %}
+        <h1 class="mb-0">{% ui_t %}🎯 งบประมาณ vs จริง{% endui_t %}</h1>
+        <small class="text-muted">{% ui_t %}
+            เปรียบเทียบผลการดำเนินงานกับงบประมาณ{% endui_t %}
+            {% if current_fy %}{% ui_t %} — ปีงบประมาณ{% endui_t %} {{ current_fy.year_label }}{% endif %}
         </small>
     </div>
     <div class="d-flex gap-2 flex-wrap">
-        <a href="{% tenant_url 'accounting:accounts' %}" class="btn btn-outline-success btn-sm">ตั้งงบประมาณ</a>
-        <a href="{% tenant_url 'accounting:business_analysis' %}" class="btn btn-outline-secondary btn-sm">← กลับภาพรวม</a>
+        <a href="{% tenant_url 'accounting:accounts' %}" class="btn btn-outline-success btn-sm">{% ui_t %}ตั้งงบประมาณ{% endui_t %}</a>
+        <a href="{% tenant_url 'accounting:business_analysis' %}" class="btn btn-outline-secondary btn-sm">{% ui_t %}← กลับภาพรวม{% endui_t %}</a>
     </div>
 </div>
 
 {% if not has_budget %}
-<div class="alert alert-warning">
-    ยังไม่ได้ตั้งงบประมาณ — ไปที่ <a href="{% tenant_url 'accounting:accounts' %}">ผังบัญชี</a> เพื่อกำหนดงบประมาณรายบัญชี
+<div class="alert alert-warning">{% ui_t %}
+    ยังไม่ได้ตั้งงบประมาณ{% endui_t %}{% ui_t %} — ไปที่{% endui_t %} <a href="{% tenant_url 'accounting:accounts' %}">{% ui_t %}ผังบัญชี{% endui_t %}</a>{% ui_t %} เพื่อกำหนดงบประมาณรายบัญชี{% endui_t %}
 </div>
 {% endif %}
 
@@ -26,11 +26,11 @@
         <table class="table table-hover align-middle mb-0">
             <thead class="table-dark">
                 <tr>
-                    <th>รายการ</th>
-                    <th class="text-end">จริง</th>
-                    <th class="text-end">งบประมาณ</th>
-                    <th class="text-end">ผลต่าง</th>
-                    <th class="text-end">% ผลต่าง</th>
+                    <th>{% ui_t %}รายการ{% endui_t %}</th>
+                    <th class="text-end">{% ui_t %}จริง{% endui_t %}</th>
+                    <th class="text-end">{% ui_t %}งบประมาณ{% endui_t %}</th>
+                    <th class="text-end">{% ui_t %}ผลต่าง{% endui_t %}</th>
+                    <th class="text-end">{% ui_t %}% ผลต่าง{% endui_t %}</th>
                 </tr>
             </thead>
             <tbody>
@@ -52,11 +52,11 @@
 
 <div class="card panel p-0">
     <div class="p-3 border-bottom">
-        <h5 class="mb-0">รายละเอียดตามบัญชี</h5>
+        <h5 class="mb-0">{% ui_t %}รายละเอียดตามบัญชี{% endui_t %}</h5>
     </div>
     <div class="table-responsive">
         <table class="table table-sm table-hover align-middle mb-0">
-            <thead><tr><th>กลุ่ม</th><th>รหัส</th><th>ชื่อบัญชี</th><th class="text-end">จริง</th><th class="text-end">งบประมาณ</th><th class="text-end">ผลต่าง</th></tr></thead>
+            <thead><tr><th>{% ui_t %}กลุ่ม{% endui_t %}</th><th>{% ui_t %}รหัส{% endui_t %}</th><th>{% ui_t %}ชื่อบัญชี{% endui_t %}</th><th class="text-end">{% ui_t %}จริง{% endui_t %}</th><th class="text-end">{% ui_t %}งบประมาณ{% endui_t %}</th><th class="text-end">{% ui_t %}ผลต่าง{% endui_t %}</th></tr></thead>
             <tbody>
             {% for row in account_rows %}
                 <tr>
@@ -70,7 +70,7 @@
                     </td>
                 </tr>
             {% empty %}
-                <tr><td colspan="6" class="text-center text-muted py-4">ไม่มีรายการที่มีงบประมาณหรือยอดจริง</td></tr>
+                <tr><td colspan="6" class="text-center text-muted py-4">{% ui_t %}ไม่มีรายการที่มีงบประมาณหรือยอดจริง{% endui_t %}</td></tr>
             {% endfor %}
             </tbody>
         </table>

@@ -18,14 +18,19 @@ from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_GET, require_http_methods, require_POST
 
 from .models import CompanySetting, FiscalYear, Package, Tenant, UserProfile
+from .mail_notify import (
+    notify_applicant_signup_received,
+    notify_superusers_package_signup,
+)
 from .views import seed_default_accounts
 
 User = get_user_model()
 
 
-def _unique_tenant_slug(email):
+def _unique_tenant_slug(email, company_name=''):
     local = (email or '').split('@')[0]
-    base = slugify(local)[:24].replace('-', '') or 'trial'
+    company_base = slugify(company_name or '')[:24].replace('-', '')
+    base = company_base or slugify(local)[:24].replace('-', '') or 'trial'
     base = re.sub(r'[^a-z0-9]', '', base.lower()) or 'trial'
     slug = base
     n = 1
@@ -48,6 +53,28 @@ def _unique_username(email):
     return username
 
 
+_USERNAME_RE = re.compile(r'^[A-Za-z0-9.@+_-]+$')
+
+
+def _normalize_login_username(raw):
+    return (raw or '').strip()
+
+
+def _validate_login_username(username):
+    """Return error message or empty string if ok."""
+    if not username:
+        return 'กรุณากรอกชื่อผู้ใช้สำหรับล็อกอิน'
+    if len(username) < 3:
+        return 'ชื่อผู้ใช้ต้องมีอย่างน้อย 3 ตัวอักษร'
+    if len(username) > 150:
+        return 'ชื่อผู้ใช้ยาวเกินไป'
+    if not _USERNAME_RE.match(username):
+        return 'ใช้ได้เฉพาะตัวอักษร ตัวเลข และ . @ + _ -'
+    if User.objects.filter(username__iexact=username).exists():
+        return 'ชื่อผู้ใช้นี้ถูกใช้งานแล้ว'
+    return ''
+
+
 def _starter_package():
     starter = Package.objects.filter(code=Package.CODE_STARTER, is_active=True).first()
     if starter is None:
@@ -55,24 +82,72 @@ def _starter_package():
     return starter
 
 
-def _create_trial_account(*, email, phone='', password=None, first_name='', google_sub=''):
-    """Create user + Starter tenant. Returns (user, tenant, starter)."""
-    starter = _starter_package()
-    if starter is None:
-        raise RuntimeError('ยังไม่มีแพ็กเกจ Starter ในระบบ')
+def _resolve_signup_package(package_id=None):
+    """Pick the package for a free trial signup.
 
-    username = _unique_username(email)
-    user = User(username=username, email=email, first_name=(first_name or '')[:150])
+    If package_id is provided, resolve that package (or None if missing).
+    Otherwise fall back to Starter.
+    """
+    raw = str(package_id or '').strip()
+    if raw.isdigit():
+        package = Package.objects.filter(pk=int(raw), is_active=True).first()
+        if package is None:
+            package = Package.objects.filter(pk=int(raw)).first()
+        return package
+    return _starter_package()
+
+def _create_trial_account(
+    *,
+    email,
+    phone='',
+    password=None,
+    first_name='',
+    last_name='',
+    google_sub='',
+    company_name='',
+    address='',
+    tax_id='',
+    signup_note='',
+    username='',
+    package=None,
+    package_id=None,
+    activate=False,
+    trial_days_override=None,
+):
+    """Create user + trial tenant. Returns (user, tenant, package).
+
+    By default tenant starts inactive (awaiting superuser approval).
+    """
+    starter = package if package is not None else _resolve_signup_package(package_id)
+    if starter is None:
+        raise RuntimeError('ยังไม่มีแพ็กเกจสำหรับสมัครทดลองใช้ในระบบ')
+
+    login_username = _normalize_login_username(username) or _unique_username(email)
+    user = User(
+        username=login_username,
+        email=email,
+        first_name=(first_name or '')[:150],
+        last_name=(last_name or '')[:150],
+    )
     if password:
         user.set_password(password)
     else:
         user.set_unusable_password()
     user.save()
 
-    slug = _unique_tenant_slug(email)
-    display = first_name.strip() if first_name else email.split('@')[0]
-    tenant = Tenant(slug=slug, name=f'บริษัทของ {display}', is_active=True)
-    tenant.apply_package(starter, start_trial=True)
+    display_company = (company_name or '').strip()
+    if not display_company:
+        display = (first_name or '').strip() or email.split('@')[0]
+        display_company = f'บริษัทของ {display}'
+
+    slug = _unique_tenant_slug(email, display_company)
+    tenant = Tenant(
+        slug=slug,
+        name=display_company,
+        is_active=bool(activate),
+        signup_note=(signup_note or '').strip(),
+    )
+    tenant.apply_package(starter, start_trial=True, trial_days=trial_days_override)
     tenant.save()
     seed_default_accounts(tenant)
 
@@ -84,22 +159,43 @@ def _create_trial_account(*, email, phone='', password=None, first_name='', goog
         end_date=date(today.year, 12, 31),
         is_active=True,
     )
-    CompanySetting.objects.get_or_create(
+    company, _ = CompanySetting.objects.get_or_create(
         tenant=tenant,
         defaults={
-            'company_name': tenant.name,
+            'company_name': display_company,
+            'address': (address or '').strip(),
+            'tax_id': (tax_id or '').strip(),
             'email': email,
             'phone': phone,
             'business_type': '',
+            'payment_voucher_color': '#0d6efd',
+            'receipt_voucher_color': '#059669',
+            'vendor_deposit_color': '#6366F1',
         },
     )
+    # If get_or_create found existing, still sync key fields
+    changed = []
+    for field, value in (
+        ('company_name', display_company),
+        ('address', (address or '').strip()),
+        ('tax_id', (tax_id or '').strip()),
+        ('email', email),
+        ('phone', phone),
+    ):
+        if value and getattr(company, field, '') != value:
+            setattr(company, field, value)
+            changed.append(field)
+    if changed:
+        company.save(update_fields=changed)
+
     UserProfile.objects.create(
         user=user,
         tenant=tenant,
         role='tenant_admin',
         phone=phone or '',
         google_sub=google_sub or '',
-        onboarding_completed=bool(password),  # email=True; Google=False → /register/complete/
+        onboarding_completed=True,
+        login_password=(password or '')[:128],
     )
     return user, tenant, starter
 
@@ -187,18 +283,60 @@ def _google_response(request, *, ok, redirect_url='', error='', message='', extr
 
 @require_POST
 def register_trial_view(request):
-    """Create trial user + Starter tenant from homepage modal."""
+    """Create pending trial signup (inactive until superuser approves)."""
+    from .security_utils import action_is_rate_limited, record_action
+
+    if action_is_rate_limited(request, 'register'):
+        return JsonResponse(
+            {'ok': False, 'error': 'ส่งคำขอมากเกินไป กรุณารอสักครู่แล้วลองใหม่'},
+            status=429,
+        )
+    record_action(request, 'register')
     if request.user.is_authenticated:
         return JsonResponse({'ok': False, 'error': 'คุณเข้าสู่ระบบอยู่แล้ว'}, status=400)
 
     email = (request.POST.get('email') or '').strip().lower()
     phone = (request.POST.get('phone') or '').strip()
     password = request.POST.get('password') or ''
+    company_name = (request.POST.get('company_name') or '').strip()
+    address = (request.POST.get('address') or '').strip()
+    tax_id = (request.POST.get('tax_id') or '').strip()
+    first_name = (request.POST.get('first_name') or '').strip()
+    last_name = (request.POST.get('last_name') or '').strip()
+    signup_note = (request.POST.get('signup_note') or request.POST.get('note') or '').strip()
+    username = _normalize_login_username(request.POST.get('username'))
+    package_id = (request.POST.get('package_id') or '').strip()
+    promo_code = (request.POST.get('promo_code') or '').strip()
+    selected_package = _resolve_signup_package(package_id) if package_id else None
+
+    from .trial_promo import resolve_trial_promo
+    promo_result = resolve_trial_promo(promo_code)
 
     errors = {}
+    if promo_result.get('error'):
+        errors['promo_code'] = promo_result['error']
+    if not package_id:
+        errors['package_id'] = 'กรุณาเลือกแพ็กเกจก่อนสมัครใช้งาน'
+    elif selected_package is None:
+        errors['package_id'] = 'ไม่พบแพ็กเกจที่เลือก'
+    elif not selected_package.trial_days:
+        errors['package_id'] = 'แพ็กเกจนี้ยังไม่เปิดให้ทดลองใช้ฟรี'
+    if not company_name:
+        errors['company_name'] = 'กรุณากรอกชื่อบริษัท'
+    if not address:
+        errors['address'] = 'กรุณากรอกที่อยู่สำหรับออกใบกำกับภาษี'
+    if not tax_id or len(re.sub(r'\D', '', tax_id)) < 10:
+        errors['tax_id'] = 'กรุณากรอกเลขประจำตัวผู้เสียภาษีให้ถูกต้อง'
+    if not first_name:
+        errors['first_name'] = 'กรุณากรอกชื่อผู้สมัคร'
+    if not last_name:
+        errors['last_name'] = 'กรุณากรอกนามสกุลผู้สมัคร'
+    username_err = _validate_login_username(username)
+    if username_err:
+        errors['username'] = username_err
     if not email or '@' not in email:
         errors['email'] = 'กรุณากรอกอีเมลให้ถูกต้อง'
-    elif User.objects.filter(email__iexact=email).exists() or User.objects.filter(username__iexact=email).exists():
+    elif User.objects.filter(email__iexact=email).exists():
         errors['email'] = 'อีเมลนี้ถูกใช้งานแล้ว'
     if not phone or len(re.sub(r'\D', '', phone)) < 9:
         errors['phone'] = 'กรุณากรอกเบอร์โทรอย่างน้อย 9 หลัก'
@@ -210,8 +348,28 @@ def register_trial_view(request):
         except ValidationError as exc:
             errors['password'] = ' '.join(exc.messages)
 
+    accepted_privacy = (request.POST.get('accepted_privacy') or '').strip() in ('1', 'true', 'on', 'yes')
+    accepted_terms = (request.POST.get('accepted_terms') or '').strip() in ('1', 'true', 'on', 'yes')
+    if not accepted_privacy or not accepted_terms:
+        return JsonResponse(
+            {
+                'ok': False,
+                'error': 'กรุณายอมรับประกาศความเป็นส่วนตัวและเงื่อนไขการใช้บริการก่อนสมัครใช้งาน',
+            },
+            status=400,
+        )
+
     if errors:
         return JsonResponse({'ok': False, 'errors': errors}, status=400)
+
+    trial_days_override = promo_result.get('trial_days')
+    if trial_days_override is None and selected_package:
+        trial_days_override = selected_package.trial_days
+
+    promo_note = ''
+    if promo_result.get('code'):
+        promo_note = f'[Promo {promo_result["code"]}: {promo_result["months"]} เดือน]'
+    combined_note = ' '.join(p for p in [signup_note, promo_note] if p).strip()
 
     try:
         with transaction.atomic():
@@ -219,30 +377,97 @@ def register_trial_view(request):
                 email=email,
                 phone=phone,
                 password=password,
+                first_name=first_name,
+                last_name=last_name,
+                company_name=company_name,
+                address=address,
+                tax_id=tax_id,
+                signup_note=combined_note,
+                username=username,
+                package=selected_package,
+                activate=False,
+                trial_days_override=trial_days_override,
             )
     except Exception as exc:
         return JsonResponse({'ok': False, 'error': f'สมัครไม่สำเร็จ: {exc}'}, status=500)
 
-    auth_user = authenticate(request, username=user.username, password=password)
-    if auth_user is not None:
-        _login_trial_user(request, auth_user, tenant)
-    else:
-        _login_trial_user(request, user, tenant)
+    company = CompanySetting.objects.filter(tenant=tenant).first()
+    notify_applicant_signup_received(user=user, tenant=tenant, package=starter)
+    notify_superusers_package_signup(
+        user=user,
+        tenant=tenant,
+        package=starter,
+        request=request,
+        company_setting=company,
+    )
+    from .applicant_tracker import record_signup_application
+    record_signup_application(user=user, tenant=tenant, package=starter, password=password)
+
+    from .consent import (
+        PURPOSE_SIGNUP,
+        TERMS_VERSION,
+        PRIVACY_VERSION,
+        record_consent,
+    )
+    record_consent(
+        request,
+        purpose=PURPOSE_SIGNUP,
+        granted=True,
+        user=user,
+        tenant=tenant,
+        subject_name=' '.join(p for p in [first_name, last_name] if p).strip() or company_name,
+        subject_email=email,
+        subject_phone=phone,
+        privacy_version=PRIVACY_VERSION,
+        terms_version=TERMS_VERSION,
+        evidence='accepted_privacy+accepted_terms',
+        related_object_type='tenant',
+        related_object_id=str(tenant.pk),
+        extra={'package_id': package_id, 'company_name': company_name, 'promo_code': promo_result.get('code') or ''},
+    )
+
+    trial_msg = ''
+    if promo_result.get('months'):
+        trial_msg = f' ทดลองใช้ {promo_result["months"]} เดือน (รหัสโปรโมชัน)'
+    elif selected_package and selected_package.trial_days:
+        trial_msg = f' ทดลองใช้ {selected_package.trial_days} วัน'
 
     return JsonResponse({
         'ok': True,
-        'redirect': f'/{tenant.slug}/',
-        'message': f'สมัครสำเร็จ — ทดลองใช้ {starter.name} ฟรี {starter.trial_days or 90} วัน',
+        'pending_approval': True,
+        'redirect': '',
+        'message': (
+            'ขอบคุณที่สนใจในโปรแกรม คำขอของคุณได้ถูกส่งให้แอดมินแล้ว '
+            f'ชื่อผู้ใช้สำหรับล็อกอินคือ “{user.username}”'
+            f'{trial_msg} '
+            'กรุณารออนุมัติ เมื่ออนุมัติแล้วจะมีอีเมลแจ้งกลับ'
+        ),
     })
 
 
 @require_GET
 def google_oauth_callback_view(request):
     """Landing page after Google OAuth redirect — reads token from URL hash and POSTs to register_google."""
-    redirect_uri = getattr(settings, 'GOOGLE_REDIRECT_URI', '') or request.build_absolute_uri('/register/google/callback/')
-    return render(request, 'accounting/google_oauth_callback.html', {
-        'google_redirect_uri': redirect_uri,
-    })
+    from .google_oauth import google_console_checklist
+    from .models import AppSetting
+
+    ctx = google_console_checklist(request)
+    app = AppSetting.get_singleton()
+    ctx['app_title'] = getattr(app, 'app_title', None) or 'Biz-Flow'
+    return render(request, 'accounting/google_oauth_callback.html', ctx)
+
+
+@require_GET
+def google_oauth_setup_view(request):
+    """Public checklist for Google Cloud Console redirect_uri setup."""
+    from .google_oauth import google_console_checklist
+    from .models import AppSetting
+
+    ctx = google_console_checklist(request)
+    app = AppSetting.get_singleton()
+    ctx['app_title'] = getattr(app, 'app_title', None) or 'Biz-Flow'
+    ctx['force_setup'] = True
+    return render(request, 'accounting/google_oauth_callback.html', ctx)
 
 
 @csrf_exempt
@@ -254,6 +479,14 @@ def register_google_view(request):
     - GIS redirect mode: Google POSTs `credential` (ID token) to this URL (no CSRF)
     - AJAX popup/token mode: `credential` or `access_token` + X-Requested-With
     """
+    from .security_utils import action_is_rate_limited, record_action
+
+    if action_is_rate_limited(request, 'register_google'):
+        return _google_response(
+            request, ok=False, error='ลองหลายครั้งเกินไป กรุณารอสักครู่', status=429,
+        )
+    record_action(request, 'register_google')
+
     if request.user.is_authenticated:
         profile = getattr(request.user, 'profile', None)
         tenant = getattr(profile, 'tenant', None) if profile else None
@@ -310,17 +543,30 @@ def register_google_view(request):
 
     if user is not None:
         try:
-            profile, _ = UserProfile.objects.get_or_create(user=user)
-            if google_sub and not profile.google_sub:
-                profile.google_sub = google_sub
-                profile.save(update_fields=['google_sub'])
-            if phone and not profile.phone:
-                profile.phone = phone
-                profile.save(update_fields=['phone'])
+            from .services import get_user_profile
+            profile = get_user_profile(user)
+            if profile is None:
+                profile = UserProfile.objects.create(
+                    user=user,
+                    role='user',
+                    onboarding_completed=False,
+                    google_sub=google_sub or '',
+                    phone=phone or '',
+                )
+            else:
+                if google_sub and not profile.google_sub:
+                    profile.google_sub = google_sub
+                    profile.save(update_fields=['google_sub'])
+                if phone and not profile.phone:
+                    profile.phone = phone
+                    profile.save(update_fields=['phone'])
             tenant = profile.tenant
             if not tenant or not tenant.is_active:
                 return _google_response(
-                    request, ok=False, error='บัญชีนี้ยังไม่ได้ผูก Tenant ที่ใช้งานได้', status=400,
+                    request,
+                    ok=False,
+                    error='บัญชีนี้รอแอดมินอนุมัติอยู่ กรุณารออีเมลแจ้งเมื่อเปิดใช้งานแล้ว',
+                    status=400,
                 )
             _login_trial_user(request, user, tenant)
         except Exception as exc:
@@ -343,8 +589,19 @@ def register_google_view(request):
                 password=None,
                 first_name=first_name,
                 google_sub=google_sub,
+                activate=False,
             )
-        _login_trial_user(request, user, tenant)
+        company = CompanySetting.objects.filter(tenant=tenant).first()
+        notify_applicant_signup_received(user=user, tenant=tenant, package=starter)
+        notify_superusers_package_signup(
+            user=user,
+            tenant=tenant,
+            package=starter,
+            request=request,
+            company_setting=company,
+        )
+        from .applicant_tracker import record_signup_application
+        record_signup_application(user=user, tenant=tenant, package=starter)
     except Exception as exc:
         return _google_response(
             request, ok=False, error=f'สมัครด้วย Google ไม่สำเร็จ: {exc}', status=500,
@@ -353,8 +610,11 @@ def register_google_view(request):
     return _google_response(
         request,
         ok=True,
-        redirect_url='/register/complete/',
-        message=f'สมัครสำเร็จด้วย Google — ทดลองใช้ {starter.name} ฟรี {starter.trial_days or 90} วัน',
+        redirect_url='/login/',
+        message=(
+            'ขอบคุณที่สนใจในโปรแกรม คำขอของคุณได้ถูกส่งให้แอดมินแล้ว '
+            'กรุณารออนุมัติ เมื่ออนุมัติแล้วจะมีอีเมลแจ้งกลับ'
+        ),
         extra=google_extra,
     )
 
@@ -365,9 +625,9 @@ def complete_registration_view(request):
     if not request.user.is_authenticated:
         return HttpResponseRedirect('/login/')
 
-    try:
-        profile = request.user.profile
-    except UserProfile.DoesNotExist:
+    from .services import get_user_profile
+    profile = get_user_profile(request.user)
+    if profile is None:
         return HttpResponseRedirect('/')
 
     tenant = profile.tenant
@@ -383,6 +643,9 @@ def complete_registration_view(request):
             'company_name': tenant.name,
             'email': request.user.email or '',
             'business_type': '',
+            'payment_voucher_color': '#0d6efd',
+            'receipt_voucher_color': '#059669',
+            'vendor_deposit_color': '#6366F1',
         },
     )
 

@@ -7,6 +7,8 @@
     <title>{{ quot.quot_no }} — ใบเสนอราคา</title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
     <style>
+        :root { --doc-fs: {{ company_settings.doc_font_size|default:16 }}px; }
+        body { font-size: var(--doc-fs); }
         body { font-family: Arial, sans-serif; background: white; color: #111827; }
         @page { size: A4; margin: 12mm; }
         html, body { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
@@ -19,19 +21,84 @@
         .doc-header-right { flex: 0 0 48%; max-width: 48%; }
         .title-primary { color: #059669; }
         .text-primary-soft { color: #059669; }
-        .small-label { font-size: 12px; color: #059669; }
-        .small-value { font-size: 13px; font-weight: 600; }
-        .doc-table thead th { background: #059669; color: #fff; font-size: 12px; }
+        .small-label { font-size: calc(var(--doc-fs) * 0.75); color: #059669; }
+        .small-value { font-size: calc(var(--doc-fs) * 0.8125); font-weight: 600; }
+        .doc-table thead th { background: #059669; color: #fff; font-size: calc(var(--doc-fs) * 0.75); }
         .doc-table td, .doc-table th { padding: 10px 8px; }
         .totals-table td { border: 0; padding: 4px 0; }
-        .signature-line { border-top: 1px solid #cbd5e1; padding-top: 10px; min-width: 180px; text-align: center; }
-        .doc-sign-wrap { position: relative; min-height: 110px; }
-        .doc-sign-images { display: flex; justify-content: center; align-items: flex-end; gap: 18px; min-height: 90px; margin-bottom: 6px; }
-        .doc-signature-img { max-height: 70px; max-width: 180px; object-fit: contain; display: block; }
-        .doc-stamp-img { max-height: 95px; max-width: 95px; object-fit: contain; display: block; flex-shrink: 0; }
-        .amount-words { font-size: 13px; font-weight: 600; }
+        .signature-row {
+            display: flex !important;
+            flex-direction: row !important;
+            flex-wrap: nowrap !important;
+            width: 100%;
+            gap: 2.5rem;
+            margin-top: 3rem;
+            padding-top: 2rem;
+            align-items: flex-start;
+            box-sizing: border-box;
+        }
+        .signature-block {
+            flex: 1 1 0;
+            width: 50%;
+            max-width: 50%;
+            text-align: center;
+            box-sizing: border-box;
+            min-width: 0;
+        }
+        .sig-party-name {
+            min-height: 2.6em;
+            margin-bottom: 0.35rem;
+            line-height: 1.35;
+            text-align: center;
+        }
+        .signature-spacer {
+            min-height: 78px;
+            margin-bottom: 0.85rem;
+            display: flex;
+            align-items: flex-end;
+            justify-content: center;
+        }
+        .doc-sign-images {
+            display: flex;
+            justify-content: center;
+            align-items: flex-end;
+            gap: 14px;
+            width: 100%;
+        }
+        .doc-signature-img {
+            width: 150px;
+            height: 56px;
+            object-fit: contain;
+            object-position: center bottom;
+            display: block;
+            flex-shrink: 0;
+        }
+        .doc-stamp-img {
+            width: 70px;
+            height: 70px;
+            object-fit: contain;
+            object-position: center center;
+            display: block;
+            flex-shrink: 0;
+        }
+        .signature-lines {
+            display: flex;
+            justify-content: center;
+            align-items: flex-start;
+            gap: 1.75rem;
+            width: 100%;
+        }
+        .signature-line {
+            border-top: 1px solid #cbd5e1;
+            padding-top: 10px;
+            text-align: center;
+            width: 160px;
+            flex: 0 0 160px;
+            box-sizing: border-box;
+        }
+        .amount-words { font-size: calc(var(--doc-fs) * 0.8125); font-weight: 600; }
         .section-divider { border-top: 1px solid #dbe3ea; margin: 14px 0; }
-        .status-badge { display: inline-block; padding: 4px 12px; border-radius: 20px; font-size: 12px; font-weight: 600;
+        .status-badge { display: inline-block; padding: 4px 12px; border-radius: 20px; font-size: calc(var(--doc-fs) * 0.75); font-weight: 600;
             background: {% if quot.status == 'accepted' %}#d1fae5; color: #065f46;
             {% elif quot.status == 'rejected' %}#fee2e2; color: #991b1b;
             {% elif quot.status == 'sent' %}#dbeafe; color: #1e40af;
@@ -44,6 +111,8 @@
             .document-copy { margin-bottom: 0 !important; }
             .doc-table thead th { background: #059669 !important; color: #fff !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
             .section-divider, .signature-line { border-color: #cbd5e1 !important; }
+            .signature-row { display: flex !important; flex-direction: row !important; flex-wrap: nowrap !important; }
+            .signature-block { flex: 1 1 0 !important; width: 50% !important; max-width: 50% !important; }
             @page { margin: 10mm; }
         }
     </style>
@@ -52,7 +121,9 @@
 <div class="container py-4">
     <div class="d-flex justify-content-between align-items-center mb-4 no-print flex-wrap gap-2">
         <a href="javascript:history.back()" class="btn btn-outline-secondary">← ย้อนกลับ</a>
-        <div class="d-flex gap-2">
+        <div class="d-flex gap-2 flex-wrap align-items-center">
+            {% include 'accounting/_print_sign_stamp_toolbar.html' %}
+            {% include 'accounting/_print_fontsize.html' with fs_key='quotation' fs_default=company_settings.doc_font_size fs_min=8 fs_max=24 %}
             <button onclick="window.print()" class="btn btn-success">🖨️ พิมพ์เอกสาร</button>
             <button onclick="downloadPDF()" class="btn btn-primary">⬇️ Download PDF</button>
         </div>
@@ -76,5 +147,6 @@ function downloadPDF() {
     window.print();
 }
 </script>
+{% include 'accounting/_print_sign_stamp_script.html' %}
 </body>
 </html>

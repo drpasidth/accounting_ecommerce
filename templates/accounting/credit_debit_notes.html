@@ -1,5 +1,12 @@
 {% extends 'accounting/base.html' %}
 {% load accounting_extras %}
+{% block extra_head %}
+<link href="https://cdn.jsdelivr.net/npm/tom-select@2.3.1/dist/css/tom-select.bootstrap5.min.css" rel="stylesheet">
+<style>
+    .ts-wrapper.form-select { padding: 0; border: 0; }
+    .ts-dropdown .option .invoice-meta { color: #6c757d; font-size: .85em; }
+</style>
+{% endblock %}
 {% block content %}
 
 <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
@@ -9,6 +16,88 @@
     </div>
     <button class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#noteModal">➕ สร้างเอกสารใหม่</button>
 </div>
+
+<div class="alert alert-light border mb-3">
+    <div class="fw-semibold mb-2">เมื่อใดควรใช้เครดิตโน้ต / เดบิตโน้ต</div>
+    <div class="row g-3 small">
+        <div class="col-md-6">
+            <div class="d-flex gap-2 align-items-start">
+                <span class="badge bg-danger mt-1">CN</span>
+                <div>
+                    <strong>เครดิตโน้ต (Credit Note)</strong> — ใช้เมื่อต้องการ <strong>ลดยอดหนี้ลูกค้า</strong> / ลดรายได้
+                    <ul class="mb-0 mt-1 ps-3">
+                        <li>คืนสินค้า หรือส่งของไม่ครบตามใบกำกับ</li>
+                        <li>ลดราคา / ให้ส่วนลดหลังออกใบกำกับแล้ว</li>
+                        <li>แก้ไขใบกำกับที่ออกเกินจริง หรือยกเลิกรายการบางส่วน</li>
+                    </ul>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-6">
+            <div class="d-flex gap-2 align-items-start">
+                <span class="badge bg-primary mt-1">DN</span>
+                <div>
+                    <strong>เดบิตโน้ต (Debit Note)</strong> — ใช้เมื่อต้องการ <strong>เพิ่มยอดหนี้ลูกค้า</strong> / เพิ่มรายได้
+                    <ul class="mb-0 mt-1 ps-3">
+                        <li>เรียกเก็บค่าใช้จ่ายเพิ่มเติมหลังออกใบกำกับแล้ว</li>
+                        <li>คิดเงินเพิ่มจากราคาที่ออกใบกำกับไว้ต่ำไป</li>
+                        <li>ค่าขนส่ง / ค่าบริการ / ค่าปรับที่ไม่ได้รวมในใบกำกับเดิม</li>
+                    </ul>
+                </div>
+            </div>
+        </div>
+    </div>
+    <div class="small text-muted mt-2 mb-0">แนะนำให้อ้างอิงใบกำกับภาษีเดิม (ถ้ามี) เพื่อให้ยอดลูกหนี้และ VAT สอดคล้องกัน</div>
+</div>
+
+<form method="get" class="card bg-light border-0 mb-3 p-3" id="creditDebitNotesDateFilterForm">
+    <div class="row g-2 align-items-end">
+        <div class="col-xl-5">
+            <label class="form-label fw-semibold">ช่วงวันที่</label>
+            <div class="btn-group w-100 flex-wrap" role="group" aria-label="Credit/debit note date filters">
+                <input type="radio" class="btn-check" name="date_filter" id="cdnFilterAll" value="all" {% if date_filter == 'all' %}checked{% endif %}>
+                <label class="btn btn-outline-secondary" for="cdnFilterAll">ทั้งหมด</label>
+
+                <input type="radio" class="btn-check" name="date_filter" id="cdnFilterToday" value="today" {% if date_filter == 'today' %}checked{% endif %}>
+                <label class="btn btn-outline-secondary" for="cdnFilterToday">วันนี้</label>
+
+                <input type="radio" class="btn-check" name="date_filter" id="cdnFilterWeek" value="week" {% if date_filter == 'week' %}checked{% endif %}>
+                <label class="btn btn-outline-secondary" for="cdnFilterWeek">สัปดาห์นี้</label>
+
+                <input type="radio" class="btn-check" name="date_filter" id="cdnFilterMonth" value="month" {% if date_filter == 'month' %}checked{% endif %}>
+                <label class="btn btn-outline-secondary" for="cdnFilterMonth">เดือนนี้</label>
+
+                <input type="radio" class="btn-check" name="date_filter" id="cdnFilter3Months" value="3months" {% if date_filter == '3months' %}checked{% endif %}>
+                <label class="btn btn-outline-secondary" for="cdnFilter3Months">3 เดือน</label>
+
+                <input type="radio" class="btn-check" name="date_filter" id="cdnFilterCustom" value="custom" {% if date_filter == 'custom' %}checked{% endif %}>
+                <label class="btn btn-outline-secondary" for="cdnFilterCustom">กำหนดเอง</label>
+            </div>
+        </div>
+        <div class="col-md-3 col-lg-2">
+            <label class="form-label">จากวันที่</label>
+            <input type="date" name="start_date" class="form-control" value="{{ start_date }}">
+        </div>
+        <div class="col-md-3 col-lg-2">
+            <label class="form-label">ถึงวันที่</label>
+            <input type="date" name="end_date" class="form-control" value="{{ end_date }}">
+        </div>
+        <div class="col-md-6 col-lg-3">
+            <div class="d-flex gap-2 flex-wrap">
+                <button type="submit" class="btn btn-primary">กรองรายการ</button>
+                <a href="{% tenant_url 'accounting:credit_debit_notes' %}" class="btn btn-outline-secondary">ล้างตัวกรอง</a>
+            </div>
+            {% if filter_start or filter_end %}
+            <div class="small text-muted mt-2">
+                แสดงรายการ
+                {% if filter_start %}ตั้งแต่ {{ filter_start|date:'d/m/Y' }}{% endif %}
+                {% if filter_end %}ถึง {{ filter_end|date:'d/m/Y' }}{% endif %}
+                · {{ notes|length }} รายการ
+            </div>
+            {% endif %}
+        </div>
+    </div>
+</form>
 
 <!-- Tabs -->
 <ul class="nav nav-tabs mb-3" id="noteTabs">
@@ -121,13 +210,13 @@
                         <div class="form-check form-check-inline">
                             <input class="form-check-input" type="radio" name="note_type" id="typeCN" value="credit" checked>
                             <label class="form-check-label fw-semibold" for="typeCN">
-                                <span class="badge bg-danger me-1">CN</span>เครดิตโน้ต (ลดยอดหนี้)
+                                <span class="badge bg-danger me-1">CN</span>ใบลดหนี้
                             </label>
                         </div>
                         <div class="form-check form-check-inline">
                             <input class="form-check-input" type="radio" name="note_type" id="typeDN" value="debit">
                             <label class="form-check-label fw-semibold" for="typeDN">
-                                <span class="badge bg-primary me-1">DN</span>เดบิตโน้ต (เพิ่มยอดหนี้)
+                                <span class="badge bg-primary me-1">DN</span>ใบเพิ่มหนี้
                             </label>
                         </div>
                     </div>
@@ -135,7 +224,7 @@
                     <div class="row g-3 mb-3">
                         <div class="col-md-4">
                             <label class="form-label fw-semibold">ลูกค้า <span class="text-danger">*</span></label>
-                            <select name="customer_id" class="form-select" required>
+                            <select name="customer_id" id="noteCustomerSelect" class="form-select" required>
                                 <option value="">-- เลือกลูกค้า --</option>
                                 {% for c in customers %}
                                     <option value="{{ c.id }}">{{ c.name }}</option>
@@ -147,17 +236,20 @@
                             <input type="date" name="ndate" class="form-control" value="{{ today|date:'Y-m-d' }}" required>
                         </div>
                         <div class="col-md-5">
-                            <label class="form-label fw-semibold">อ้างอิงใบกำกับ (ถ้ามี)</label>
-                            <select name="ref_invoice_id" class="form-select">
-                                <option value="">-- ไม่อ้างอิง --</option>
+                            <label class="form-label fw-semibold">อ้างอิงใบกำกับภาษีเดิม <span class="text-danger">*</span></label>
+                            <select name="ref_invoice_id" id="noteRefInvoiceSelect" class="form-select" required data-search-url="{% tenant_url 'accounting:credit_debit_invoice_search' %}">
+                                <option value="">-- เลือกใบกำกับภาษีเดิม --</option>
                                 {% for inv in invoices %}
-                                    <option value="{{ inv.id }}">{{ inv.inv_no }} — {{ inv.customer.name }} ({{ inv.idate|date:'d/m/Y' }})</option>
+                                    <option value="{{ inv.id }}" data-customer-id="{{ inv.customer_id }}">
+                                        {{ inv.inv_no }} — {{ inv.customer.name }} ({{ inv.idate|date:'d/m/Y' }})
+                                    </option>
                                 {% endfor %}
                             </select>
+                            <div class="form-text">เลือกใบกำกับเพื่อยกรายการสินค้ามาใส่ด้านล่าง — แก้ไขรายละเอียด/จำนวน/ราคาได้</div>
                         </div>
                         <div class="col-12">
-                            <label class="form-label fw-semibold">เหตุผล / รายละเอียด</label>
-                            <input type="text" name="reason" class="form-control" placeholder="ระบุเหตุผลในการออกเอกสาร">
+                            <label class="form-label fw-semibold">สาเหตุการออกใบลดหนี้/ใบเพิ่มหนี้ <span class="text-danger">*</span></label>
+                            <input type="text" name="reason" class="form-control" placeholder="ระบุสาเหตุตามมาตรา 86/9 หรือ 86/10" required>
                         </div>
                         <div class="col-md-3 d-flex align-items-end">
                             <div class="form-check">
@@ -179,6 +271,10 @@
                     {% endwith %}
 
                     <!-- Items Table -->
+                    <div class="d-flex justify-content-between align-items-center mb-2 flex-wrap gap-2">
+                        <div class="fw-semibold">รายการสินค้า</div>
+                        <div class="small text-muted" id="noteItemsSourceHint"></div>
+                    </div>
                     <table class="table table-bordered align-middle" id="noteItemsTable">
                         <thead class="table-light">
                             <tr>
@@ -191,7 +287,7 @@
                         </thead>
                         <tbody id="noteItemsBody">
                             <tr class="item-row">
-                                <td><input type="text" name="description" class="form-control form-control-sm" placeholder="รายละเอียดรายการ"></td>
+                                <td><input type="text" name="description" class="form-control form-control-sm desc-input" placeholder="รายละเอียดรายการ"></td>
                                 <td><input type="number" step="0.01" min="0" name="qty" class="form-control form-control-sm qty-input" value="1"></td>
                                 <td><input type="number" step="0.01" min="0" name="price" class="form-control form-control-sm price-input" value="0.00"></td>
                                 <td class="text-end row-total fw-bold">0.00</td>
@@ -238,7 +334,7 @@
 <!-- Inline table template for tabs -->
 <template id="noteRowTemplate">
     <tr class="item-row">
-        <td><input type="text" name="description" class="form-control form-control-sm" placeholder="รายละเอียดรายการ"></td>
+        <td><input type="text" name="description" class="form-control form-control-sm desc-input" placeholder="รายละเอียดรายการ"></td>
         <td><input type="number" step="0.01" min="0" name="qty" class="form-control form-control-sm qty-input" value="1"></td>
         <td><input type="number" step="0.01" min="0" name="price" class="form-control form-control-sm price-input" value="0.00"></td>
         <td class="text-end row-total fw-bold">0.00</td>
@@ -246,9 +342,11 @@
     </tr>
 </template>
 
+<script src="https://cdn.jsdelivr.net/npm/tom-select@2.3.1/dist/js/tom-select.complete.min.js"></script>
 <script>
 (function () {
     const vatRate = {{ vat_rate|default:'0.07' }};
+    const invoiceItemsMap = {{ invoice_items_json|default:"{}"|safe }};
 
     function fmt(n) {
         return n.toLocaleString('th-TH', {minimumFractionDigits: 2, maximumFractionDigits: 2});
@@ -302,6 +400,8 @@
     function bindRow(row) {
         row.querySelector('.qty-input').addEventListener('input', recalc);
         row.querySelector('.price-input').addEventListener('input', recalc);
+        const desc = row.querySelector('.desc-input');
+        if (desc) desc.addEventListener('input', recalc);
         row.querySelector('.remove-row').addEventListener('click', function () {
             if (document.querySelectorAll('#noteItemsBody .item-row').length > 1) {
                 row.remove(); recalc();
@@ -309,15 +409,123 @@
         });
     }
 
+    function createItemRow(item) {
+        const tmpl = document.getElementById('noteRowTemplate');
+        const row = tmpl.content.cloneNode(true).querySelector('tr');
+        const desc = item && item.description
+            ? item.description
+            : ((item && item.product_code ? item.product_code + ' — ' : '') + ((item && item.product_name) || ''));
+        row.querySelector('.desc-input').value = desc || '';
+        row.querySelector('.qty-input').value = item && item.qty != null ? item.qty : '1';
+        row.querySelector('.price-input').value = item && item.price != null ? item.price : '0.00';
+        bindRow(row);
+        return row;
+    }
+
+    function clearItemRows() {
+        const body = document.getElementById('noteItemsBody');
+        body.innerHTML = '';
+        body.appendChild(createItemRow(null));
+        recalc();
+    }
+
+    function fillItemsFromInvoice(invoiceId) {
+        const hint = document.getElementById('noteItemsSourceHint');
+        const body = document.getElementById('noteItemsBody');
+        const refSelect = document.getElementById('noteRefInvoiceSelect');
+        const tomOption = refSelect && refSelect.tomselect ? refSelect.tomselect.options[String(invoiceId)] : null;
+        const data = invoiceItemsMap[String(invoiceId)] || tomOption;
+        if (!data) {
+            if (hint) hint.textContent = '';
+            return;
+        }
+        invoiceItemsMap[String(invoiceId)] = data;
+        const customerSelect = document.getElementById('noteCustomerSelect');
+        if (customerSelect && data.customer_id) {
+            customerSelect.value = data.customer_id;
+        }
+        body.innerHTML = '';
+        if (!data.items || !data.items.length) {
+            body.appendChild(createItemRow(null));
+            if (hint) hint.textContent = 'ใบกำกับ ' + data.inv_no + ' ไม่มีรายการสินค้า';
+            recalc();
+            return;
+        }
+        data.items.forEach(function (item) {
+            body.appendChild(createItemRow(item));
+        });
+        if (hint) {
+            hint.textContent = 'ยกรายการจากใบกำกับ ' + data.inv_no + ' แล้ว — แก้ไขรายละเอียด/จำนวน/ราคาได้';
+        }
+        recalc();
+    }
+
     document.querySelectorAll('#noteItemsBody .item-row').forEach(bindRow);
 
     document.getElementById('addNoteRow').addEventListener('click', function () {
-        const tmpl = document.getElementById('noteRowTemplate');
-        const clone = tmpl.content.cloneNode(true).querySelector('tr');
-        document.getElementById('noteItemsBody').appendChild(clone);
-        bindRow(clone);
+        document.getElementById('noteItemsBody').appendChild(createItemRow(null));
         recalc();
     });
+
+    const refInvoiceSelect = document.getElementById('noteRefInvoiceSelect');
+    if (refInvoiceSelect) {
+        if (window.TomSelect) {
+            const initialOptions = Array.from(refInvoiceSelect.options)
+                .filter((opt) => opt.value)
+                .map((opt) => {
+                    const existing = invoiceItemsMap[String(opt.value)] || {};
+                    return Object.assign({}, existing, {
+                        value: opt.value,
+                        text: opt.textContent.trim(),
+                        customer_id: opt.dataset.customerId || existing.customer_id || '',
+                        customer_name: existing.customer_name || '',
+                        inv_no: existing.inv_no || '',
+                    });
+                });
+            refInvoiceSelect.innerHTML = '';
+            new TomSelect(refInvoiceSelect, {
+                options: initialOptions,
+                valueField: 'value',
+                labelField: 'text',
+                searchField: ['inv_no', 'customer_name', 'text'],
+                create: false,
+                maxItems: 1,
+                maxOptions: 50,
+                preload: false,
+                loadThrottle: 250,
+                placeholder: 'พิมพ์เลขใบกำกับหรือลูกค้าเพื่อค้นหา...',
+                load: function (query, callback) {
+                    const url = refInvoiceSelect.dataset.searchUrl + '?q=' + encodeURIComponent(query || '');
+                    fetch(url, { credentials: 'same-origin', cache: 'no-store' })
+                        .then((response) => response.ok ? response.json() : Promise.reject())
+                        .then((data) => callback(data.results || []))
+                        .catch(() => callback());
+                },
+                render: {
+                    option: function (data, escape) {
+                        const meta = [data.customer_name, data.idate].filter(Boolean).join(' · ');
+                        return '<div><div>' + escape(data.text) + '</div>' +
+                            (meta ? '<div class="invoice-meta">' + escape(meta) + '</div>' : '') + '</div>';
+                    },
+                    no_results: function () {
+                        return '<div class="no-results">ไม่พบใบกำกับภาษีที่ตรงกับคำค้น</div>';
+                    },
+                },
+                onChange: function () {
+                    refInvoiceSelect.dispatchEvent(new Event('change', { bubbles: true }));
+                },
+            });
+        }
+        refInvoiceSelect.addEventListener('change', function () {
+            const invoiceId = this.value;
+            if (!invoiceId) {
+                const hint = document.getElementById('noteItemsSourceHint');
+                if (hint) hint.textContent = '';
+                return;
+            }
+            fillItemsFromInvoice(invoiceId);
+        });
+    }
 
     document.getElementById('noteUseVat').addEventListener('change', recalc);
     document.getElementById('noteVatType').addEventListener('change', recalc);
@@ -330,6 +538,24 @@
     });
 
     recalc();
+})();
+
+(function () {
+    const filterForm = document.getElementById('creditDebitNotesDateFilterForm');
+    if (!filterForm) return;
+    const customRadio = document.getElementById('cdnFilterCustom');
+    filterForm.querySelectorAll('input[type="date"]').forEach(function (input) {
+        input.addEventListener('change', function () {
+            if (customRadio) customRadio.checked = true;
+        });
+    });
+    filterForm.querySelectorAll('input[name="date_filter"]').forEach(function (input) {
+        input.addEventListener('change', function () {
+            if (input.value !== 'custom') {
+                filterForm.submit();
+            }
+        });
+    });
 })();
 </script>
 {% endblock %}

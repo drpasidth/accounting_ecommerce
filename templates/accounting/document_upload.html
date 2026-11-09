@@ -5,7 +5,7 @@
 <div class="d-flex align-items-center justify-content-between mb-4">
     <div>
         <h2 class="mb-1">Upload Document</h2>
-        <div class="text-muted">อัปโหลดเอกสารสำหรับให้ superuser ดาวน์โหลดจากเมนูด้านซ้าย</div>
+        <div class="text-muted">{% ui_t %}อัปโหลดเอกสารสำหรับให้ superuser ดาวน์โหลดจากเมนูด้านซ้าย{% endui_t %}</div>
     </div>
     <a href="{% tenant_url 'accounting:document_download' %}" class="btn btn-outline-primary">⬇️ Download Document</a>
 </div>
@@ -13,8 +13,8 @@
 <div class="card panel">
     <div class="card-body">
         {% if document_name %}
-        <div class="alert alert-info">
-            เอกสารปัจจุบัน: <strong>{{ document_name }}</strong>
+        <div class="alert alert-info">{% ui_t %}
+            เอกสารปัจจุบัน{% endui_t %}: <strong>{{ document_name }}</strong>
         </div>
         {% endif %}
 

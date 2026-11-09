@@ -64,9 +64,17 @@
                         <span class="lang-en">{{ company_print.name_en }}</span>
                     </div>
                     <div class="col-4 small-label">
-                        <span class="lang-th">อ้างอิง</span><span class="lang-en">Reference</span><span class="lang-both-only">อ้างอิง / Reference</span>
+                        <span class="lang-th">ใบกำกับภาษี</span><span class="lang-en">Tax Invoice</span><span class="lang-both-only">ใบกำกับภาษี / Tax Invoice</span>
                     </div>
-                    <div class="col-8 small-value">{{ receipt.note|default:receipt.invoice.inv_no|default:'-' }}</div>
+                    <div class="col-8 small-value">{% if is_combined_receipt %}{{ invoice_nos }}{% else %}{{ receipt.invoice.inv_no|default:receipt.note|default:'-' }}{% endif %}</div>
+                    <div class="col-4 small-label">
+                        <span class="lang-th">ชื่อโครงการ</span><span class="lang-en">Project</span><span class="lang-both-only">ชื่อโครงการ / Project</span>
+                    </div>
+                    <div class="col-8 small-value">{{ receipt.invoice.project_name|default:receipt.project_name|default:'—' }}</div>
+                    <div class="col-4 small-label">
+                        <span class="lang-th">หมายเลขอ้างอิง</span><span class="lang-en">Reference No.</span><span class="lang-both-only">หมายเลขอ้างอิง / Reference No.</span>
+                    </div>
+                    <div class="col-8 small-value">{{ receipt.invoice.reference_doc|default:receipt.reference_doc|default:'—' }}</div>
                 </div>
             </div>
         </div>
@@ -94,7 +102,23 @@
                     </tr>
                 </thead>
                 <tbody>
-                    {% if receipt.invoice %}
+                    {% if is_combined_receipt and allocations %}
+                        {% for alloc in allocations %}
+                        <tr>
+                            <td>{{ forloop.counter }}</td>
+                            <td>
+                                <span class="lang-th">รับชำระใบกำกับ {{ alloc.invoice.inv_no }} วันที่ {{ alloc.invoice.idate|date:'d/m/Y' }}</span>
+                                <span class="lang-en">Payment for invoice {{ alloc.invoice.inv_no }} ({{ alloc.invoice.idate|date:'d/m/Y' }})</span>
+                            </td>
+                            <td class="text-end">1.00</td>
+                            <td>
+                                <span class="lang-th">ใบ</span><span class="lang-en">Doc</span>
+                            </td>
+                            <td class="text-end">{{ alloc.amount|currency }}</td>
+                            <td class="text-end">{{ alloc.amount|currency }}</td>
+                        </tr>
+                        {% endfor %}
+                    {% elif receipt.invoice %}
                         {% for item in receipt.invoice.items.all %}
                         <tr>
                             <td>{{ forloop.counter }}</td>
@@ -141,8 +165,9 @@
                         <td class="text-primary-soft text-end pe-3">
                             <span class="lang-th">รวมเป็นเงิน</span><span class="lang-en">Subtotal</span><span class="lang-both-only">รวมเป็นเงิน / Subtotal</span>
                         </td>
-                        <td class="text-end fw-semibold">{{ receipt.invoice.total|default:receipt.amount|currency }}</td>
+                        <td class="text-end fw-semibold">{% if is_combined_receipt %}{{ receipt.amount|currency }}{% else %}{{ receipt.invoice.total|default:receipt.amount|currency }}{% endif %}</td>
                     </tr>
+                    {% if not is_combined_receipt %}
                     <tr>
                         <td class="text-primary-soft text-end pe-3">
                             <span class="lang-th">ภาษีมูลค่าเพิ่ม {{ company_settings.vat_rate|default:'7.00' }}%</span>
@@ -157,6 +182,7 @@
                         </td>
                         <td class="text-end fw-semibold">{{ receipt.invoice.subtotal|default:receipt.amount|currency }}</td>
                     </tr>
+                    {% endif %}
                     {% if deposit_total > 0 %}
                     <tr>
                         <td class="text-primary-soft text-end pe-3">
@@ -248,14 +274,14 @@
             </div>
         </div>
 
-        <div class="row pt-5 mt-5 align-items-end">
-            <div class="col-6 text-center">
-                <div class="mb-5">
+        <div class="signature-row">
+            <div class="signature-block">
+                <div class="sig-party-name">
                     <span class="lang-th">ในนาม</span><span class="lang-en">On behalf of</span>
                     {{ receipt.customer.name|default:'ลูกค้า' }}
                 </div>
-                <br /><br />
-                <div class="d-flex justify-content-center gap-4">
+                <div class="signature-spacer"></div>
+                <div class="signature-lines">
                     <div class="signature-line">
                         <span class="lang-th">ผู้จ่ายเงิน</span><span class="lang-en">Payer</span><span class="lang-both-only">ผู้จ่ายเงิน / Payer</span>
                     </div>
@@ -264,28 +290,21 @@
                     </div>
                 </div>
             </div>
-            <div class="col-6 text-center">
-                <div class="doc-sign-wrap">
-                    <div class="doc-sign-images">
-                        {% if company_settings.signature_image and company_settings.show_signature_on_docs %}
-                        <img src="{{ company_settings.signature_image.url }}" alt="ลายเซ็น" class="doc-signature-img">
-                        {% endif %}
-                        {% if company_settings.stamp_image and company_settings.show_stamp_on_docs %}
-                        <img src="{{ company_settings.stamp_image.url }}" alt="ตรายาง" class="doc-stamp-img">
-                        {% endif %}
+            <div class="signature-block">
+                <div class="sig-party-name">
+                    <span class="lang-th">ในนาม</span><span class="lang-en">On behalf of</span>
+                    <span class="lang-th">{{ company_print.name_th }}</span>
+                    <span class="lang-en">{{ company_print.name_en }}</span>
+                </div>
+                <div class="signature-spacer">
+                    {% include 'accounting/_print_doc_sign_images.html' %}
+                </div>
+                <div class="signature-lines">
+                    <div class="signature-line">
+                        <span class="lang-th">ผู้รับเงิน</span><span class="lang-en">Cashier</span><span class="lang-both-only">ผู้รับเงิน / Cashier</span>
                     </div>
-                    <div class="mb-2">
-                        <span class="lang-th">ในนาม</span><span class="lang-en">On behalf of</span>
-                        <span class="lang-th">{{ company_print.name_th }}</span>
-                        <span class="lang-en">{{ company_print.name_en }}</span>
-                    </div>
-                    <div class="d-flex justify-content-center gap-4">
-                        <div class="signature-line">
-                            <span class="lang-th">ผู้รับเงิน</span><span class="lang-en">Cashier</span><span class="lang-both-only">ผู้รับเงิน / Cashier</span>
-                        </div>
-                        <div class="signature-line">
-                            <span class="lang-th">วันที่</span><span class="lang-en">Date</span><span class="lang-both-only">วันที่ / Date</span>
-                        </div>
+                    <div class="signature-line">
+                        <span class="lang-th">วันที่</span><span class="lang-en">Date</span><span class="lang-both-only">วันที่ / Date</span>
                     </div>
                 </div>
             </div>
