@@ -307,3 +307,38 @@ class CodeVersionTests(TestCase):
         self.assertEqual(page.status_code, 200)
         self.assertContains(page, 'v2.0.0')
         self.assertContains(page, 'v2.0.1')  # suggested next version
+
+    def _publish_baseline_and_clone(self):
+        """Publish the work repo, then clone the remote as 'another machine'."""
+        _git(self.work, 'push', str(self.remote), 'HEAD:refs/heads/main')
+        other = self.work.parent / 'other'
+        _git(self.work.parent, 'clone', str(self.remote), 'other')
+        return other
+
+    def test_push_merges_when_github_has_newer_commits(self):
+        from accounting.github_repo import push_code_to_github
+        other = self._publish_baseline_and_clone()
+        (other / 'README.md').write_text('from another machine\n')
+        _git(other, 'add', '-A')
+        _git(other, 'commit', '-m', 'remote change')
+        _git(other, 'push', 'origin', 'HEAD:refs/heads/main')
+        (self.work / 'app.py').write_text('print(3)\n')  # local, uncommitted work
+        result = push_code_to_github(commit_message='server work', triggered_by=self.root)
+        self.assertTrue(result.ok, result.detail)
+        self.assertEqual(_git(self.remote, 'show', 'main:README.md'), 'from another machine')
+        self.assertEqual(_git(self.remote, 'show', 'main:app.py'), 'print(3)')
+
+    def test_push_with_conflict_aborts_and_never_overwrites_github(self):
+        from accounting.github_repo import push_code_to_github
+        other = self._publish_baseline_and_clone()
+        (other / 'app.py').write_text('print("remote")\n')
+        _git(other, 'add', '-A')
+        _git(other, 'commit', '-m', 'remote edit of app.py')
+        _git(other, 'push', 'origin', 'HEAD:refs/heads/main')
+        remote_head = _git(self.remote, 'rev-parse', 'main')
+        (self.work / 'app.py').write_text('print("local")\n')
+        result = push_code_to_github(commit_message='conflicting', triggered_by=self.root)
+        self.assertFalse(result.ok)
+        self.assertEqual(_git(self.remote, 'rev-parse', 'main'), remote_head)  # untouched
+        self.assertIn('app.py', result.detail)
+        self.assertEqual(_git(self.work, 'status', '--porcelain'), '')  # merge aborted, tree clean

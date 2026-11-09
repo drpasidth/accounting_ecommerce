@@ -191,6 +191,38 @@ def _authenticated_repo_url(repo_url: str, token: str) -> str:
     return repo_url
 
 
+def _git_identity() -> list[str]:
+    return [
+        '-c', f"user.name={getattr(settings, 'GITHUB_COMMIT_NAME', 'Biz-Flow Superuser Panel')}",
+        '-c', f"user.email={getattr(settings, 'GITHUB_COMMIT_EMAIL', 'noreply@biz-flow.org')}",
+    ]
+
+
+def _is_rejected_non_fast_forward(output: str) -> bool:
+    text = (output or '').lower()
+    return '[rejected]' in text and ('fetch first' in text or 'non-fast-forward' in text or 'stale info' in text)
+
+
+def _merge_remote_branch(*, root, env, auth_url: str, branch: str, identity: list[str]):
+    """Fetch the GitHub branch and merge it into HEAD. Never force: aborts cleanly on conflicts."""
+    ref = f'refs/remotes/origin/{branch}'
+    code, _, _, combined = _run_git(['fetch', auth_url, f'+refs/heads/{branch}:{ref}'], cwd=root, env=env, timeout=300)
+    if code != 0:
+        return False, 'fetch จาก GitHub ไม่สำเร็จ: ' + combined
+    code, _, _, combined = _run_git(
+        [*identity, 'merge', '--no-edit', '-m', f'Merge GitHub {branch} into server code', ref],
+        cwd=root, env=env, timeout=300,
+    )
+    if code != 0:
+        _, conflicts, _, _ = _run_git(['diff', '--name-only', '--diff-filter=U'], cwd=root, env=env)
+        _run_git(['merge', '--abort'], cwd=root, env=env)
+        note = 'merge ชนกัน (conflict) — ยกเลิก merge แล้ว'
+        if conflicts:
+            note += '\nไฟล์ที่ชนกัน:\n' + conflicts[:1500]
+        return False, note + '\n' + combined
+    return True, 'merge จาก GitHub สำเร็จ'
+
+
 def push_code_to_github(*, commit_message: str = '', triggered_by=None) -> GitHubPushResult:
     """Commit all local changes (respecting .gitignore) and push HEAD to the GitHub branch."""
     from .models import GitHubPushLog
@@ -284,6 +316,27 @@ def push_code_to_github(*, commit_message: str = '', triggered_by=None) -> GitHu
         ['push', _authenticated_repo_url(repo_url, token), f'HEAD:refs/heads/{push_branch}'],
         cwd=root, env=env, timeout=300,
     )
+    if code != 0 and _is_rejected_non_fast_forward(combined):
+        # GitHub has commits this server does not (pushed from another machine): merge them, then retry.
+        detail_parts.append('push rejected: GitHub มี commit ใหม่กว่า — กำลัง merge จาก GitHub')
+        merged_ok, merge_note = _merge_remote_branch(
+            root=root, env=env, auth_url=_authenticated_repo_url(repo_url, token),
+            branch=push_branch, identity=_git_identity(),
+        )
+        detail_parts.append(sanitize_output(merge_note, token))
+        if not merged_ok:
+            return fail(
+                'git push ล้มเหลว: GitHub มีโค้ดที่เซิร์ฟเวอร์ไม่มี และ merge อัตโนมัติไม่สำเร็จ (ไม่มีอะไรถูกเขียนทับบน GitHub)',
+                '\n'.join(detail_parts),
+                branch=push_branch, commit_sha=commit_sha, commit_message=final_message, files_changed=files_changed,
+            )
+        code, sha, _, _ = _run_git(['rev-parse', '--short', 'HEAD'], cwd=root, env=env)
+        if code == 0:
+            commit_sha = sha
+        code, _, _, combined = _run_git(
+            ['push', _authenticated_repo_url(repo_url, token), f'HEAD:refs/heads/{push_branch}'],
+            cwd=root, env=env, timeout=300,
+        )
     detail_parts.append(sanitize_output(combined, token) or 'push completed')
     if code != 0:
         return fail(
