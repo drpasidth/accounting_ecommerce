@@ -4,7 +4,7 @@ This project converts `F:/AI/streamlit/accounting.py` into a Django web app.
 
 ## Project path
 
-- `E:/accounting_2`
+- `E:/biz-flow`
 
 ## Database
 
