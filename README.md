@@ -10,8 +10,8 @@ This project converts `F:/AI/streamlit/accounting.py` into a Django web app.
 
 PostgreSQL is configured in `config/settings.py` with:
 
-- User: `root`
-- Password: `pS@0922648640Sp`
+- User: `r......`
+- Password: `pS@....`
 - Database: `accounting_db`
 - Host: `localhost`
 - Port: `5432`
